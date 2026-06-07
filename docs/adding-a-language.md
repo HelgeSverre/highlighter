@@ -1,0 +1,325 @@
+# Adding a New Language
+
+This guide explains how to add syntax highlighting support for a new language to the highlighter library. There are two primary approaches, depending on the complexity of the language.
+
+## Overview
+
+The highlighter supports two strategies for implementing language grammars:
+
+1. **Keyword-based (GrammarConfig)** — For languages whose tokens can be described declaratively with word lists, comment delimiters, and string rules. This is the simpler and more common approach.
+
+2. **Hand-written lexer** — For languages whose token structure cannot be expressed with a keyword table (e.g., PHP with its complex `<?php` tags, F# with its type variables, HTML/XML with tag structure, JSON with its context-dependent keys).
+
+## Approach 1: Keyword-Based Grammar (Recommended for Most Languages)
+
+Most programming languages can be highlighted using the `KeywordGrammar` with a `GrammarConfig`. This approach requires only declaring the language's keywords, types, constants, and other token rules — no imperative code.
+
+### Step 1: Add a Config Method
+
+Edit `src/Language/Configs.php` and add a new static method that returns a `GrammarConfig`:
+
+```php
+public static function yourlanguage(): GrammarConfig
+{
+    return new GrammarConfig(
+        keywords: self::words('
+            if else for while switch case break continue
+            function return class new this
+        '),
+        types: self::words('
+            int float string bool array object void
+        '),
+        constants: self::words('true false null'),
+        // Optional: customize as needed
+        stringDelimiters: ['"', "'"],
+        lineComments: ['//'],
+        blockComments: [['/*', '*/']],
+        capitalizedTypes: true,
+    );
+}
+```
+
+The `words()` helper splits a string into an array of words.
+
+### Step 2: Register the Language
+
+Edit `src/Language/LanguageRegistry.php`:
+
+1. Add the import (if using `KeywordGrammar`):
+   ```php
+   use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
+   ```
+
+2. Register your language in the constructor:
+   ```php
+   $this->register(
+       'yourlanguage',
+       new KeywordGrammar(Configs::yourlanguage()),
+       ['ylang'],                          // aliases
+       ['yl', 'ylang']                     // file extensions
+   );
+   ```
+
+### Step 3: Test It
+
+Create a test file in `tests/`: 
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use HelgeSverre\Highlighter\Highlighter;
+
+test('yourlanguage highlights correctly', function () {
+    $hl = new Highlighter();
+    $code = 'function example() { return 42; }';
+    $result = $hl->highlight($code, 'yourlanguage');
+    
+    expect($result)->toContain('hl-keyword');
+    expect($result)->toContain('hl-function');
+});
+```
+
+Run the test with `./vendor/bin/pest tests/YourLanguageTest.php`.
+
+### Example: CSS
+
+CSS is a good example of a language that uses `KeywordGrammar`:
+
+```php
+// In Configs.php
+public static function css(): GrammarConfig
+{
+    return new GrammarConfig(
+        keywords: self::words('@media @import @keyframes ...'),
+        types: self::words('from to and or not only'),
+        properties: self::words('color margin padding border ...'),
+        constants: self::words('none block inline red blue ...'),
+        lineComments: [],
+        blockComments: [['/*', '*/']],
+        docComment: null,
+        stringDelimiters: ['"', "'"],
+        operatorChars: '>+~*=/%',
+        punctuationChars: '(){}:;,.#&',
+        extraIdentifierChars: '-@!',
+        functionCalls: true,
+    );
+}
+```
+
+## Approach 2: Hand-Written Lexer (For Complex Languages)
+
+Some languages require a custom lexer because their token structure cannot be expressed with a keyword table:
+
+- **JSON**: Object keys and string values are syntactically identical (both are double-quoted strings), but must be highlighted differently
+- **HTML/XML**: Tag names, attribute names, and attribute values have different semantics
+- **PHP**: Uses PHP's own `token_get_all()` lexer for accuracy
+- **F#**: Has complex token rules like `'a` (character) vs `'a` (type variable)
+
+### Step 1: Create a Lexer Class
+
+Create a new file in `src/Grammar/` (e.g., `YourLanguageLexer.php`):
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace HelgeSverre\Highlighter\Grammar;
+
+use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\TokenKind;
+
+final class YourLanguageLexer implements Grammar
+{
+    public function tokenize(string $code, Renderer $out): void
+    {
+        $len = strlen($code);
+        $pos = 0;
+        
+        while ($pos < $len) {
+            // Your tokenization logic here
+            // Use $out->write(TokenKind::SomeKind, $text) to emit tokens
+            
+            // Example: skip whitespace
+            $ws = strcspn($code, " \t\r\n", $pos);
+            if ($ws > 0) {
+                $out->write(TokenKind::Plain, substr($code, $pos, $ws));
+                $pos += $ws;
+                continue;
+            }
+            
+            // Example: handle identifiers
+            if (ctype_alpha($code[$pos] ?? '')) {
+                $identLen = strspn($code, 'abcdefghijklmnopqrstuvwxyz...', $pos);
+                $word = substr($code, $pos, $identLen);
+                $out->write($this->classify($word), $word);
+                $pos += $identLen;
+                continue;
+            }
+            
+            // ... handle other token types
+        }
+    }
+    
+    private function classify(string $word): TokenKind
+    {
+        // Return the appropriate TokenKind based on the word
+        return match ($word) {
+            'if', 'else', 'for', 'while' => TokenKind::Keyword,
+            'int', 'string', 'bool' => TokenKind::Type,
+            'true', 'false', 'null' => TokenKind::Constant,
+            default => TokenKind::Plain,
+        };
+    }
+}
+```
+
+### Step 2: Register the Language
+
+Edit `src/Language/LanguageRegistry.php`:
+
+1. Add the import:
+   ```php
+   use HelgeSverre\Highlighter\Grammar\YourLanguageLexer;
+   ```
+
+2. Register your language:
+   ```php
+   $this->register(
+       'yourlanguage',
+       new YourLanguageLexer(),
+       ['ylang'],                          // aliases
+       ['yl', 'ylang']                     // file extensions
+   );
+   ```
+
+### Key Considerations for Hand-Written Lexers
+
+1. **Single Pass**: Your lexer must scan the code in a single pass, streaming tokens to the renderer. Do not build an intermediate token array.
+
+2. **Use C-level functions**: Prefer `strcspn`, `strspn`, `substr_compare`, `strpos` for performance. These are used throughout the codebase for efficiency.
+
+3. **Context Tracking**: For languages like JSON where the same syntax has different semantics in different contexts, track state:
+   - Use a stack to track nesting (objects, arrays, etc.)
+   - Use flags to track expected token types
+
+4. **Error Handling**: Be lenient — partial or invalid code should still highlight. Don't throw on syntax errors.
+
+### Example: JSON Lexer
+
+The JSON lexer tracks whether we're expecting a property key (after `{` or `,` in an object) or a value:
+
+```php
+final class JsonLexer implements Grammar
+{
+    public function tokenize(string $code, Renderer $out): void
+    {
+        $len = strlen($code);
+        $pos = 0;
+        $expectKey = false;  // Are we expecting a property key?
+        $stack = [];         // Track nesting: 'object' or 'array'
+        
+        while ($pos < $len) {
+            $char = $code[$pos];
+            
+            if ($char === '"') {
+                // Strings: keys vs values based on context
+                $kind = $expectKey ? TokenKind::Property : TokenKind::String;
+                $pos = $this->consumeString($code, $pos, $len, $out, $kind);
+                if ($expectKey) $expectKey = false;
+                continue;
+            }
+            
+            // ... handle other tokens, updating $expectKey and $stack
+        }
+    }
+}
+```
+
+## GrammarConfig Reference
+
+The `GrammarConfig` constructor accepts these parameters:
+
+| Parameter | Type | Description | Default |
+|-----------|------|-------------|---------|
+| `keywords` | `list<string>` | Reserved keywords | `[]` |
+| `types` | `list<string>` | Type names | `[]` |
+| `constants` | `list<string>` | Literal constants | `[]` |
+| `builtins` | `list<string>` | Built-in functions | `[]` |
+| `properties` | `list<string>` | Property/attribute names | `[]` |
+| `lineComments` | `list<string>` | Line comment starters | `['//']` |
+| `blockComments` | `list<array{string,string}>` | Block comment pairs | `[['/*', '*/']]` |
+| `docComment` | `array{string,string}\|null` | Doc comment pair | `['/**', '*/']` |
+| `stringDelimiters` | `list<string>` | String quote chars | `['"', "'"]` |
+| `escape` | `string` | Escape character | `\\` |
+| `operatorChars` | `string` | Operator characters | `+-*/%=<>!&\|^~?:@` |
+| `punctuationChars` | `string` | Punctuation characters | `(){}[];,.` |
+| `extraIdentifierChars` | `string` | Extra valid identifier chars | `''` |
+| `caseSensitive` | `bool` | Are keywords case-sensitive? | `true` |
+| `numbers` | `bool` | Recognize numbers? | `true` |
+| `functionCalls` | `bool` | Detect function calls? | `true` |
+| `capitalizedTypes` | `bool` | Capitalized identifiers are types? | `false` |
+
+## TokenKind Reference
+
+These are the semantic token types the highlighter recognizes:
+
+| TokenKind | Description | CSS Class |
+|-----------|-------------|-----------|
+| `Plain` | Regular text/whitespace | `hl-plain` |
+| `Keyword` | Reserved keywords | `hl-keyword` |
+| `Type` | Type names | `hl-type` |
+| `Function` | Function names | `hl-function` |
+| `Variable` | Variables | `hl-variable` |
+| `String` | String literals | `hl-string` |
+| `StringEscape` | Escape sequences in strings | `hl-string-escape` |
+| `Number` | Numeric literals | `hl-number` |
+| `Comment` | Comments | `hl-comment` |
+| `DocComment` | Documentation comments | `hl-doc-comment` |
+| `Operator` | Operators | `hl-operator` |
+| `Punctuation` | Punctuation | `hl-punctuation` |
+| `Tag` | HTML/XML tags | `hl-tag` |
+| `AttributeName` | Attribute names | `hl-attr-name` |
+| `AttributeValue` | Attribute values | `hl-attr-value` |
+| `Property` | Object properties/keys | `hl-property` |
+| `Constant` | Constants | `hl-constant` |
+| `Annotation` | Annotations | `hl-annotation` |
+
+## Testing Tips
+
+1. **Start simple**: Test with basic code first, then add complexity.
+
+2. **Use the existing helpers**: The test suite provides `collect()`, `has_token()`, and `significant()` functions.
+
+3. **Test edge cases**: Empty strings, unterminated strings, nested structures, etc.
+
+4. **Check the HighlighterTest**: The test `every built-in language highlights without error` will automatically test your new language once registered.
+
+## File Extensions and Aliases
+
+When registering a language, provide:
+
+- **Aliases**: Alternative names for the language (e.g., `'javascript'` for `'js'`)
+- **Extensions**: File extensions that should map to this language (e.g., `['js', 'mjs', 'cjs']`)
+
+This allows highlighting by:
+- Language ID: `$highlighter->highlight($code, 'js')`
+- Alias: `$highlighter->highlight($code, 'javascript')`
+- File extension: `$highlighter->languages()->forFilename('script.js')`
+
+## Performance Considerations
+
+1. **Avoid regex**: Use `strcspn`, `strspn`, `substr_compare` for token scanning.
+
+2. **Stream tokens**: Write tokens to the renderer as you find them; don't buffer.
+
+3. **Use computed properties**: Like `GrammarConfig::$stopChars` which is computed once and cached.
+
+4. **Minimize object creation**: The lexer should create minimal temporary objects.
+
+## See Also
+
+- [JSON Implementation](json-implementation.md) — Detailed walkthrough of the JSON lexer
+- [README](../../README.md) — Main library documentation
