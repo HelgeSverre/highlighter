@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A tiny catalog document. -->
+<catalog xmlns:book="https://example.com/book">
+  <book:item id="bk101" available="true">
+    <book:title>Modern PHP</book:title>
+    <book:author>A. Developer</book:author>
+    <book:price currency="USD">39.95</book:price>
+    <book:description><![CDATA[Contains <markup> & symbols.]]></book:description>
+  </book:item>
+</catalog>

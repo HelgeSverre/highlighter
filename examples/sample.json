@@ -1,0 +1,16 @@
+{
+  "name": "John Doe",
+  "age": 30,
+  "isActive": true,
+  "balance": 1234.56,
+  "address": {
+    "street": "123 Main St",
+    "city": "New York",
+    "zip": "10001"
+  },
+  "tags": ["developer", "php", "json"],
+  "metadata": null,
+  "scores": [95.5, 87.3, 92.1],
+  "escaped": "He said \"Hello\"",
+  "unicode": "\u0041\u0042\u0043"
+}
