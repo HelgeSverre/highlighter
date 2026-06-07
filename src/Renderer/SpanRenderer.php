@@ -13,9 +13,10 @@ use HelgeSverre\Highlighter\TokenKind;
  * base text color. Returns inner HTML — wrap it in your own `<pre><code>`.
  *
  * Pass {@see RenderOptions} to switch into line mode: each source line is wrapped in
- * `<span class="hl-line …">` carrying an optional gutter number and decoration
- * classes (highlight/diff/focus). Tokens that straddle a newline are split so every
- * line is self-contained. Without options the output is flat inner HTML, unchanged.
+ * `<span class="hl-line …"><span class="hl-content">…</span></span>` carrying an
+ * optional gutter number and decoration classes (highlight/diff/focus). Tokens that
+ * straddle a newline are split so every line is self-contained. Without options the
+ * output is flat inner HTML, unchanged.
  */
 final class SpanRenderer implements Renderer
 {
@@ -92,7 +93,9 @@ final class SpanRenderer implements Renderer
         $classes = $options->lineClasses($this->line, $this->classPrefix);
         $dataLine = $options->lineNumbers ? ' data-line="' . $this->line . '"' : '';
 
-        $this->buffer .= '<span class="' . $classes . '"' . $dataLine . '>' . $this->lineBuffer . '</span>' . "\n";
+        // Keep line wrappers contiguous; emitting literal newlines here can create
+        // extra visual rows inside <pre> containers that preserve whitespace.
+        $this->buffer .= '<span class="' . $classes . '"' . $dataLine . '><span class="' . $this->classPrefix . 'content">' . $this->lineBuffer . '</span></span>';
         $this->lineBuffer = '';
         $this->line++;
     }

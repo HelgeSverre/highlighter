@@ -21,7 +21,10 @@ test('without options the output has no line wrappers (flat mode unchanged)', fu
 test('line mode wraps each line and numbers it', function () {
     $out = line_mode("<?php\n\$x = 1;", new RenderOptions(lineNumbers: true));
 
-    expect($out)->toContain('<span class="hl-line" data-line="1">')->and($out)->toContain('data-line="2"');
+    expect($out)
+        ->toContain('<span class="hl-line" data-line="1"><span class="hl-content">')
+        ->and($out)
+        ->toContain('data-line="2"');
 });
 
 test('firstLine offsets the gutter', function () {

@@ -13,12 +13,12 @@ This context-dependency cannot be expressed with the declarative `GrammarConfig`
 
 ## Files Changed
 
-| File | Change |
-|------|--------|
-| `src/Grammar/JsonLexer.php` | New file: Custom lexer for JSON |
+| File                                | Change                                 |
+| ----------------------------------- | -------------------------------------- |
+| `src/Grammar/JsonLexer.php`         | New file: Custom lexer for JSON        |
 | `src/Language/LanguageRegistry.php` | Added import and registration for JSON |
-| `examples/sample.json` | New file: Sample JSON for testing |
-| `tests/JsonLexerTest.php` | New file: Tests for JSON lexer |
+| `examples/sample.json`              | New file: Sample JSON for testing      |
+| `tests/JsonLexerTest.php`           | New file: Tests for JSON lexer         |
 
 ## Implementation Details
 
@@ -52,34 +52,34 @@ $stack = [];         // Track nesting: 'object' or 'array'
 
 The lexer updates its state as it encounters different tokens:
 
-| Token | Current Context | Action |
-|-------|----------------|--------|
-| `{` | Any | Push `'object'` to stack, set `$expectKey = true` |
-| `}` | In object | Pop from stack, set `$expectKey` based on new top of stack |
-| `[` | Any | Push `'array'` to stack, set `$expectKey = false` |
-| `]` | In array | Pop from stack, set `$expectKey` based on new top of stack |
-| `,` | In object | Set `$expectKey = true` |
-| `,` | In array | Set `$expectKey = false` |
-| `:` | Any | Set `$expectKey = false` (expecting a value) |
-| `"..."` | `$expectKey = true` | Emit as `Property` |
-| `"..."` | `$expectKey = false` | Emit as `String` |
+| Token   | Current Context      | Action                                                     |
+| ------- | -------------------- | ---------------------------------------------------------- |
+| `{`     | Any                  | Push `'object'` to stack, set `$expectKey = true`          |
+| `}`     | In object            | Pop from stack, set `$expectKey` based on new top of stack |
+| `[`     | Any                  | Push `'array'` to stack, set `$expectKey = false`          |
+| `]`     | In array             | Pop from stack, set `$expectKey` based on new top of stack |
+| `,`     | In object            | Set `$expectKey = true`                                    |
+| `,`     | In array             | Set `$expectKey = false`                                   |
+| `:`     | Any                  | Set `$expectKey = false` (expecting a value)               |
+| `"..."` | `$expectKey = true`  | Emit as `Property`                                         |
+| `"..."` | `$expectKey = false` | Emit as `String`                                           |
 
 ### Token Classification
 
 JSON has a simple set of tokens:
 
-| Syntax | TokenKind | Notes |
-|--------|-----------|-------|
-| `{`, `}` | `Punctuation` | Object delimiters |
-| `[`, `]` | `Punctuation` | Array delimiters |
-| `:` | `Operator` | Key-value separator |
-| `,` | `Punctuation` | Element separator |
-| `"..."` (as key) | `Property` | Object property name |
-| `"..."` (as value) | `String` | String literal |
-| `true`, `false`, `null` | `Constant` | JSON literals |
-| Numbers | `Number` | Integers, floats, scientific notation |
-| Whitespace | `Plain` | Spaces, tabs, newlines |
-| Escape sequences | `StringEscape` | `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX` |
+| Syntax                  | TokenKind      | Notes                                                    |
+| ----------------------- | -------------- | -------------------------------------------------------- |
+| `{`, `}`                | `Punctuation`  | Object delimiters                                        |
+| `[`, `]`                | `Punctuation`  | Array delimiters                                         |
+| `:`                     | `Operator`     | Key-value separator                                      |
+| `,`                     | `Punctuation`  | Element separator                                        |
+| `"..."` (as key)        | `Property`     | Object property name                                     |
+| `"..."` (as value)      | `String`       | String literal                                           |
+| `true`, `false`, `null` | `Constant`     | JSON literals                                            |
+| Numbers                 | `Number`       | Integers, floats, scientific notation                    |
+| Whitespace              | `Plain`        | Spaces, tabs, newlines                                   |
+| Escape sequences        | `StringEscape` | `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX` |
 
 ### String Handling
 
@@ -96,16 +96,16 @@ JSON only allows double-quoted strings. The `consumeString()` method:
 
 ```php
 private function consumeString(
-    string $code, 
-    int $pos, 
-    int $len, 
-    Renderer $out, 
+    string $code,
+    int $pos,
+    int $len,
+    Renderer $out,
     TokenKind $kind
 ): int {
     $i = $pos + 1;
     while ($i < $len) {
         $char = $code[$i];
-        
+
         if ($char === '\\') {
             // Handle escape sequences
             if ($i + 1 < $len && $code[$i + 1] === 'u') {
@@ -128,20 +128,20 @@ private function consumeString(
             $i += 2;
             continue;
         }
-        
+
         if ($char === '"') {
             $i++;
             break;
         }
-        
+
         if ($char === "\n" || $char === "\r") {
             // Unterminated string
             break;
         }
-        
+
         $i++;
     }
-    
+
     $out->write($kind, substr($code, $pos, $i - $pos));
     return $i;
 }
@@ -150,6 +150,7 @@ private function consumeString(
 ### Number Handling
 
 JSON supports several number formats:
+
 - Integer: `42`, `-10`
 - Float: `3.14`, `-0.5`, `.123`
 - Scientific: `1e5`, `2.5e-3`, `1E+10`
@@ -161,13 +162,13 @@ private function scanNumber(string $code, int $pos, int $len): int
 {
     $i = $pos;
     $first = $code[$i];
-    
+
     // Handle optional negative sign
     if ($first === '-') {
         $i++;
         $first = $code[$i] ?? '';
     }
-    
+
     // Integer part (including leading zero)
     if ($first === '0') {
         $i++;
@@ -202,7 +203,7 @@ private function scanNumber(string $code, int $pos, int $len): int
     } else {
         return 0; // Not a number
     }
-    
+
     // Exponent part
     if ($i < $len && ($code[$i] === 'e' || $code[$i] === 'E')) {
         $i++;
@@ -215,7 +216,7 @@ private function scanNumber(string $code, int $pos, int $len): int
             return 0; // Invalid: 'e' without digits
         }
     }
-    
+
     return $i - $pos;
 }
 ```
@@ -243,6 +244,7 @@ $this->register(
 ```
 
 This allows JSON to be highlighted by:
+
 - Language ID: `$highlighter->highlight($code, 'json')`
 - File extension: `$highlighter->languages()->forFilename('data.json')`
 
@@ -293,6 +295,7 @@ Initially, one might think JSON could use `KeywordGrammar` with a `GrammarConfig
 3. **No context tracking**: `KeywordGrammar` is stateless; it classifies each identifier independently
 
 The hand-written lexer solves this by:
+
 1. Tracking nesting context with a stack
 2. Using a flag to indicate when a string should be a key vs. a value
 3. Updating the flag based on the structure (after `{`, `,`, `:`)

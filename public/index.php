@@ -201,6 +201,9 @@ function e(string $value): string
     --bg: #fafafa;
     --accent: #bef264;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --code-font-size: 14px;
+    --code-line-height: 22px;
+    --code-padding: 1.5rem;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -348,7 +351,7 @@ function e(string $value): string
   
   textarea {
     flex: 1; width: 100%; resize: none; border: 0; outline: 0;
-    padding: 1.5rem; font-family: var(--mono); font-size: 0.8125rem; line-height: 1.7;
+    padding: var(--code-padding); font-family: var(--mono); font-size: var(--code-font-size); line-height: var(--code-line-height);
     color: var(--ink); background: transparent; tab-size: 4;
   }
   textarea:focus-visible { box-shadow: inset 0 0 0 1px var(--line); }
@@ -361,24 +364,28 @@ function e(string $value): string
     transition: background 0.2s, color 0.2s;
   }
   .raw-output {
-    margin: 0; padding: 1.5rem; font-family: var(--mono); font-size: 0.75rem; line-height: 1.7;
+    margin: 0; padding: var(--code-padding); font-family: var(--mono); font-size: var(--code-font-size); line-height: var(--code-line-height);
     white-space: pre; tab-size: 4; flex: 1; overflow: auto; background: #0d1117; color: #e6edf3;
   }
-  .output-code {
-    margin: 0;
-    padding: 1.5rem;
-    font-family: var(--mono);
-    font-size: 0.8125rem;
-    line-height: 1;
-    white-space: pre;
-    tab-size: 4;
-  }
-  .output-data { color: <?= e($theme->foreground) ?>; }
-  /* Active theme's token styles, used by the <span> renderer preview. */
+.output-code {
+  margin: 0;
+  padding: var(--code-padding);
+  font-family: var(--mono);
+  font-size: var(--code-font-size);
+  line-height: var(--code-line-height);
+  white-space: pre;
+  tab-size: 4;
+}
+.output .output-code * {
+  font-size: inherit;
+  line-height: inherit;
+}
+.output-data { color: <?= e($theme->foreground) ?>; }
+/* Active theme's token styles, used by the <span> renderer preview. */
 </style>
 <style id="theme-css"><?= $theme->css ?></style>
 <style>
-  /* Line-feature structural CSS (gutter, highlight/diff/dim). */
+/* Line-feature structural CSS (gutter, highlight/diff/dim). */
 <?= RenderOptions::css() ?>
 <?php if ($theme->dark !== null): ?>
   @media (prefers-color-scheme: dark) {

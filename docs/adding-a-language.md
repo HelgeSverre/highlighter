@@ -46,6 +46,7 @@ The `words()` helper splits a string into an array of words.
 Edit `src/Language/LanguageRegistry.php`:
 
 1. Add the import (if using `KeywordGrammar`):
+
    ```php
    use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
    ```
@@ -62,7 +63,7 @@ Edit `src/Language/LanguageRegistry.php`:
 
 ### Step 3: Test It
 
-Create a test file in `tests/`: 
+Create a test file in `tests/`:
 
 ```php
 <?php
@@ -75,7 +76,7 @@ test('yourlanguage highlights correctly', function () {
     $hl = new Highlighter();
     $code = 'function example() { return 42; }';
     $result = $hl->highlight($code, 'yourlanguage');
-    
+
     expect($result)->toContain('hl-keyword');
     expect($result)->toContain('hl-function');
 });
@@ -137,11 +138,11 @@ final class YourLanguageLexer implements Grammar
     {
         $len = strlen($code);
         $pos = 0;
-        
+
         while ($pos < $len) {
             // Your tokenization logic here
             // Use $out->write(TokenKind::SomeKind, $text) to emit tokens
-            
+
             // Example: skip whitespace
             $ws = strcspn($code, " \t\r\n", $pos);
             if ($ws > 0) {
@@ -149,7 +150,7 @@ final class YourLanguageLexer implements Grammar
                 $pos += $ws;
                 continue;
             }
-            
+
             // Example: handle identifiers
             if (ctype_alpha($code[$pos] ?? '')) {
                 $identLen = strspn($code, 'abcdefghijklmnopqrstuvwxyz...', $pos);
@@ -158,11 +159,11 @@ final class YourLanguageLexer implements Grammar
                 $pos += $identLen;
                 continue;
             }
-            
+
             // ... handle other token types
         }
     }
-    
+
     private function classify(string $word): TokenKind
     {
         // Return the appropriate TokenKind based on the word
@@ -181,6 +182,7 @@ final class YourLanguageLexer implements Grammar
 Edit `src/Language/LanguageRegistry.php`:
 
 1. Add the import:
+
    ```php
    use HelgeSverre\Highlighter\Grammar\YourLanguageLexer;
    ```
@@ -220,10 +222,10 @@ final class JsonLexer implements Grammar
         $pos = 0;
         $expectKey = false;  // Are we expecting a property key?
         $stack = [];         // Track nesting: 'object' or 'array'
-        
+
         while ($pos < $len) {
             $char = $code[$pos];
-            
+
             if ($char === '"') {
                 // Strings: keys vs values based on context
                 $kind = $expectKey ? TokenKind::Property : TokenKind::String;
@@ -231,7 +233,7 @@ final class JsonLexer implements Grammar
                 if ($expectKey) $expectKey = false;
                 continue;
             }
-            
+
             // ... handle other tokens, updating $expectKey and $stack
         }
     }
@@ -242,50 +244,50 @@ final class JsonLexer implements Grammar
 
 The `GrammarConfig` constructor accepts these parameters:
 
-| Parameter | Type | Description | Default |
-|-----------|------|-------------|---------|
-| `keywords` | `list<string>` | Reserved keywords | `[]` |
-| `types` | `list<string>` | Type names | `[]` |
-| `constants` | `list<string>` | Literal constants | `[]` |
-| `builtins` | `list<string>` | Built-in functions | `[]` |
-| `properties` | `list<string>` | Property/attribute names | `[]` |
-| `lineComments` | `list<string>` | Line comment starters | `['//']` |
-| `blockComments` | `list<array{string,string}>` | Block comment pairs | `[['/*', '*/']]` |
-| `docComment` | `array{string,string}\|null` | Doc comment pair | `['/**', '*/']` |
-| `stringDelimiters` | `list<string>` | String quote chars | `['"', "'"]` |
-| `escape` | `string` | Escape character | `\\` |
-| `operatorChars` | `string` | Operator characters | `+-*/%=<>!&\|^~?:@` |
-| `punctuationChars` | `string` | Punctuation characters | `(){}[];,.` |
-| `extraIdentifierChars` | `string` | Extra valid identifier chars | `''` |
-| `caseSensitive` | `bool` | Are keywords case-sensitive? | `true` |
-| `numbers` | `bool` | Recognize numbers? | `true` |
-| `functionCalls` | `bool` | Detect function calls? | `true` |
-| `capitalizedTypes` | `bool` | Capitalized identifiers are types? | `false` |
+| Parameter              | Type                         | Description                        | Default             |
+| ---------------------- | ---------------------------- | ---------------------------------- | ------------------- |
+| `keywords`             | `list<string>`               | Reserved keywords                  | `[]`                |
+| `types`                | `list<string>`               | Type names                         | `[]`                |
+| `constants`            | `list<string>`               | Literal constants                  | `[]`                |
+| `builtins`             | `list<string>`               | Built-in functions                 | `[]`                |
+| `properties`           | `list<string>`               | Property/attribute names           | `[]`                |
+| `lineComments`         | `list<string>`               | Line comment starters              | `['//']`            |
+| `blockComments`        | `list<array{string,string}>` | Block comment pairs                | `[['/*', '*/']]`    |
+| `docComment`           | `array{string,string}\|null` | Doc comment pair                   | `['/**', '*/']`     |
+| `stringDelimiters`     | `list<string>`               | String quote chars                 | `['"', "'"]`        |
+| `escape`               | `string`                     | Escape character                   | `\\`                |
+| `operatorChars`        | `string`                     | Operator characters                | `+-*/%=<>!&\|^~?:@` |
+| `punctuationChars`     | `string`                     | Punctuation characters             | `(){}[];,.`         |
+| `extraIdentifierChars` | `string`                     | Extra valid identifier chars       | `''`                |
+| `caseSensitive`        | `bool`                       | Are keywords case-sensitive?       | `true`              |
+| `numbers`              | `bool`                       | Recognize numbers?                 | `true`              |
+| `functionCalls`        | `bool`                       | Detect function calls?             | `true`              |
+| `capitalizedTypes`     | `bool`                       | Capitalized identifiers are types? | `false`             |
 
 ## TokenKind Reference
 
 These are the semantic token types the highlighter recognizes:
 
-| TokenKind | Description | CSS Class |
-|-----------|-------------|-----------|
-| `Plain` | Regular text/whitespace | `hl-plain` |
-| `Keyword` | Reserved keywords | `hl-keyword` |
-| `Type` | Type names | `hl-type` |
-| `Function` | Function names | `hl-function` |
-| `Variable` | Variables | `hl-variable` |
-| `String` | String literals | `hl-string` |
-| `StringEscape` | Escape sequences in strings | `hl-string-escape` |
-| `Number` | Numeric literals | `hl-number` |
-| `Comment` | Comments | `hl-comment` |
-| `DocComment` | Documentation comments | `hl-doc-comment` |
-| `Operator` | Operators | `hl-operator` |
-| `Punctuation` | Punctuation | `hl-punctuation` |
-| `Tag` | HTML/XML tags | `hl-tag` |
-| `AttributeName` | Attribute names | `hl-attr-name` |
-| `AttributeValue` | Attribute values | `hl-attr-value` |
-| `Property` | Object properties/keys | `hl-property` |
-| `Constant` | Constants | `hl-constant` |
-| `Annotation` | Annotations | `hl-annotation` |
+| TokenKind        | Description                 | CSS Class          |
+| ---------------- | --------------------------- | ------------------ |
+| `Plain`          | Regular text/whitespace     | `hl-plain`         |
+| `Keyword`        | Reserved keywords           | `hl-keyword`       |
+| `Type`           | Type names                  | `hl-type`          |
+| `Function`       | Function names              | `hl-function`      |
+| `Variable`       | Variables                   | `hl-variable`      |
+| `String`         | String literals             | `hl-string`        |
+| `StringEscape`   | Escape sequences in strings | `hl-string-escape` |
+| `Number`         | Numeric literals            | `hl-number`        |
+| `Comment`        | Comments                    | `hl-comment`       |
+| `DocComment`     | Documentation comments      | `hl-doc-comment`   |
+| `Operator`       | Operators                   | `hl-operator`      |
+| `Punctuation`    | Punctuation                 | `hl-punctuation`   |
+| `Tag`            | HTML/XML tags               | `hl-tag`           |
+| `AttributeName`  | Attribute names             | `hl-attr-name`     |
+| `AttributeValue` | Attribute values            | `hl-attr-value`    |
+| `Property`       | Object properties/keys      | `hl-property`      |
+| `Constant`       | Constants                   | `hl-constant`      |
+| `Annotation`     | Annotations                 | `hl-annotation`    |
 
 ## Testing Tips
 
@@ -305,6 +307,7 @@ When registering a language, provide:
 - **Extensions**: File extensions that should map to this language (e.g., `['js', 'mjs', 'cjs']`)
 
 This allows highlighting by:
+
 - Language ID: `$highlighter->highlight($code, 'js')`
 - Alias: `$highlighter->highlight($code, 'javascript')`
 - File extension: `$highlighter->languages()->forFilename('script.js')`

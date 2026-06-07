@@ -1,7 +1,7 @@
 # Markdown sample
 
 A short document that exercises the **block** and _inline_ constructs, including
-a fenced code block that is highlighted in *its own language*.
+a fenced code block that is highlighted in _its own language_.
 
 ## Lists and quotes
 

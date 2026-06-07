@@ -46,16 +46,16 @@ echo Highlighter::forTerminal()->highlight($code, 'php');    // ANSI by default
 
 Every renderer implements `Renderer` (`open()` / `write(TokenKind, string)` / `flush()`), owns its own escaping, and appends to an internal buffer.
 
-| Renderer          | Output                                            | Use for |
-|-------------------|---------------------------------------------------|---------|
-| `SpanRenderer`    | `<span class="hl-keyword">…</span>` (default)     | Web pages, paired with `Theme::$css` |
-| `FontRenderer`    | Inline `<font color="…">` from the theme          | Self-contained HTML, no stylesheet |
-| `AnsiRenderer`    | ANSI SGR escapes — truecolor / 256 / 16, auto-detected | CLIs and terminal output |
-| `JsonRenderer`    | `[{"kind":"keyword","text":"…"}, …]`              | Editors, tests, your own exporter |
+| Renderer       | Output                                                 | Use for                              |
+| -------------- | ------------------------------------------------------ | ------------------------------------ |
+| `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)          | Web pages, paired with `Theme::$css` |
+| `FontRenderer` | Inline `<font color="…">` from the theme               | Self-contained HTML, no stylesheet   |
+| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16, auto-detected | CLIs and terminal output             |
+| `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`                   | Editors, tests, your own exporter    |
 
 Writing your own is the whole point of the seam:
 
-```php
+````php
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -66,7 +66,7 @@ final class MarkdownRenderer implements Renderer
     public function write(TokenKind $kind, string $text): void { $this->out .= $text; }
     public function flush(): string { return $this->out . "\n```"; }
 }
-```
+````
 
 ### Line numbers, highlighting & diffs
 
@@ -102,20 +102,20 @@ AnsiRenderer::fromEnvironment($theme);             // reads COLORTERM / TERM / N
 
 Two strategies co-exist behind one `Grammar` interface. The choice per language is about whether a keyword table can express the language's tokens:
 
-| Language(s)                  | Strategy                  | Why |
-|------------------------------|---------------------------|-----|
-| js, ts, jsx, css, dart       | `KeywordGrammar` + config | Declarative data is enough |
-| php                          | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer |
-| html, xml                    | `MarkupLexer`             | Meaning depends on tag/attribute structure |
-| fsharp                       | `FSharpLexer`             | `'a'` vs `'a`, nested comments, … (see below) |
-| markdown                     | `MarkdownLexer`           | Block/inline structure; fenced code nests other grammars |
+| Language(s)            | Strategy                     | Why                                                      |
+| ---------------------- | ---------------------------- | -------------------------------------------------------- |
+| js, ts, jsx, css, dart | `KeywordGrammar` + config    | Declarative data is enough                               |
+| php                    | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                   |
+| html, xml              | `MarkupLexer`                | Meaning depends on tag/attribute structure               |
+| fsharp                 | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)            |
+| markdown               | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
-```` ```php ```` — is handed to that language's grammar and streamed into the same
+` ```php ` — is handed to that language's grammar and streamed into the same
 renderer, so embedded code is highlighted as itself. That's the whole architecture in
 miniature: one renderer, many grammars.
 
-**Why F# needs a real lexer.** In F#, `'a'` is a char literal but `'a` / `'T` is a *generic type variable*. A naive "a quote opens a string" scanner treats `'a` as an unterminated string and miscolors the rest of the file. F# also has nestable `(* (* *) *)` comments and `|>`/`<|`/`->`/`::` operators. The config grammar genuinely can't do this; `FSharpLexer` does — that's the demonstration that the architecture supports both ends of the spectrum.
+**Why F# needs a real lexer.** In F#, `'a'` is a char literal but `'a` / `'T` is a _generic type variable_. A naive "a quote opens a string" scanner treats `'a` as an unterminated string and miscolors the rest of the file. F# also has nestable `(* (* *) *)` comments and `|>`/`<|`/`->`/`::` operators. The config grammar genuinely can't do this; `FSharpLexer` does — that's the demonstration that the architecture supports both ends of the spectrum.
 
 ### Adding a language without writing code
 
@@ -200,31 +200,31 @@ The hot path borrows its shape from the single-pass rewrite in [tempestphp/markd
 - **Stream straight to a buffer.** Each run is one `Renderer::write()` call that appends to a string. There's no array-of-tokens built up and walked — recursion and rendering never copy the token graph.
 - **`O(1)` keyword lookup.** Words are matched with `isset($map[$word])`, not a regex pass per keyword.
 
-The one deliberate cost is a single virtual call per *run* (not per character) to keep renderers swappable — runs are far fewer than characters, and the run-scanning more than pays for it.
+The one deliberate cost is a single virtual call per _run_ (not per character) to keep renderers swappable — runs are far fewer than characters, and the run-scanning more than pays for it.
 
 ## PHP 8.5 / 8.4 features used (and why)
 
-| Feature | Where | Why it fits |
-|---------|-------|-------------|
-| `clone with` (8.5) | `Style`, `Theme` withers | Immutable value objects with ergonomic copies |
-| `#[\NoDiscard]` (8.5) | `Highlighter::highlight()`, every `with*()` | Discarding the result is always a bug |
-| Pipe operator `\|>` (8.5) | `Support\Source::normalize()` | The transform reads in the order it runs |
-| `array_first()` (8.5) | CLI argument handling | Intent-revealing, non-mutating |
-| Property hooks (8.4) | `Theme::$css`, `GrammarConfig::$stopChars` | Computed, read as data |
-| `new` without parens (8.4) | call sites throughout | Less noise |
-| Enums (8.1) | `TokenKind`, `ColorDepth`, `DarkMode` | Closed sets of options |
-| `readonly` classes (8.2) | `Style`, `GrammarConfig`, `RenderOptions`, `Token` | Immutability by construction |
+| Feature                    | Where                                              | Why it fits                                   |
+| -------------------------- | -------------------------------------------------- | --------------------------------------------- |
+| `clone with` (8.5)         | `Style`, `Theme` withers                           | Immutable value objects with ergonomic copies |
+| `#[\NoDiscard]` (8.5)      | `Highlighter::highlight()`, every `with*()`        | Discarding the result is always a bug         |
+| Pipe operator `\|>` (8.5)  | `Support\Source::normalize()`                      | The transform reads in the order it runs      |
+| `array_first()` (8.5)      | CLI argument handling                              | Intent-revealing, non-mutating                |
+| Property hooks (8.4)       | `Theme::$css`, `GrammarConfig::$stopChars`         | Computed, read as data                        |
+| `new` without parens (8.4) | call sites throughout                              | Less noise                                    |
+| Enums (8.1)                | `TokenKind`, `ColorDepth`, `DarkMode`              | Closed sets of options                        |
+| `readonly` classes (8.2)   | `Style`, `GrammarConfig`, `RenderOptions`, `Token` | Immutability by construction                  |
 
 ## Benchmarks
 
 `composer bench` (PHP 8.5, OPcache+JIT):
 
-| Benchmark                          | Input  | Time      | Throughput |
-|------------------------------------|--------|-----------|------------|
-| Config grammar (JS)                | 29 KB  | ~4.9 ms   | ~5.9 MB/s  |
-| PHP lexer (`token_get_all`)        | 0.6 KB | ~0.07 ms  | —          |
-| F# lexer                           | 1 KB   | ~0.10 ms  | —          |
-| Markdown (with embedded code)      | 0.6 KB | ~0.05 ms  | —          |
+| Benchmark                     | Input  | Time     | Throughput |
+| ----------------------------- | ------ | -------- | ---------- |
+| Config grammar (JS)           | 29 KB  | ~4.9 ms  | ~5.9 MB/s  |
+| PHP lexer (`token_get_all`)   | 0.6 KB | ~0.07 ms | —          |
+| F# lexer                      | 1 KB   | ~0.10 ms | —          |
+| Markdown (with embedded code) | 0.6 KB | ~0.05 ms | —          |
 
 Single pass, run-scanning, and O(1) keyword lookup keep throughput roughly constant per byte across strategies.
 

@@ -60,17 +60,28 @@ final readonly class RenderOptions
     public static function css(string $prefix = 'hl-'): string
     {
         return <<<CSS
-            .{$prefix}line { display: block; padding: 0 .35em; line-height: 1em; }
+            .{$prefix}line {
+                display: flex;
+                align-items: flex-start;
+                padding: 0 .35em;
+            }
+            .{$prefix}line > .{$prefix}content {
+                display: block;
+                flex: 1 1 auto;
+                min-width: 0;
+                white-space: inherit;
+            }
             .{$prefix}line[data-line]::before {
                 content: attr(data-line);
                 display: inline-block;
+                flex: 0 0 2.5em;
                 width: 2.5em;
                 margin-right: 1em;
                 text-align: right;
                 opacity: .4;
                 user-select: none;
                 -webkit-user-select: none;
-                line-height: 1em;
+                line-height: inherit;
             }
             .{$prefix}highlight { background: rgba(127, 127, 127, .18); }
             .{$prefix}add { background: rgba(46, 160, 67, .18); }
