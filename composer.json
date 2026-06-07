@@ -1,0 +1,52 @@
+{
+    "name": "helgesverre/highlighter",
+    "description": "A clean, extensible, pluggable and fast syntax highlighter for PHP 8.5 with swappable renderers (HTML span, retro font, ANSI, JSON) and co-existing language strategies (declarative config grammars and hand-written lexers).",
+    "type": "library",
+    "keywords": ["syntax-highlighting", "highlighter", "lexer", "tokenizer", "ansi", "cli", "php85"],
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Helge Sverre",
+            "email": "helge.sverre@gmail.com"
+        }
+    ],
+    "require": {
+        "php": ">=8.5"
+    },
+    "require-dev": {
+        "carthage-software/mago": "^1.30",
+        "pestphp/pest": "^3.0",
+        "phpbench/phpbench": "^1.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "HelgeSverre\\Highlighter\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "HelgeSverre\\Highlighter\\Tests\\": "tests/"
+        }
+    },
+    "bin": ["bin/highlight"],
+    "scripts": {
+        "test": "pest",
+        "bench": "phpbench run --report=default",
+        "format": "mago fmt",
+        "format:check": "mago fmt --check",
+        "lint": "mago lint",
+        "lint:fix": "mago lint --fix --format-after-fix",
+        "style": [
+            "@format",
+            "@lint:fix"
+        ]
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
