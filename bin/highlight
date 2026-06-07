@@ -1,0 +1,145 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+namespace HelgeSverre\Highlighter\Cli;
+
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
+use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
+use HelgeSverre\Highlighter\Renderer\FontRenderer;
+use HelgeSverre\Highlighter\Renderer\JsonRenderer;
+use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\Renderer\SpanRenderer;
+use HelgeSverre\Highlighter\Support\Source;
+use HelgeSverre\Highlighter\Theme\Theme;
+use HelgeSverre\Highlighter\Theme\Themes;
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+/**
+ * The CLI is a thin driver over the same engine the web demo and library use —
+ * proof the highlighter runs anywhere, with ANSI as just another swappable renderer.
+ */
+exit((static function (array $argv): int {
+    // Split --key=value / --flag options from positional arguments.
+    $options = [];
+    $positionals = [];
+    foreach (array_slice($argv, 1) as $arg) {
+        if (str_starts_with($arg, '--')) {
+            $equals = strpos($arg, '=');
+            if ($equals === false) {
+                $options[substr($arg, 2)] = true;
+            } else {
+                $options[substr($arg, 2, $equals - 2)] = substr($arg, $equals + 1);
+            }
+        } else {
+            $positionals[] = $arg;
+        }
+    }
+
+    $registry = new LanguageRegistry();
+
+    if (isset($options['help']) || ($positionals === [] && ! isset($options['list']) && stream_isatty(STDIN))) {
+        usage($registry);
+
+        return 0;
+    }
+
+    if (isset($options['list'])) {
+        listCatalog($registry);
+
+        return 0;
+    }
+
+    // array_first() (PHP 8.5): the file to read, or '-' for stdin.
+    $file = array_first($positionals) ?? '-';
+    $code = $file === '-' ? (string) stream_get_contents(STDIN) : @file_get_contents($file);
+    if ($code === false) {
+        fwrite(STDERR, "highlight: cannot read '{$file}'\n");
+
+        return 1;
+    }
+
+    try {
+        $grammar = isset($options['lang'])
+            ? $registry->get((string) $options['lang'])
+            : ($registry->forFilename($file)
+                ?? throw new \InvalidArgumentException("cannot detect language for '{$file}'; pass --lang=<id>"));
+    } catch (\InvalidArgumentException $e) {
+        fwrite(STDERR, 'highlight: ' . $e->getMessage() . "\n");
+
+        return 1;
+    }
+
+    $themeName = (string) ($options['theme'] ?? 'github-dark');
+    $theme = Themes::byName($themeName);
+    if ($theme === null) {
+        fwrite(STDERR, "highlight: unknown theme '{$themeName}' (see --list)\n");
+
+        return 1;
+    }
+
+    $rendererName = (string) ($options['renderer'] ?? 'ansi');
+    $renderer = makeRenderer($rendererName, $theme);
+    if ($renderer === null) {
+        fwrite(STDERR, "highlight: unknown renderer '{$rendererName}' (see --list)\n");
+
+        return 1;
+    }
+
+    $renderer->open();
+    $grammar->tokenize(Source::normalize($code), $renderer);
+    fwrite(STDOUT, $renderer->flush() . "\n");
+
+    return 0;
+})($argv));
+
+function makeRenderer(string $name, Theme $theme): ?Renderer
+{
+    return match ($name) {
+        'ansi' => new AnsiRenderer($theme),
+        'span' => new SpanRenderer(),
+        'font' => new FontRenderer($theme),
+        'json' => new JsonRenderer(),
+        default => null,
+    };
+}
+
+function usage(LanguageRegistry $registry): void
+{
+    $name = 'highlight';
+    fwrite(STDOUT, <<<TXT
+        {$name} — syntax highlighter (HelgeSverre\\Highlighter)
+
+        USAGE
+          {$name} <file> [--lang=<id>] [--renderer=ansi|span|font|json] [--theme=<name>]
+          cat file | {$name} - --lang=<id>
+          {$name} --list
+
+        OPTIONS
+          --lang=<id>        language id/alias (auto-detected from the file extension if omitted)
+          --renderer=<name>  ansi (default), span, font, json
+          --theme=<name>     github-dark (default), github-light, classic
+          --list             list available languages, renderers and themes
+          --help             show this help
+
+        EXAMPLES
+          {$name} src/App.php
+          {$name} notes.fsx --theme=classic
+          {$name} style.css --renderer=span > style.html
+
+        TXT);
+}
+
+function listCatalog(LanguageRegistry $registry): void
+{
+    fwrite(STDOUT, "Languages:\n  " . implode(', ', $registry->ids()) . "\n");
+    fwrite(STDOUT, "Renderers:\n  ansi, span, font, json\n");
+    fwrite(STDOUT, "Themes:\n  " . implode(', ', array_keys(Themes::all())) . "\n");
+}
