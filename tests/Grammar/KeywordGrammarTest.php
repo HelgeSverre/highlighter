@@ -70,6 +70,11 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'a { color: #1e90ff; border-color: #ABC; background: url(img/*.png) #0d1117; src: url("a.png"); } #fed, div #add { }',
         'punctuation:{ | property:color | punctuation:: | number:#1e90ff | punctuation:; | property:border-color | punctuation:: | number:#ABC | punctuation:; | property:background | punctuation:: | function:url | punctuation:( | string:img/*.png | punctuation:) | number:#0d1117 | punctuation:; | punctuation:: | function:url | punctuation:( | string:"a.png" | punctuation:) | punctuation:; | punctuation:} | punctuation:# | punctuation:, | punctuation:# | punctuation:{ | punctuation:}',
     ],
+    'css: a word that is both a property and a value is classified by position' => [
+        'css',
+        'a { display: flex; flex: 1; float: left; left : 0; transition: color .2s; }',
+        'punctuation:{ | property:display | punctuation:: | constant:flex | punctuation:; | property:flex | punctuation:: | number:1 | punctuation:; | property:float | punctuation:: | constant:left | punctuation:; | property:left | punctuation:: | number:0 | punctuation:; | property:transition | punctuation:: | property:color | number:.2s | punctuation:; | punctuation:}',
+    ],
     'css: a negative number may start with a dot' => [
         'css',
         'a { margin: -.5em; }',

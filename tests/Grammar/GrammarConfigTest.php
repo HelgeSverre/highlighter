@@ -62,6 +62,12 @@ test('fromJson rejects invalid JSON and non-objects with the package exception',
     expect(fn () => GrammarConfig::fromJson($json))->toThrow(InvalidGrammarConfigException::class);
 })->with(['{nope', '1', '"x"', 'null', '["keywords"]', '[[]]']);
 
+test('a property name that is also in another list keeps that list\'s kind in the lookup', function () {
+    $config = new GrammarConfig(constants: ['flex'], properties: ['flex', 'color']);
+
+    expect($config->lookup)->toBe(['flex' => TokenKind::Constant, 'color' => TokenKind::Property])->and($config->propertyNames)->toBe(['flex' => true, 'color' => true]);
+});
+
 test('word lists fold into one lookup; later lists win; case folding follows caseSensitive', function () {
     $config = GrammarConfig::fromJson('{"keywords": ["If", "x"], "types": ["x"], "builtins": ["len"], "properties": ["color"], "docComment": null, "caseSensitive": false}');
 

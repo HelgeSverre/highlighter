@@ -46,12 +46,22 @@ final readonly class GrammarConfig
     ];
 
     /**
-     * word => kind, built once from the keyword/type/constant/builtin/property lists.
-     * A word in several lists takes the kind of the last one, in that order.
+     * word => kind, built once from the keyword/type/constant/builtin lists (a word
+     * in several takes the kind of the last one, in that order), plus the property
+     * names that are in none of them.
      *
      * @var array<string, TokenKind>
      */
     public array $lookup;
+
+    /**
+     * The property names. A word that is also a keyword, type, constant or builtin
+     * (CSS `flex`, `left`) is a property only in name position — directly before a
+     * colon — and keeps its other meaning elsewhere.
+     *
+     * @var array<string, true>
+     */
+    public array $propertyNames;
 
     /**
      * @param list<string>               $keywords
@@ -116,20 +126,29 @@ final readonly class GrammarConfig
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }
 
+        $fold = fn (string $word): string => $this->caseSensitive ? $word : strtolower($word);
+
         $lookup = [];
         $groups = [
             'keywords' => [$keywords, TokenKind::Keyword],
             'types' => [$types, TokenKind::Type],
             'constants' => [$constants, TokenKind::Constant],
             'builtins' => [$builtins, TokenKind::Function],
-            'properties' => [$properties, TokenKind::Property],
         ];
         foreach ($groups as $key => [$words, $kind]) {
             self::assertTokens($key, $words);
             foreach ($words as $word) {
-                $lookup[$this->caseSensitive ? $word : strtolower($word)] = $kind;
+                $lookup[$fold($word)] = $kind;
             }
         }
+
+        self::assertTokens('properties', $properties);
+        $propertyNames = [];
+        foreach ($properties as $word) {
+            $propertyNames[$fold($word)] = true;
+            $lookup[$fold($word)] ??= TokenKind::Property;
+        }
+        $this->propertyNames = $propertyNames;
         $this->lookup = $lookup;
     }
 

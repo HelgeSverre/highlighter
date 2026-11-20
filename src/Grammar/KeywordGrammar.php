@@ -337,7 +337,12 @@ final class KeywordGrammar implements Grammar
 
         // `map.get(k)`, `p.catch(e)`: a member is never a keyword.
         if (! $isMember) {
-            $kind = $cfg->lookup[$cfg->caseSensitive ? $word : strtolower($word)] ?? null;
+            $key = $cfg->caseSensitive ? $word : strtolower($word);
+            // `flex: 1` names the property; `display: flex` uses the word as a value.
+            if ($cfg->propertyNames !== [] && array_key_exists($key, $cfg->propertyNames) && ($code[$after + strspn($code, " \t", $after)] ?? '') === ':') {
+                return TokenKind::Property;
+            }
+            $kind = $cfg->lookup[$key] ?? null;
             if ($kind !== null) {
                 return $kind;
             }

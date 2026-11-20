@@ -13,7 +13,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 341 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 343 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
 | Lint | `php85 vendor/bin/mago lint` (scope widened to include `bench`, `public`, `bin/highlight`) | 1 warning (`examples/sample.php` file name), 1 note, on the narrower scope | no issues |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
@@ -134,6 +134,7 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | `Highlighter::forTerminal()` coloured redirected output | no colour unless standard output is a terminal or `FORCE_COLOR` is set |
 | `data-lang` carried the alias as typed | canonical id, via `LanguageRegistry::idOf()` |
 | Demo page was GET-only and lost large input | live updates POST; a dropped request is reported in the output pane |
+| CSS words that are both a property and a value (`flex`, `left`) were always properties | a property only directly before a colon; `GrammarConfig::$propertyNames` |
 | A grammar that stops advancing hung the test run | a 20-second CPU limit per test turns it into a failure |
 | `bin/highlight`, `public/` and `bench/` were outside lint | added to `mago.toml`; their findings fixed; lint reports no issues |
 
@@ -141,7 +142,6 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
-| CSS words listed as both property and constant (`flex`, `left`) take the property colour everywhere | cosmetic | needs position-aware classification |
 | JSX markup is tokenized as TypeScript | approximate colours | documented approximation |
 | PHP: in a file with a full open tag, a later bare `<?` is a tag only where `short_open_tag` is on | colours differ between machines for short-tag templates | the engine's tokenizer follows the ini setting, which cannot be changed at runtime |
 | `SpanRenderer` fed directly: a trailing newline yields no final empty line | not reachable through `Highlighter`, which trims | documented on the class |
@@ -170,7 +170,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 341 tests (dataset rows counted).
+After: 14 test files, 343 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
