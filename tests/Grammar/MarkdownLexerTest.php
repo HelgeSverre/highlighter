@@ -90,3 +90,7 @@ test('emphasis needs both markers to hug their text', function (string $code, st
 test('a link with an empty target emits no empty run', function () {
     expect(runs('markdown', '[a]()'))->toBe(['punctuation:[', 'plain:a', 'punctuation:](', 'punctuation:)']);
 });
+
+test('a backslash escapes ASCII punctuation only, and never splits a multi-byte character', function () {
+    expect(runs('markdown', 'a \\é \\_b\\_ <mailto:x>'))->toBe(['plain:a ', 'plain:\\', 'plain:é ', 'plain:\\_', 'plain:b', 'plain:\\_', 'plain: ', 'string:<mailto:x>']);
+});

@@ -42,5 +42,9 @@ test('php tokenizes', function (string $code, string $expected) {
         '<?PHP "${name} $a[ 1]";',
         'annotation:<?PHP  | string:" | punctuation:${ | variable:name | punctuation:} | string:  | variable:$a | punctuation:[ | string: 1] | string:" | punctuation:;',
     ],
+    'members named like types are members; qualified names classify by their last segment' => [
+        '<?php "$a[0]"; Foo::string(); $a?->int; \\App\\int $x; namespace\\Foo::A;',
+        'annotation:<?php  | string:" | variable:$a | punctuation:[ | number:0 | punctuation:] | string:" | punctuation:; | type:Foo | operator::: | function:string | punctuation:( | punctuation:) | punctuation:; | variable:$a | operator:?-> | punctuation:; | type:\\App\\int | variable:$x | punctuation:; | type:namespace\\Foo | operator::: | type:A | punctuation:;',
+    ],
     'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
 ]);

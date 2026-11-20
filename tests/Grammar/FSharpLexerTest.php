@@ -41,6 +41,10 @@ test('fsharp tokenizes', function (string $code, string $expected) {
         "#!/usr/bin/env fsx\nlet p =@\"a\"\"b\" + \$@\"c\" + '\\u0041' + 'é' + \$\"a\\\"b\"\nlet q = '\nx",
         "comment:#!/usr/bin/env fsx | keyword:let | operator:= | string:@\"a\"\"b\" | operator:+ | string:\$@\"c\" | operator:+ | string:'\\u0041' | operator:+ | string:'é' | operator:+ | string:\$\"a\\\"b\" | keyword:let | operator:= | punctuation:'",
     ],
+    'directives with a bang; a lone quote before a line break is not a char literal' => [
+        "#light\n#!x\nlet c = '\nlet d = 'a'",
+        "annotation:#light | annotation:#!x | keyword:let | operator:= | punctuation:' | keyword:let | operator:= | string:'a'",
+    ],
     'non-ASCII identifiers and backtick names are plain' => ['let café = ``a b``', 'keyword:let | operator:='],
 ]);
 

@@ -195,3 +195,11 @@ test('256-color mapping: a near-gray color uses the gray ramp, a tinted one the 
 
     expect($ansi('#808486'))->toBe("\e[38;5;244mx\e[0m")->and($ansi('#808890'))->toBe("\e[38;5;102mx\e[0m");
 });
+
+test('json renderer substitutes invalid UTF-8 even when asked to ignore it', function () {
+    expect(render(new JsonRenderer(JSON_INVALID_UTF8_IGNORE), [[K::String, "a\xFFb"]]))->toBe('[{"kind":"string","text":"a\ufffdb"}]');
+});
+
+test('ansi renderer shows a carriage return instead of letting it rewind the line', function () {
+    expect(render(new AnsiRenderer(Themes::githubDark(), ColorDepth::NoColor), [[K::Plain, "safe\rEVIL"]]))->toBe("safe\u{240D}EVIL");
+});

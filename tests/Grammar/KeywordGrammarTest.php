@@ -75,6 +75,11 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'a { margin: -.5em; }',
         'punctuation:{ | property:margin | punctuation:: | number:-.5em | punctuation:; | punctuation:}',
     ],
+    'js: an escaped delimiter does not end a string, single-line or multi-line' => [
+        'js',
+        "a = 'it\\'s'; b = `x\\`y`; c",
+        "operator:= | string:'it\\'s' | punctuation:; | operator:= | string:`x\\`y` | punctuation:;",
+    ],
     'ts: type-system keywords and primitive types' => [
         'ts',
         'interface P { x: number; y: Array<string> }',

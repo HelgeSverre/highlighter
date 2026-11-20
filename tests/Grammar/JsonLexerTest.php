@@ -31,6 +31,10 @@ test('json tokenizes', function (string $code, string $expected) {
         'x"s" [1} -, 1e-3 "\\u00E9" "k"',
         'string:"s" | punctuation:[ | number:1 | punctuation:} | punctuation:, | number:1e-3 | string:" | string-escape:\\u00E9 | string:" | string:"k"',
     ],
+    'a mismatched closer does not pop the nesting; a value clears the key expectation' => [
+        '{"a": [1}, "b": 2} {"k": 1 "v"}',
+        'punctuation:{ | property:"a" | operator:: | punctuation:[ | number:1 | punctuation:} | punctuation:, | string:"b" | operator:: | number:2 | punctuation:} | punctuation:{ | property:"k" | operator:: | number:1 | string:"v" | punctuation:}',
+    ],
     'text that is not JSON passes through as plain' => ['[1, é // note', 'punctuation:[ | number:1 | punctuation:,'],
 ]);
 

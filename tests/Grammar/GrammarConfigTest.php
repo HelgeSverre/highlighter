@@ -49,7 +49,7 @@ test('the constructor validates too, so both entry points are covered', function
 
 test('fromJson rejects invalid JSON and non-objects with the package exception', function (string $json) {
     expect(fn () => GrammarConfig::fromJson($json))->toThrow(InvalidGrammarConfigException::class);
-})->with(['{nope', '1', '"x"', 'null', '["keywords"]']);
+})->with(['{nope', '1', '"x"', 'null', '["keywords"]', '[[]]']);
 
 test('word lists fold into one lookup; later lists win; case folding follows caseSensitive', function () {
     $config = GrammarConfig::fromJson('{"keywords": ["If", "x"], "types": ["x"], "builtins": ["len"], "properties": ["color"], "docComment": null, "caseSensitive": false}');

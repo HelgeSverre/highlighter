@@ -13,7 +13,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 319 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 328 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
 | Lint | `php85 vendor/bin/mago lint` (scope per `mago.toml`: `src`, `tests`, `examples`) | 1 warning (`examples/sample.php` file name), 1 note | the same 1 warning |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
@@ -106,7 +106,7 @@ All fixed with tests unless stated.
 | V11 | wrong output | `block()` reused a caller's `SpanRenderer`, whose prefix could differ from the theme's |
 | V12 | validation / output | class prefix accepted a trailing newline; alpha hex colours went verbatim into `<font color>`; C1 control characters passed through the ANSI renderer |
 | V13 | CLI | help example passed `--color` to `less`; non-regular files (`/dev/stdin`, process substitution) were refused |
-| V14 | tests | the scaling test could flake and could not fail for fast cases; the empty-run assertion could not fail; plain-token expectations passed vacuously; 101 of 223 mutants survived. The scaling test now compares 8 KB with 32 KB, best of three; grammars are checked through an unfiltered collector; about 75 tests were added for the surviving mutants. Mutation testing was not repeated afterwards |
+| V14 | tests | the scaling test could flake and could not fail for fast cases; the empty-run assertion could not fail; plain-token expectations passed vacuously; 101 of 223 mutants survived. The scaling test now compares 8 KB with 32 KB, best of three; grammars are checked through an unfiltered collector; tests were added for the surviving mutants and the run repeated (see Test suite) |
 
 ### Follow-up batch
 
@@ -159,7 +159,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 319 tests (dataset rows counted).
+After: 14 test files, 328 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
@@ -167,7 +167,17 @@ After: 14 test files, 319 tests (dataset rows counted).
 - `CliTest` runs `bin/highlight` as a process: renderers, colour modes, exit codes, error messages.
 - Removed without replacement: the reflection test that `highlight()` carries `#[\NoDiscard]`.
 
-Known gaps: no test loads `public/index.php`; terminal detection (`stream_isatty`) needs a pty and is untested; a Verify-round mutation run killed 122 of 223 mutants before the added tests and was not repeated after them.
+Mutation testing, using the Verify reviewer's 223 single-line mutants:
+
+| Run | Killed | Survived | No longer applicable |
+| --- | ------ | -------- | -------------------- |
+| Verify round (232 tests) | 122 | 101 | — |
+| After the follow-up batch (319 tests) | 185 (1 only by timeout) | 22 | 16 (the mutated line was rewritten) |
+| After tests for those survivors (328 tests) | 198 | 9 | 16 |
+
+The 9 survivors: two need a pty (`stream_isatty` in the CLI and `ColorDepth::forStream()`); four are equivalent (order of Dart's `///` and `//` tokens, the `NO_COLOR` check inside `forced()`, the `(int)` cast on array keys, the empty-text filter in `Highlighter::tokens()`); three are untested edge cases (F# quote directly before a line break in the simple-literal branch, `GrammarConfig::fromJson()` on a non-empty JSON list of lists, JSON key expectation after a string with no colon).
+
+Known gaps: no test loads `public/index.php`; terminal detection needs a pty and is untested; a grammar that stops advancing hangs the suite until an outer timeout rather than failing.
 
 ## Performance
 

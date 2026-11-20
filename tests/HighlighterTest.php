@@ -176,3 +176,10 @@ test('block() escapes the language name it puts in data-lang', function () {
 
     expect(new Highlighter($registry)->block('1', 'A"<b'))->toStartWith('<pre class="hl-code" data-lang="a&quot;&lt;b"><code>');
 });
+
+test('highlight() opens the renderer first, so runs written to it earlier are not included', function () {
+    $renderer = new JsonRenderer(0);
+    $renderer->write(TokenKind::Keyword, 'stale');
+
+    expect(new Highlighter()->highlight('1', 'json', $renderer))->toBe('[{"kind":"number","text":"1"}]');
+});
