@@ -112,3 +112,23 @@ test('cli: reads a named pipe, and reports a file it cannot open without a PHP w
         unlink($locked);
     }
 })->skip(! function_exists('posix_mkfifo') || function_exists('posix_geteuid') && posix_geteuid() === 0, 'needs POSIX FIFOs and a non-root user');
+
+test('cli: colors its output when standard output is a terminal', function () {
+    // `script` runs the command on a pseudo-terminal; its flags differ per platform.
+    $php = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/highlight') . ' examples/sample.json';
+    $command = PHP_OS_FAMILY === 'Darwin' ? "script -q /dev/null {$php}" : 'script -qec ' . escapeshellarg($php) . ' /dev/null';
+
+    $run = static function (array $env) use ($command): string {
+        $process = proc_open($command . ' < /dev/null', [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(__DIR__), ['PATH' => (string) getenv('PATH'), ...$env]);
+        $out = (string) stream_get_contents($pipes[1]);
+        proc_close($process);
+
+        return $out;
+    };
+
+    expect($run(['TERM' => 'xterm-256color']))
+        ->toContain("\e[38;5;111m\"name\"\e[0m")
+        ->and($run(['TERM' => 'xterm-256color', 'NO_COLOR' => '1']))
+        ->toContain('"name"')
+        ->not->toContain("\e[38;");
+})->skip(! in_array(PHP_OS_FAMILY, ['Darwin', 'Linux'], true) || trim((string) shell_exec('command -v script')) === '', 'needs the script(1) utility');

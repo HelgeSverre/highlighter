@@ -53,3 +53,26 @@ test('php tokenizes', function (string $code, string $expected) {
     'a template that starts with markup is not a snippet' => ['<h1>Hi</h1> <?php echo $x ?>', 'annotation:<?php  | keyword:echo | variable:$x | annotation:?>'],
     'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
 ]);
+
+test('a bare short tag is never a tag, whatever short_open_tag says', function (string $code) {
+    $run = static fn (string $ini): array => cli(['-', '--lang=php', '--renderer=json'], $code, php: ['-d', "short_open_tag={$ini}"]);
+    $on = $run('1');
+
+    expect($on[0])
+        ->toBe(0)
+        ->and($on[2])
+        ->toBe('')
+        ->and($on)
+        ->toBe($run('0'))
+        ->and($on[1])
+        ->not
+        ->toContain('"text": "<?"')
+        ->and(implode('', array_column(json_decode($on[1], true), 'text')))
+        ->toBe($code);
+})->with([
+    'short tags around a full tag' => ['<p><? echo 1 ?></p><?php echo 2 ?> <? x ?> <?= $y ?> <?'],
+    'a short tag before the first full tag' => ["<?xml version=\"1.0\"?>\n<? a ?><?php if (\$a) { ?><? b ?><?php } ?>"],
+    'a snippet that closes php and reopens with a short tag' => ['$x = 1; ?> html <? y ?> more'],
+    'many short tags' => [str_repeat('<? a ?> <?php b ?> ', 40) . 'end'],
+    'a bare tag sequence inside php code and strings' => ['<?php function f(array<?int> $a) { return "<?" . $a <?? 1; } ?><? z'],
+]);

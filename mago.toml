@@ -4,7 +4,7 @@
 php-version = "8.5.0"
 
 [source]
-paths = ["src", "tests", "examples", "bench", "public", "bin/highlight"]
+paths = ["src", "tests", "examples", "bench", "public", "bin/highlight", "website/router.php"]
 
 [formatter]
 # Formatting style mirrors Tempest's own mago.toml.

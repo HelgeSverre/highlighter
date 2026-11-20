@@ -217,6 +217,12 @@ php -S localhost:8080 -t public
 
 A single page to paste code and live-switch language, renderer (incl. an ANSI preview), and theme.
 
+To serve the marketing site with the demo mounted at `/demo`, the layout its links assume:
+
+```sh
+php -S localhost:8080 -t website website/router.php   # or: just site
+```
+
 ## Programmatic token stream
 
 ```php

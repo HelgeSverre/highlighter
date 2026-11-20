@@ -50,12 +50,13 @@ function render(Renderer $renderer, array $runs): string
  *
  * @param list<string>          $args
  * @param array<string, string> $env
+ * @param list<string>          $php  extra arguments for the PHP binary, e.g. ['-d', 'short_open_tag=1']
  * @return array{int, string, string} [exit code, stdout, stderr]
  */
-function cli(array $args, string $stdin = '', array $env = []): array
+function cli(array $args, string $stdin = '', array $env = [], array $php = []): array
 {
     $process = proc_open(
-        [PHP_BINARY, dirname(__DIR__) . '/bin/highlight', ...$args],
+        [PHP_BINARY, ...$php, dirname(__DIR__) . '/bin/highlight', ...$args],
         [['pipe', 'r'], ['pipe', 'w'], ['file', $errors = (string) tempnam(sys_get_temp_dir(), 'hl'), 'w']],
         $pipes,
         dirname(__DIR__),

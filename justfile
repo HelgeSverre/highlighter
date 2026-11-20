@@ -48,3 +48,8 @@ highlight *ARGS:
 [group('serve')]
 demo port="8080":
     "{{ php }}" -S localhost:{{ port }} -t public
+
+[doc('Serve the website with the demo at /demo, as the site links expect (default port 8080)')]
+[group('serve')]
+site port="8080":
+    "{{ php }}" -S localhost:{{ port }} -t website website/router.php

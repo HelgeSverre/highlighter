@@ -43,7 +43,7 @@ final class PhpLexer implements Grammar
     public function tokenize(string $code, Renderer $out): void
     {
         $prepended = ! $this->hasOpenTag($code);
-        $tokens = $this->lex($prepended ? '<?php ' . $code : $code);
+        $tokens = $this->lexTemplate($prepended ? '<?php ' . $code : $code);
 
         // Drop the synthetic open tag we added for bare snippets.
         if ($prepended && array_key_exists(0, $tokens) && is_array($tokens[0]) && $tokens[0][0] === T_OPEN_TAG) {
@@ -67,7 +67,8 @@ final class PhpLexer implements Grammar
     /**
      * Whether $code is a PHP file or template (it has a real open tag) rather than
      * a bare snippet. `<?php` inside a string or comment of a snippet does not count:
-     * `echo "<?php";` is a snippet. A bare `<?` never counts (`array<?int>`, '<?xml').
+     * `echo "<?php";` is a snippet. A bare `<?` never counts (`array<?int>`, '<?xml'),
+     * and is never a tag: see {@see lexTemplate()}.
      */
     private function hasOpenTag(string $code): bool
     {
@@ -90,6 +91,51 @@ final class PhpLexer implements Grammar
         }
 
         return preg_match('/<\?(?:php\b|=)/i', substr($outside, 6)) === 1;
+    }
+
+    /**
+     * Lex a file or template so that only full tags (`<?php`, `<?=`) open PHP. The
+     * engine also honors a bare `<?` when short_open_tag is on — an ini setting that
+     * differs between machines and cannot be changed at runtime. To give the same
+     * result everywhere, every bare `<?` is masked before lexing and restored in the
+     * tokens: in markup it then stays markup, and in code it is still two operators.
+     *
+     * @return array<int, array{int, string, int}|string>
+     */
+    private function lexTemplate(string $code): array
+    {
+        if (preg_match_all('/<\?(?!php\b|=)/i', $code, $matches, PREG_OFFSET_CAPTURE) === 0) {
+            return $this->lex($code);
+        }
+
+        $masked = [];
+        foreach ($matches[0] as [, $at]) {
+            $code[$at + 1] = "\x01";
+            $masked[] = $at + 1;
+        }
+        $tokens = $this->lex($code);
+
+        // Put the question marks back.
+        $offset = 0;
+        $next = 0;
+        foreach ($tokens as $index => $token) {
+            $text = is_array($token) ? $token[1] : $token;
+            $end = $offset + strlen($text);
+            if (array_key_exists($next, $masked) && $masked[$next] < $end) {
+                while (array_key_exists($next, $masked) && $masked[$next] < $end) {
+                    $text[$masked[$next] - $offset] = '?';
+                    $next++;
+                }
+                if (is_array($token)) {
+                    $tokens[$index][1] = $text;
+                } else {
+                    $tokens[$index] = $text;
+                }
+            }
+            $offset = $end;
+        }
+
+        return $tokens;
     }
 
     /** @return array<int, array{int, string, int}|string> */

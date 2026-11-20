@@ -13,7 +13,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 343 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 358 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
 | Lint | `php85 vendor/bin/mago lint` (scope widened to include `bench`, `public`, `bin/highlight`) | 1 warning (`examples/sample.php` file name), 1 note, on the narrower scope | no issues |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
@@ -136,6 +136,9 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | Demo page was GET-only and lost large input | live updates POST; a dropped request is reported in the output pane |
 | CSS words that are both a property and a value (`flex`, `left`) were always properties | a property only directly before a colon; `GrammarConfig::$propertyNames` |
 | JSX markup was tokenized as TypeScript | `GrammarConfig::$jsx`: elements in value position are scanned as tags, attributes, text and `{…}` expressions |
+| PHP: a bare `<?` was a tag only where `short_open_tag` was on | every bare `<?` is masked before lexing and restored after, so only `<?php` and `<?=` open PHP on any machine |
+| `website/` linked to a `/demo` route nothing served | `website/router.php` (`just site`) serves the site with the demo at `/demo` |
+| Terminal detection was untested | a test runs the CLI on a pseudo-terminal through `script(1)` |
 | A grammar that stops advancing hung the test run | a 20-second CPU limit per test turns it into a failure |
 | `bin/highlight`, `public/` and `bench/` were outside lint | added to `mago.toml`; their findings fixed; lint reports no issues |
 
@@ -143,9 +146,8 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
-| PHP: in a file with a full open tag, a later bare `<?` is a tag only where `short_open_tag` is on | colours differ between machines for short-tag templates | the engine's tokenizer follows the ini setting, which cannot be changed at runtime |
 | `SpanRenderer` fed directly: a trailing newline yields no final empty line | not reachable through `Highlighter`, which trims | documented on the class |
-| `website/` links to `/demo` | dead link unless the site is hosted with the demo at that path | deployment decision |
+| TSX: a generic arrow function written `<T,>(x) => …` in value position reads as an element | wrong colours for that construct | telling it from an element needs a parser |
 
 ## Sweep B — module depth
 
@@ -170,7 +172,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 343 tests (dataset rows counted).
+After: 14 test files, 358 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
@@ -186,9 +188,9 @@ Mutation testing, using the Verify reviewer's 223 single-line mutants:
 | After the follow-up batch (319 tests) | 185 (1 only by timeout) | 22 | 16 (the mutated line was rewritten) |
 | After tests for those survivors (328 tests) | 198 | 9 | 16 |
 
-The 9 survivors: two need a pty (`stream_isatty` in the CLI and `ColorDepth::forStream()`); four are equivalent (order of Dart's `///` and `//` tokens, the `NO_COLOR` check inside `forced()`, the `(int)` cast on array keys, the empty-text filter in `Highlighter::tokens()`); three are untested edge cases (F# quote directly before a line break in the simple-literal branch, `GrammarConfig::fromJson()` on a non-empty JSON list of lists, JSON key expectation after a string with no colon).
+The 9 survivors at that point: two needed a pty (`stream_isatty` in the CLI and `ColorDepth::forStream()`; the CLI path has a pty test now); four are equivalent (order of Dart's `///` and `//` tokens, the `NO_COLOR` check inside `forced()`, the `(int)` cast on array keys, the empty-text filter in `Highlighter::tokens()`); three are untested edge cases (F# quote directly before a line break in the simple-literal branch, `GrammarConfig::fromJson()` on a non-empty JSON list of lists, JSON key expectation after a string with no colon).
 
-Known gaps: no test loads `public/index.php`; terminal detection needs a pty and is untested.
+Known gap: no test loads `public/index.php` in a browser; its request handling was exercised from the command line.
 
 ## Performance
 
