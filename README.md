@@ -218,7 +218,7 @@ Color is on only when writing to a terminal (`--color=auto`), honoring `NO_COLOR
 php -S localhost:8080 -t public
 ```
 
-A single page to paste code and live-switch language, renderer (incl. an ANSI preview), and theme.
+A single page to paste code and live-switch language, renderer and theme. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), loaded from a CDN, with a server-rendered fallback).
 
 To serve the marketing site with the demo mounted at `/demo`, the layout its links assume:
 

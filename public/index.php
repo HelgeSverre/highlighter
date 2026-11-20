@@ -97,7 +97,21 @@ function present(string $rendererName, string $emitted, Theme $theme): array
 
     return match ($rendererName) {
         'font' => [$inline . $emitted . '</pre>', 'Emitted HTML'],
-        'ansi' => [$inline . ansi_to_html($emitted) . '</pre>', 'Emitted ANSI (escapes shown as ␛)'],
+        // A real terminal emulator (xterm.js) renders the escapes in the browser. The
+        // server-side conversion inside is the fallback when the script cannot load.
+        'ansi' => [
+            '<div class="terminal" data-ansi="'
+                . base64_encode($emitted)
+                . '" data-background="'
+                . $theme->background
+                . '" data-foreground="'
+                . $theme->plain()->color
+                . '">'
+                . $inline
+                . ansi_to_html($emitted)
+                . '</pre></div>',
+            'Emitted ANSI (escapes shown as ␛)',
+        ],
         'json' => [$inline . e($emitted) . '</pre>', 'Emitted JSON'],
         default => [$emitted, 'Emitted HTML'],
     };
@@ -367,6 +381,14 @@ function e(string $value): string
   white-space: pre;
   tab-size: 4;
 }
+.output > .terminal {
+  flex: 1;
+  padding: var(--code-padding);
+  overflow: auto;
+}
+.output > .terminal > .output-code {
+  padding: 0;
+}
 .output pre * {
   font-family: inherit;
   font-size: inherit;
@@ -375,7 +397,40 @@ function e(string $value): string
 </style>
 <?php /* The complete stylesheet for the active theme: container, tokens, line rules, dark palette. */ ?>
 <style id="theme-css"><?= $highlighter->css() ?></style>
+<?php /* xterm.js renders the ANSI renderer's output in a real terminal emulator. */ ?>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js" defer></script>
 <script>
+// Replace each ANSI preview with a terminal showing the exact bytes the renderer emitted.
+function mountTerminals() {
+    if (typeof Terminal === 'undefined') return; // script blocked or offline: keep the fallback
+
+    document.querySelectorAll('.terminal[data-ansi]').forEach((host) => {
+        const bytes = Uint8Array.from(atob(host.dataset.ansi), (c) => c.charCodeAt(0));
+        const text = new TextDecoder().decode(bytes);
+        const lines = text.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
+        const styles = getComputedStyle(document.documentElement);
+
+        const terminal = new Terminal({
+            rows: Math.max(lines.length, 1),
+            cols: Math.max(80, ...lines.map((line) => line.length + 1)),
+            convertEol: true,
+            disableStdin: true,
+            cursorBlink: false,
+            cursorInactiveStyle: 'none',
+            scrollback: 0,
+            fontFamily: styles.getPropertyValue('--mono'),
+            fontSize: parseInt(styles.getPropertyValue('--code-font-size'), 10) || 14,
+            theme: { background: host.dataset.background, foreground: host.dataset.foreground, cursor: host.dataset.background },
+        });
+
+        host.removeAttribute('data-ansi');
+        host.replaceChildren();
+        host.style.background = host.dataset.background;
+        terminal.open(host);
+        terminal.write('\x1b[?25l' + text); // hide the cursor, then the output
+    });
+}
 async function update(loadExample = false) {
     const form = document.querySelector('form');
     const formData = new FormData(form);
@@ -400,12 +455,13 @@ async function update(loadExample = false) {
 
     const output = document.querySelector('.output');
     output.innerHTML = data.display;
+    mountTerminals();
     document.getElementById('theme-css').textContent = data.css;
     document.querySelector('.raw-output').textContent = data.emitted;
     document.querySelector('.panel:first-child .panel-head span:last-child').textContent = data.lang;
     const rendererSelect = document.getElementById('renderer');
     const rendererLabel = rendererSelect.options[rendererSelect.selectedIndex].text;
-    document.querySelector('#output-panel .panel-head > span:last-child').textContent = rendererLabel;
+    document.querySelector('#output-panel .panel-actions > span').textContent = rendererLabel;
 }
 
 let timeout;
@@ -415,6 +471,7 @@ function debouncedUpdate() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    mountTerminals();
     document.body.classList.add('js-enabled');
     const textarea = document.querySelector('textarea[name="code"]');
     textarea.addEventListener('input', debouncedUpdate);
