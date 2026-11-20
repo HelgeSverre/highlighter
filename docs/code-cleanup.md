@@ -13,7 +13,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 358 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 378 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
 | Lint | `php85 vendor/bin/mago lint` (scope widened to include `bench`, `public`, `bin/highlight`) | 1 warning (`examples/sample.php` file name), 1 note, on the narrower scope | no issues |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
@@ -142,6 +142,10 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | A grammar that stops advancing hung the test run | a 20-second CPU limit per test turns it into a failure |
 | `bin/highlight`, `public/` and `bench/` were outside lint | added to `mago.toml`; their findings fixed; lint reports no issues |
 
+### Added after the cleanup
+
+- **Sema** (`SemaLexer`, https://sema-lang.com): written against the language's own reader (`crates/sema-reader/src/lexer.rs`) and held to the same gates as the other grammars — exact token-stream tests, the lossless/hostile-input property test, scaling cases, and a 200,000-input random fuzz run with no failures.
+
 ### Unresolved
 
 | Item | Impact | Why left |
@@ -172,7 +176,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 358 tests (dataset rows counted).
+After: 15 test files, 378 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.

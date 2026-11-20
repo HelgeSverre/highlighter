@@ -86,6 +86,7 @@ function samples(): array
         'dart' => 'dart',
         'fsharp' => 'fsx',
         'json' => 'json',
+        'sema' => 'sema',
         'markdown' => 'md',
     ];
 

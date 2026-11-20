@@ -1,0 +1,38 @@
+#!/usr/bin/env sema
+; Triage support tickets with an agent, then summarize the urgent ones.
+
+(define tickets
+  [{:id 101 :priority :high :body "Checkout fails with a 500"}
+   {:id 102 :priority :low  :body "Typo on the pricing page"}])
+
+(deftool get-weather
+  "Get weather for a city"
+  {:city {:type :string}}
+  (lambda (city)
+    (http/get f"https://weather.test/${city}")))
+
+(defagent triager
+  {:system "Classify the ticket. Reply with one word."
+   :tools [get-weather]
+   :max-turns 3})
+
+(defn urgent? [ticket]
+  (equal? (:priority ticket) :high))
+
+(define (summarize ticket)
+  (let* ((id (:id ticket))
+         (reply (agent/run triager f"start with ticket ${id}: ${(:body ticket)}")))
+    (if (regex/match? #"\d{3}" (:body ticket))
+        (string/upper reply)
+        reply)))
+
+(->> tickets
+     (filter #(urgent? %))
+     (map summarize)
+     (for-each println))
+
+(match (length tickets)
+  (0 'nothing)
+  (n (when (> n 1) `(many ,n ,@(map :id tickets)))))
+
+(define limits {:budget 0.10 :retries #x3 :sep #\space :ok #t :none nil})

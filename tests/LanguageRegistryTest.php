@@ -40,8 +40,8 @@ test('languages resolve by id, alias and file extension, case-insensitively', fu
         ->toBeFalse()
         ->and($registry->tryGet('cobol'))
         ->toBeNull()
-        ->and(array_map($registry->detect(...), ['a.phtml', 'a.mjs', 'a.cts', 'a.tsx', 'a.htm', 'a.svg', 'a.css', 'a.dart', 'a.fsi', 'a.json', 'a.mkd']))
-        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'markdown'])
+        ->and(array_map($registry->detect(...), ['a.phtml', 'a.mjs', 'a.cts', 'a.tsx', 'a.htm', 'a.svg', 'a.css', 'a.dart', 'a.fsi', 'a.json', 'a.sema', 'a.mkd']))
+        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'sema', 'markdown'])
         ->and($registry->detect('notes.FSX'))
         ->toBe('fsharp')
         ->and($registry->detect('/a/b/index.d.ts'))
@@ -73,7 +73,7 @@ test('a language can be registered at runtime, with aliases and extensions', fun
         ->and($registry->detect('game.toy'))
         ->toBe('toy')
         ->and($registry->ids())
-        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'markdown', 'toy']);
+        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'sema', 'markdown', 'toy']);
 });
 
 test('re-registering an id replaces its grammar for every alias', function () {
@@ -81,7 +81,7 @@ test('re-registering an id replaces its grammar for every alias', function () {
     $registry->register('js', grammar_of(TokenKind::Comment));
     $highlighter = new Highlighter($registry);
 
-    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(11);
+    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(12);
 });
 
 test('registering a name that was an alias makes it a language of its own', function () {

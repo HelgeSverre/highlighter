@@ -13,6 +13,7 @@ use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
 use HelgeSverre\Highlighter\Grammar\MarkdownLexer;
 use HelgeSverre\Highlighter\Grammar\MarkupLexer;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
+use HelgeSverre\Highlighter\Grammar\SemaLexer;
 
 /**
  * The extensible language catalog: maps an id (and its aliases / file extensions)
@@ -48,6 +49,7 @@ final class LanguageRegistry
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
         $this->register('json', static fn () => new JsonLexer(), [], ['json']);
+        $this->register('sema', static fn () => new SemaLexer(), [], ['sema']);
         $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
     }
 

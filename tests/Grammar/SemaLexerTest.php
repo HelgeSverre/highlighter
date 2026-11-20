@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+test('sema tokenizes', function (string $code, string $expected) {
+    expect(tokens('sema', $code))->toBe($expected);
+})->with([
+    'the head of a list is a special form, an operator or a call; other symbols are data' => [
+        '(if (> n 1) (string/upper name) x)',
+        'punctuation:( | keyword:if | punctuation:( | operator:> | number:1 | punctuation:) | punctuation:( | function:string/upper | punctuation:) | punctuation:)',
+    ],
+    'comments, and a shebang on the first line only' => [
+        "#!/usr/bin/env sema\n; note\n(f) ; trailing\n#!x",
+        'comment:#!/usr/bin/env sema | comment:; note | punctuation:( | function:f | punctuation:) | comment:; trailing',
+    ],
+    'keywords, booleans, nil, characters and numbers in every form' => [
+        '[:max-turns #t #false true nil #\\a #\\space #\\( 42 -1.5e3 1/3 .5 #xFF #e#b101 - +]',
+        'punctuation:[ | property::max-turns | constant:#t | constant:#false | constant:true | constant:nil | string:#\\a | string:#\\space | string:#\\( | number:42 | number:-1.5e3 | number:1/3 | number:.5 | number:#xFF | number:#e#b101 | punctuation:]',
+    ],
+    'strings split out their escapes and may span lines' => [
+        "(print \"a\\n\\\"b\\\"\nc\")",
+        "punctuation:( | function:print | string:\"a | string-escape:\\n | string-escape:\\\" | string:b | string-escape:\\\" | string:\nc\" | punctuation:)",
+    ],
+    'an f-string hands each interpolation back to the lexer; a lone dollar is text' => [
+        '(log f"$5 for ${name}: ${(+ 1 (f "}"))}!")',
+        'punctuation:( | function:log | string:f"$5 for  | punctuation:${ | punctuation:} | string::  | punctuation:${ | punctuation:( | operator:+ | number:1 | punctuation:( | function:f | string:"}" | punctuation:) | punctuation:) | punctuation:} | string:!" | punctuation:)',
+    ],
+    'a regex literal is raw: a backslash takes the next character, even a quote or another backslash' => [
+        '(regex/match? #"\\d+\\"\\\\" s) :after',
+        'punctuation:( | function:regex/match? | string:#"\\d+\\"\\\\" | punctuation:) | property::after',
+    ],
+    'definition forms name what they define' => [
+        '(define limit 10) (define (area w h) (* w h)) (defn urgent? [t] (:p t)) (deftool get-weather "doc" {:city 1})',
+        'punctuation:( | keyword:define | variable:limit | number:10 | punctuation:) | punctuation:( | keyword:define | punctuation:( | function:area | variable:w | variable:h | punctuation:) | punctuation:( | operator:* | punctuation:) | punctuation:) | punctuation:( | keyword:defn | function:urgent? | punctuation:[ | variable:t | punctuation:] | punctuation:( | property::p | punctuation:) | punctuation:) | punctuation:( | keyword:deftool | function:get-weather | string:"doc" | punctuation:{ | property::city | number:1 | punctuation:} | punctuation:)',
+    ],
+    'parameters and let bindings are variables; the values they are bound to are code' => [
+        '(lambda (a & rest) (let* ((x (f a)) (y 2)) (when-let (z (g x)) (list x y z))))',
+        'punctuation:( | keyword:lambda | punctuation:( | variable:a | operator:& | variable:rest | punctuation:) | punctuation:( | keyword:let* | punctuation:( | punctuation:( | variable:x | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | variable:y | number:2 | punctuation:) | punctuation:) | punctuation:( | keyword:when-let | punctuation:( | variable:z | punctuation:( | function:g | punctuation:) | punctuation:) | punctuation:( | function:list | punctuation:) | punctuation:) | punctuation:) | punctuation:)',
+    ],
+    'the short lambda and its arguments; % at the head of a list is modulo' => [
+        '(map #(+ % %2 (% %1 2)) xs) #(apply f %&)',
+        'punctuation:( | function:map | punctuation:#( | operator:+ | variable:% | variable:%2 | punctuation:( | operator:% | variable:%1 | number:2 | punctuation:) | punctuation:) | punctuation:) | punctuation:#( | function:apply | variable:%& | punctuation:)',
+    ],
+    'quoted lists and typed arrays are data; an unquote inside a quasiquote is code again' => [
+        "'(if a (b c)) `(x ,(f y) ,@(g z) (h)) #u8(1 2) #f64(1.5) (k)",
+        "operator:' | punctuation:( | punctuation:( | punctuation:) | punctuation:) | operator:` | punctuation:( | operator:, | punctuation:( | function:f | punctuation:) | operator:,@ | punctuation:( | function:g | punctuation:) | punctuation:( | punctuation:) | punctuation:) | punctuation:#u8( | number:1 | number:2 | punctuation:) | punctuation:#f64( | number:1.5 | punctuation:) | punctuation:( | function:k | punctuation:)",
+    ],
+    'match and case read a subject, then clauses that start with a pattern; cond clauses start with a test' => [
+        '(match (len xs) (0 (a)) (n (b n))) (case x ((1 2) (c))) (cond ((> x 1) (d)) (else (e)))',
+        'punctuation:( | keyword:match | punctuation:( | function:len | punctuation:) | punctuation:( | number:0 | punctuation:( | function:a | punctuation:) | punctuation:) | punctuation:( | punctuation:( | function:b | punctuation:) | punctuation:) | punctuation:) | punctuation:( | keyword:case | punctuation:( | punctuation:( | number:1 | number:2 | punctuation:) | punctuation:( | function:c | punctuation:) | punctuation:) | punctuation:) | punctuation:( | keyword:cond | punctuation:( | punctuation:( | operator:> | number:1 | punctuation:) | punctuation:( | function:d | punctuation:) | punctuation:) | punctuation:( | punctuation:( | function:e | punctuation:) | punctuation:) | punctuation:)',
+    ],
+    'threading macros and non-ASCII symbols' => [
+        '(->> xs (map größe) (filter ok?))',
+        'punctuation:( | keyword:->> | punctuation:( | function:map | punctuation:) | punctuation:( | function:filter | punctuation:) | punctuation:)',
+    ],
+    'broken input: unterminated string, interpolation and list, stray closers' => [
+        ')) (f f"a ${b',
+        'punctuation:) | punctuation:) | punctuation:( | function:f | string:f"a  | string:${b',
+    ],
+]);
+
+test('a file with the .sema extension is detected, and the bundled sample uses every token kind sema has', function () {
+    $highlighter = new HelgeSverre\Highlighter\Highlighter();
+    $kinds = array_unique(array_map(static fn (HelgeSverre\Highlighter\Token $run) => $run->kind->value, $highlighter->tokens(samples()['sema'], 'sema')));
+    sort($kinds);
+
+    expect($highlighter->languages()->detect('agents/triage.sema'))
+        ->toBe('sema')
+        ->and($kinds)
+        ->toBe(['comment', 'constant', 'function', 'keyword', 'number', 'operator', 'plain', 'property', 'punctuation', 'string', 'variable']);
+});

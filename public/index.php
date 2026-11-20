@@ -25,6 +25,7 @@ const EXAMPLE_EXT = [
     'fsharp' => 'fsx',
     'markdown' => 'md',
     'json' => 'json',
+    'sema' => 'sema',
 ];
 
 const RENDERERS = [

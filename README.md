@@ -6,7 +6,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 - **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
 - **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
 
-Ships out of the box with **php, js, ts, jsx, html, css, xml, dart, fsharp, markdown, json**.
+Ships out of the box with **php, js, ts, jsx, html, css, xml, dart, fsharp, markdown, json, sema**.
 
 > Requires **PHP >= 8.5**.
 
@@ -126,6 +126,7 @@ Two strategies co-exist behind one `Grammar` interface. The choice per language 
 | php                    | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                   |
 | html, xml              | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css |
 | json                   | `JsonLexer`                  | Keys and string values differ only by position           |
+| sema                   | `SemaLexer`                  | A Lisp: a symbol's meaning is its position in a list     |
 | fsharp                 | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)            |
 | markdown               | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars |
 
@@ -137,6 +138,8 @@ a plain string). That's the whole architecture in miniature: one renderer, many 
 **Every grammar is lossless and lenient.** Each input byte is emitted exactly once,
 whatever the input — broken, truncated or not the claimed language at all — so
 `highlight()` never throws on content and never drops text.
+
+**Sema is highlighted by structure.** [Sema](https://sema-lang.com) is a Lisp, so there are no keywords at the token level: `SemaLexer` follows the reader's rules and tracks where each symbol stands. The head of a list is a special form, an operator or a call; parameters and `let` bindings are variables; quoted lists are data (and an unquote inside a quasiquote is code again); `match`/`cond` clauses start with a pattern, not a call; `f"…${expr}…"` interpolations are highlighted as code.
 
 **Why F# needs a real lexer.** In F#, `'a'` is a char literal but `'a` / `'T` is a _generic type variable_. A naive "a quote opens a string" scanner treats `'a` as an unterminated string and miscolors the rest of the file. F# also has nestable `(* (* *) *)` comments and `|>`/`<|`/`->`/`::` operators. The config grammar genuinely can't do this; `FSharpLexer` does — that's the demonstration that the architecture supports both ends of the spectrum.
 
