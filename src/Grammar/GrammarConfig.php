@@ -43,6 +43,7 @@ final readonly class GrammarConfig
         'regexLiterals' => false,
         'hexColors' => false,
         'rawArguments' => [],
+        'jsx' => false,
     ];
 
     /**
@@ -79,6 +80,7 @@ final readonly class GrammarConfig
      * @param bool                       $regexLiterals    recognize `/…/flags` where a value is expected (JavaScript)
      * @param bool                       $hexColors        `#` plus 3, 4, 6 or 8 hex digits is one number (CSS colors)
      * @param list<string>               $rawArguments     functions whose unquoted argument is one string, e.g. ['url'] (CSS `url(a/*.png)`)
+     * @param bool                       $jsx              recognize JSX elements where a value is expected: tags, attributes, text and `{…}` expressions
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -103,6 +105,7 @@ final readonly class GrammarConfig
         public bool $regexLiterals = self::DEFAULTS['regexLiterals'],
         public bool $hexColors = self::DEFAULTS['hexColors'],
         public array $rawArguments = self::DEFAULTS['rawArguments'],
+        public bool $jsx = self::DEFAULTS['jsx'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);

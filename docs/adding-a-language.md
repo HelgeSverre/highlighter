@@ -276,6 +276,7 @@ The `GrammarConfig` constructor accepts these parameters:
 | `regexLiterals`        | `bool`                       | Recognize `/…/flags` in value position? | `false`        |
 | `hexColors`            | `bool`                       | `#` + 3/4/6/8 hex digits is a number? | `false`          |
 | `rawArguments`         | `list<string>`               | Functions whose unquoted argument is one string (`url`) | `[]` |
+| `jsx`                  | `bool`                       | Recognize JSX elements in value position? | `false`      |
 
 ## TokenKind Reference
 

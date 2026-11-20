@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-// A counter component. (JSX markup is approximated by the config grammar.)
+// A counter component.
 export function Counter({ initial = 0, label = 'Count' }) {
   const [count, setCount] = useState(initial);
 

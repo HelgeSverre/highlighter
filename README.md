@@ -122,7 +122,7 @@ Two strategies co-exist behind one `Grammar` interface. The choice per language 
 
 | Language(s)            | Strategy                     | Why                                                      |
 | ---------------------- | ---------------------------- | -------------------------------------------------------- |
-| js, ts, jsx, css, dart | `KeywordGrammar` + config    | Declarative data is enough                               |
+| js, ts, jsx, css, dart | `KeywordGrammar` + config    | Declarative data is enough (jsx adds element scanning)   |
 | php                    | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                   |
 | html, xml              | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css |
 | json                   | `JsonLexer`                  | Keys and string values differ only by position           |

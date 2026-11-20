@@ -135,6 +135,7 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | `data-lang` carried the alias as typed | canonical id, via `LanguageRegistry::idOf()` |
 | Demo page was GET-only and lost large input | live updates POST; a dropped request is reported in the output pane |
 | CSS words that are both a property and a value (`flex`, `left`) were always properties | a property only directly before a colon; `GrammarConfig::$propertyNames` |
+| JSX markup was tokenized as TypeScript | `GrammarConfig::$jsx`: elements in value position are scanned as tags, attributes, text and `{…}` expressions |
 | A grammar that stops advancing hung the test run | a 20-second CPU limit per test turns it into a failure |
 | `bin/highlight`, `public/` and `bench/` were outside lint | added to `mago.toml`; their findings fixed; lint reports no issues |
 
@@ -142,7 +143,6 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
-| JSX markup is tokenized as TypeScript | approximate colours | documented approximation |
 | PHP: in a file with a full open tag, a later bare `<?` is a tag only where `short_open_tag` is on | colours differ between machines for short-tag templates | the engine's tokenizer follows the ini setting, which cannot be changed at runtime |
 | `SpanRenderer` fed directly: a trailing newline yields no final empty line | not reachable through `Highlighter`, which trims | documented on the class |
 | `website/` links to `/demo` | dead link unless the site is hosted with the demo at that path | deployment decision |

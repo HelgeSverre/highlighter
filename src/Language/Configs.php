@@ -11,8 +11,7 @@ use HelgeSverre\Highlighter\Grammar\GrammarConfig;
  * describes well enough. Each is pure data — the proof that "add a language"
  * usually means "add a list of words", not "write a lexer".
  *
- * (jsx/ts embedded-language nesting and CSS selector structure are approximated;
- * languages whose *tokens* a table can't express — php, fsharp, html/xml — get a
+ * (CSS selector structure is approximated; languages whose *tokens* a table can't express — php, fsharp, html/xml — get a
  * hand-written lexer instead.)
  */
 final class Configs
@@ -46,6 +45,17 @@ final class Configs
 
     public static function typescript(): GrammarConfig
     {
+        return self::typescriptFlavor(jsx: false);
+    }
+
+    /** JSX/TSX: the TypeScript tokens, plus JSX elements (tags, attributes, text, `{…}` expressions). */
+    public static function jsx(): GrammarConfig
+    {
+        return self::typescriptFlavor(jsx: true);
+    }
+
+    private static function typescriptFlavor(bool $jsx): GrammarConfig
+    {
         return new GrammarConfig(
             keywords: self::words('
                 break case catch class const continue debugger default delete do else
@@ -66,13 +76,8 @@ final class Configs
             stringDelimiters: ['"', "'"],
             multilineStrings: ['`'],
             regexLiterals: true,
+            jsx: $jsx,
         );
-    }
-
-    /** JSX/TSX use the TypeScript tokens; embedded markup is approximated, not parsed. */
-    public static function jsx(): GrammarConfig
-    {
-        return self::typescript();
     }
 
     public static function css(): GrammarConfig

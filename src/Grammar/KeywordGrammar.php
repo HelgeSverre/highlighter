@@ -29,6 +29,11 @@ final class KeywordGrammar implements Grammar
     /** Keywords that are followed by a value, so a slash after one starts a regex (`return /re/`). */
     private const array REGEX_KEYWORDS = ['return', 'typeof', 'instanceof', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'];
 
+    /** JSX nested deeper than this (element in expression in element …) is left as plain text. */
+    private const int MAX_JSX_DEPTH = 40;
+
+    private int $jsxDepth = 0;
+
     /** Longest operator run emitted as one token; bounds the work per token on pathological input. */
     private const int MAX_OPERATOR_RUN = 32;
 
@@ -151,6 +156,12 @@ final class KeywordGrammar implements Grammar
                 }
             }
 
+            // A JSX element: `<Name`, `<>` or `<name-with-dash` where a value is expected.
+            if ($char === '<' && $cfg->jsx && $this->jsxMayStart($code, $pos, $keywordEnd)) {
+                $pos = $this->consumeJsx($code, $pos, $len, $out);
+                continue;
+            }
+
             // Operator runs, cut short where a comment begins — and, where regex literals
             // exist, before a slash, so `!/re/` is an operator followed by a regex.
             if ($operators !== '' && str_contains($operators, $char)) {
@@ -259,15 +270,185 @@ final class KeywordGrammar implements Grammar
     }
 
     /**
-     * Whether a slash at $pos is in value position: at the start, after a keyword
-     * (`return /re/`), or after an operator or opening bracket — but not after `++`/`--` or a postfix `!`.
+     * Whether a `<` at $pos opens a JSX element: it is followed by a tag name or `>`,
+     * and sits where a value is expected (so `a < b` and `x<T>` stay operators).
      */
-    private function regexMayStart(string $code, int $pos, int $keywordEnd): bool
+    private function jsxMayStart(string $code, int $pos, int $keywordEnd): bool
+    {
+        $next = $code[$pos + 1] ?? '';
+        if ($next !== '>' && strspn($next, self::LETTERS) === 0) {
+            return false;
+        }
+        if ($this->jsxDepth >= self::MAX_JSX_DEPTH) {
+            return false;
+        }
+
+        // `() => <div/>`: after an arrow.
+        $before = $this->previousSignificant($code, $pos);
+        if ($before >= 1 && $code[$before] === '>' && $code[$before - 1] === '=') {
+            return true;
+        }
+
+        return $this->regexMayStart($code, $pos, $keywordEnd);
+    }
+
+    /** The offset of the last byte before $pos that is not a space, tab or newline, or -1. */
+    private function previousSignificant(string $code, int $pos): int
     {
         $before = $pos - 1;
         while ($before >= 0 && ($code[$before] === ' ' || $code[$before] === "\t" || $code[$before] === "\n")) {
             $before--;
         }
+
+        return $before;
+    }
+
+    /**
+     * A whole JSX element from its opening `<` through its matching closing tag (or
+     * its own `/>`): tags and attributes as markup, text as plain, `{…}` expressions
+     * handed back to this grammar.
+     */
+    private function consumeJsx(string $code, int $pos, int $len, Renderer $out): int
+    {
+        $names = self::LETTERS . self::DIGITS . '.-:';
+        $open = 0; // elements opened and not yet closed
+
+        while ($pos < $len) {
+            $char = $code[$pos];
+
+            if ($char === '{') {
+                $pos = $this->consumeJsxExpression($code, $pos, $len, $out);
+                continue;
+            }
+
+            if ($char !== '<') {
+                // Element text, up to the next tag or expression.
+                $text = strcspn($code, '<{', $pos);
+                $out->write(TokenKind::Plain, substr($code, $pos, $text));
+                $pos += $text;
+                continue;
+            }
+
+            $closing = ($code[$pos + 1] ?? '') === '/';
+            $out->write(TokenKind::Punctuation, $closing ? '</' : '<');
+            $pos += $closing ? 2 : 1;
+
+            $name = strspn($code, $names, $pos);
+            if ($name > 0) {
+                $out->write(TokenKind::Tag, substr($code, $pos, $name));
+                $pos += $name;
+            }
+
+            // Attributes, up to the end of the tag.
+            $selfClosed = false;
+            while ($pos < $len) {
+                $ws = strspn($code, " \t\n", $pos);
+                if ($ws > 0) {
+                    $out->write(TokenKind::Plain, substr($code, $pos, $ws));
+                    $pos += $ws;
+                    continue;
+                }
+                $char = $code[$pos];
+                if ($char === '>') {
+                    $out->write(TokenKind::Punctuation, '>');
+                    $pos++;
+                    break;
+                }
+                if ($char === '/' && ($code[$pos + 1] ?? '') === '>') {
+                    $out->write(TokenKind::Punctuation, '/>');
+                    $pos += 2;
+                    $selfClosed = true;
+                    break;
+                }
+                if ($char === '{') {
+                    $pos = $this->consumeJsxExpression($code, $pos, $len, $out);
+                    continue;
+                }
+                if ($char === '=') {
+                    $out->write(TokenKind::Operator, '=');
+                    $pos++;
+                    continue;
+                }
+                if ($char === '"' || $char === "'") {
+                    $closeAt = strpos($code, $char, $pos + 1);
+                    $end = $closeAt === false ? $len : $closeAt + 1;
+                    $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
+                    $pos = $end;
+                    continue;
+                }
+                $attribute = strspn($code, $names . '_$', $pos);
+                $out->write($attribute > 0 ? TokenKind::AttributeName : TokenKind::Plain, substr($code, $pos, max(1, $attribute)));
+                $pos += max(1, $attribute);
+            }
+
+            if ($closing) {
+                $open--;
+            } elseif (! $selfClosed) {
+                $open++;
+            }
+            if ($open <= 0) {
+                break;
+            }
+        }
+
+        return $pos;
+    }
+
+    /** A `{…}` inside JSX: the braces as punctuation, the inside as code. */
+    private function consumeJsxExpression(string $code, int $pos, int $len, Renderer $out): int
+    {
+        // Find the matching brace, skipping strings so a brace inside one does not count.
+        $depth = 0;
+        $i = $pos;
+        while ($i < $len) {
+            $i += strcspn($code, '{}"\'`', $i);
+            if ($i >= $len) {
+                break;
+            }
+            $char = $code[$i];
+            if ($char === '{') {
+                $depth++;
+            } elseif ($char === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    break;
+                }
+            } else {
+                // A string: jump to its closing quote, honoring backslash escapes.
+                $i++;
+                while ($i < $len && $code[$i] !== $char) {
+                    $i += $code[$i] === '\\' ? 2 : 1 + strcspn($code, $char . '\\', $i + 1);
+                }
+            }
+            $i++;
+        }
+        $end = min($i, $len);
+
+        $out->write(TokenKind::Punctuation, '{');
+        $inner = substr($code, $pos + 1, $end - $pos - 1);
+        if ($inner !== '') {
+            $this->jsxDepth++;
+            try {
+                $this->tokenize($inner, $out);
+            } finally {
+                $this->jsxDepth--;
+            }
+        }
+        if ($end < $len) {
+            $out->write(TokenKind::Punctuation, '}');
+            $end++;
+        }
+
+        return $end;
+    }
+
+    /**
+     * Whether a slash at $pos is in value position: at the start, after a keyword
+     * (`return /re/`), or after an operator or opening bracket — but not after `++`/`--` or a postfix `!`.
+     */
+    private function regexMayStart(string $code, int $pos, int $keywordEnd): bool
+    {
+        $before = $this->previousSignificant($code, $pos);
         if ($before < 0 || ($before + 1) === $keywordEnd) {
             return true;
         }
@@ -323,10 +504,7 @@ final class KeywordGrammar implements Grammar
             return true;
         }
 
-        $before = $start - 1;
-        while ($before >= 0 && ($code[$before] === ' ' || $code[$before] === "\t" || $code[$before] === "\n")) {
-            $before--;
-        }
+        $before = $this->previousSignificant($code, $start);
 
         return $before < 0 || str_contains('{};', $code[$before]);
     }

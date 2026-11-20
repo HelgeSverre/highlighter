@@ -45,10 +45,10 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'from / of / type; width! / 2 / scale; i++ / 2 / n; x = y /re/ z; (a) / 2 / b',
         'keyword:from | operator:/ | keyword:of | operator:/ | keyword:type | punctuation:; | operator:! | operator:/ | number:2 | operator:/ | punctuation:; | operator:++ | operator:/ | number:2 | operator:/ | punctuation:; | operator:= | operator:/ | operator:/ | punctuation:; | punctuation:( | punctuation:) | operator:/ | number:2 | operator:/',
     ],
-    'jsx: slashes in element text and closing tags are operators' => [
+    'jsx: a slash in element text is text, not a regex or an operator' => [
         'jsx',
         '<span>{done} / {total}</span>',
-        'operator:< | operator:> | punctuation:{ | punctuation:} | operator:/ | punctuation:{ | punctuation:} | operator:< | operator:/ | operator:>',
+        'punctuation:< | tag:span | punctuation:> | punctuation:{ | punctuation:} | punctuation:{ | punctuation:} | punctuation:</ | tag:span | punctuation:>',
     ],
     'js: a regex never crosses a line; a backslash continues a string onto the next' => [
         'js',
@@ -90,10 +90,30 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'interface P { x: number; y: Array<string> }',
         'keyword:interface | type:P | punctuation:{ | operator:: | type:number | punctuation:; | operator:: | type:Array | operator:< | type:string | operator:> | punctuation:}',
     ],
-    'jsx: a closing slash is not a regex' => [
+    'jsx: a self-closing element with an expression attribute' => [
         'jsx',
         'const a = <Foo bar={x} />;',
-        'keyword:const | operator:= | operator:< | type:Foo | operator:= | punctuation:{ | punctuation:} | operator:/> | punctuation:;',
+        'keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:bar | operator:= | punctuation:{ | punctuation:} | punctuation:/> | punctuation:;',
+    ],
+    'jsx: nested elements, text, attributes and expressions that contain elements' => [
+        'jsx',
+        "return (\n  <div className=\"a\" onClick={() => go(1)} {...rest}>\n    Hi {user.name}, <b>bold</b> & {list.map((x) => <Item key={x.id} v='1' />)}\n  </div>\n);",
+        "keyword:return | punctuation:( | punctuation:< | tag:div | attr-name:className | operator:= | attr-value:\"a\" | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | number:1 | punctuation:) | punctuation:} | punctuation:{ | punctuation:. | punctuation:. | punctuation:. | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | punctuation:} | punctuation:< | tag:b | punctuation:> | punctuation:</ | tag:b | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | punctuation:( | punctuation:) | operator:=> | punctuation:< | tag:Item | attr-name:key | operator:= | punctuation:{ | punctuation:. | punctuation:} | attr-name:v | operator:= | attr-value:'1' | punctuation:/> | punctuation:) | punctuation:} | punctuation:</ | tag:div | punctuation:> | punctuation:) | punctuation:;",
+    ],
+    'jsx: fragments, dotted names, comparisons that are not elements, a brace inside a string' => [
+        'jsx',
+        'const f = () => <><A.B data-x="1"/>text</>; if (a < b && c > d) x = y<z; const s = "}" + <i>{"}"}</i>',
+        'keyword:const | operator:= | punctuation:( | punctuation:) | operator:=> | punctuation:< | punctuation:> | punctuation:< | tag:A.B | attr-name:data-x | operator:= | attr-value:"1" | punctuation:/> | punctuation:</ | punctuation:> | punctuation:; | keyword:if | punctuation:( | operator:< | operator:&& | operator:> | punctuation:) | operator:= | operator:< | punctuation:; | keyword:const | operator:= | string:"}" | operator:+ | punctuation:< | tag:i | punctuation:> | punctuation:{ | string:"}" | punctuation:} | punctuation:</ | tag:i | punctuation:>',
+    ],
+    'tsx: generics stay operators and types; an element after a ternary is an element' => [
+        'tsx',
+        'function id<T>(x: T): Array<T> { return x as T; } const n = a < 3 ? <p>lt</p> : null',
+        'keyword:function | operator:< | type:T | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:{ | keyword:return | keyword:as | type:T | punctuation:; | punctuation:} | keyword:const | operator:= | operator:< | number:3 | operator:? | punctuation:< | tag:p | punctuation:> | punctuation:</ | tag:p | punctuation:> | operator:: | constant:null',
+    ],
+    'ts: without jsx, an angle bracket in value position is still an operator' => [
+        'ts',
+        'const a = <T>x;',
+        'keyword:const | operator:= | operator:< | type:T | operator:> | punctuation:;',
     ],
     'css: at-rules, properties, constants, units and negative numbers' => [
         'css',
@@ -143,4 +163,11 @@ test('a language can be added from plain data, with every option honored', funct
         ->toBe(
             "keyword:select | function:COUNT | punctuation:( | plain:x | punctuation:) | punctuation:, | plain:other | punctuation:( | number:1 | plain:f | punctuation:) | keyword:FROM | plain:t | comment:-- note | string:'a\\' | operator:/* | plain:b",
         );
+});
+
+test('jsx element text is plain, and an unclosed element runs to the end without losing text', function () {
+    expect(runs('jsx', 'x = <p>if (a) return 1</p>'))
+        ->toContain('plain:if (a) return 1')
+        ->and(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), runs('jsx', '<div>unclosed {a <b'))))
+        ->toBe('<div>unclosed {a <b');
 });
