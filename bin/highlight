@@ -113,14 +113,21 @@ exit((static function (array $argv): int {
 
     // array_first() (PHP 8.5): the file to read, or '-' for stdin.
     $file = array_first($positionals) ?? '-';
-    if ($file === '-') {
+    if ($file === '-' || $file === '/dev/stdin') {
+        // Read the stream we already hold: reopening /dev/stdin fails when it is a socket.
         $code = (string) stream_get_contents(STDIN);
     } else {
-        // Anything readable that is not a directory: regular files, /dev/stdin, <(…).
-        if (is_dir($file) || ! is_readable($file)) {
+        // Anything that opens and is not a directory: regular files, FIFOs, <(…).
+        // The open itself is the test; a failure is reported once, by us.
+        set_error_handler(static fn (): bool => true);
+        try {
+            $code = is_dir($file) ? false : file_get_contents($file);
+        } finally {
+            restore_error_handler();
+        }
+        if ($code === false) {
             return $fail(FAILURE, "cannot read '{$file}'");
         }
-        $code = (string) file_get_contents($file);
     }
 
     $language = $wants('lang') ? (string) $options['lang'] : $registry->detect($file);

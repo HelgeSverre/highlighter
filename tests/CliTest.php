@@ -91,6 +91,24 @@ test('cli: highlights this repository\'s own README, fences in unknown languages
         ->toBe(rtrim((string) file_get_contents(dirname(__DIR__) . '/README.md')) . "\n");
 });
 
-test('cli: reads anything readable that is not a directory, such as /dev/stdin', function () {
+test('cli: /dev/stdin reads standard input', function () {
     expect(cli(['/dev/stdin', '--lang=json'], '[1]'))->toBe([0, "[1]\n", '']);
-})->skip(! file_exists('/dev/stdin'), 'no /dev/stdin on this platform');
+});
+
+test('cli: reads a named pipe, and reports a file it cannot open without a PHP warning', function () {
+    $fifo = sys_get_temp_dir() . '/hl-fifo-' . getmypid();
+    $locked = (string) tempnam(sys_get_temp_dir(), 'hl');
+    posix_mkfifo($fifo, 0o600);
+    chmod($locked, 0);
+
+    try {
+        $writer = proc_open(['sh', '-c', 'printf "[2]" > "$0"', $fifo], [], $pipes);
+        expect(cli([$fifo, '--lang=json']))->toBe([0, "[2]\n", '']);
+        proc_close($writer);
+
+        expect(cli([$locked, '--lang=json']))->toBe([1, '', "highlight: cannot read '{$locked}'\n"]);
+    } finally {
+        unlink($fifo);
+        unlink($locked);
+    }
+})->skip(! function_exists('posix_mkfifo') || function_exists('posix_geteuid') && posix_geteuid() === 0, 'needs POSIX FIFOs and a non-root user');
