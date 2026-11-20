@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Language;
 
+use Closure;
 use HelgeSverre\Highlighter\Exception\UnknownLanguageException;
 use HelgeSverre\Highlighter\Grammar\FSharpLexer;
 use HelgeSverre\Highlighter\Grammar\Grammar;
@@ -18,88 +19,99 @@ use HelgeSverre\Highlighter\Grammar\PhpLexer;
  * to a {@see Grammar}. Pre-populated with the built-ins; call {@see register()} to
  * add your own. It is a class rather than an enum precisely so callers can extend
  * it at runtime.
+ *
+ * Grammars may be registered as factories and are built on first use, so creating
+ * a registry costs nothing for the languages a request never touches.
  */
 final class LanguageRegistry
 {
-    /**
-     * Every lookup name (id and aliases) → grammar. Internal; read it through
-     * {@see get()}, {@see tryGet()}, {@see has()} and {@see ids()}.
-     *
-     * @var array<string, Grammar>
-     */
-    private array $byName = [];
+    /** @var array<string, Grammar|Closure(): Grammar> canonical id → grammar or its factory */
+    private array $grammars = [];
+
+    /** @var array<string, string> every lookup name (id and aliases) → canonical id */
+    private array $ids = [];
 
     /** @var array<string, string> file extension (no dot) → canonical id */
-    private array $byExtension = [];
-
-    /** @var list<string> canonical ids in registration order, for listing/UI */
-    private array $ids = [];
+    private array $extensions = [];
 
     public function __construct()
     {
-        $markup = new MarkupLexer();
-
-        $this->register('php', new PhpLexer(), ['php8'], ['php', 'phtml']);
-        $this->register('js', new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
-        $this->register('ts', new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts']);
-        $this->register('jsx', new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
-        $this->register('html', $markup, ['htm'], ['html', 'htm']);
-        $this->register('xml', $markup, ['svg'], ['xml', 'svg', 'xhtml']);
-        $this->register('css', new KeywordGrammar(Configs::css()), [], ['css']);
-        $this->register('dart', new KeywordGrammar(Configs::dart()), [], ['dart']);
-        $this->register('fsharp', new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
-        $this->register('json', new JsonLexer(), [], ['json']);
-        // Passing $this lets fenced code blocks delegate to the named language.
-        $this->register('markdown', new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
+        $this->register('php', static fn () => new PhpLexer(), ['php8'], ['php', 'phtml']);
+        $this->register('js', static fn () => new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
+        $this->register('ts', static fn () => new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts', 'cts']);
+        $this->register('jsx', static fn () => new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
+        // Passing $this lets <script>/<style> bodies and fenced code blocks delegate
+        // to the language they contain.
+        $this->register('html', fn () => new MarkupLexer($this), ['htm'], ['html', 'htm']);
+        $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
+        $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
+        $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
+        $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
+        $this->register('json', static fn () => new JsonLexer(), [], ['json']);
+        $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
     }
 
     /**
-     * @param list<string> $aliases
-     * @param list<string> $extensions
+     * Register (or replace) a language. Re-registering an id replaces its grammar
+     * for every alias; an alias or extension given here is re-pointed to this id.
+     *
+     * @param Grammar|Closure(): Grammar $grammar    a grammar, or a factory called on first use
+     * @param list<string>               $aliases
+     * @param list<string>               $extensions with or without the leading dot
      */
-    public function register(string $id, Grammar $grammar, array $aliases = [], array $extensions = []): void
+    public function register(string $id, Grammar|Closure $grammar, array $aliases = [], array $extensions = []): void
     {
         $id = strtolower($id);
-        if (! array_key_exists($id, $this->byName)) {
-            $this->ids[] = $id;
-        }
-        $this->byName[$id] = $grammar;
+        $this->grammars[$id] = $grammar;
+        $this->ids[$id] = $id;
         foreach ($aliases as $alias) {
-            $this->byName[strtolower($alias)] = $grammar;
+            $this->ids[strtolower($alias)] = $id;
         }
         foreach ($extensions as $extension) {
-            $this->byExtension[strtolower(ltrim($extension, '.'))] = $id;
+            $this->extensions[strtolower(ltrim($extension, '.'))] = $id;
         }
     }
 
+    /** @throws UnknownLanguageException */
     public function get(string $idOrAlias): Grammar
     {
-        return $this->byName[strtolower($idOrAlias)] ?? throw UnknownLanguageException::forId($idOrAlias);
+        return $this->tryGet($idOrAlias) ?? throw UnknownLanguageException::forId($idOrAlias);
     }
 
     /** Like {@see get()}, but returns null instead of throwing for an unknown language. */
     public function tryGet(string $idOrAlias): ?Grammar
     {
-        return $this->byName[strtolower($idOrAlias)] ?? null;
+        $id = $this->ids[strtolower($idOrAlias)] ?? null;
+        if ($id === null) {
+            return null;
+        }
+
+        $grammar = $this->grammars[$id];
+        if ($grammar instanceof Closure) {
+            $grammar = $grammar();
+            $this->grammars[$id] = $grammar;
+        }
+
+        return $grammar;
     }
 
     public function has(string $idOrAlias): bool
     {
-        return array_key_exists(strtolower($idOrAlias), $this->byName);
+        return array_key_exists(strtolower($idOrAlias), $this->ids);
     }
 
-    /** Resolve a grammar from a filename's extension, or null if unknown. */
-    public function forFilename(string $filename): ?Grammar
+    /**
+     * The canonical language id for a filename, from its extension — pass it to
+     * {@see \HelgeSverre\Highlighter\Highlighter::highlight()}. Null if unknown.
+     */
+    public function detect(string $filename): ?string
     {
-        $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        $id = $this->byExtension[$extension] ?? null;
-
-        return $id !== null ? $this->byName[$id] : null;
+        return $this->extensions[strtolower(pathinfo($filename, PATHINFO_EXTENSION))] ?? null;
     }
 
-    /** @return list<string> the canonical ids, for `--list` and the demo's picker */
+    /** @return list<string> the canonical ids in registration order, for `--list` and pickers */
     public function ids(): array
     {
-        return $this->ids;
+        return array_map(strval(...), array_keys($this->grammars));
     }
 }

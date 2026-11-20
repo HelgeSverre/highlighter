@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+use HelgeSverre\Highlighter\Exception\HighlighterException;
+use HelgeSverre\Highlighter\Exception\InvalidGrammarConfigException;
+use HelgeSverre\Highlighter\Grammar\GrammarConfig;
+use HelgeSverre\Highlighter\TokenKind;
+
+test('fromArray rejects malformed specs with the package exception, naming the key', function (array $spec, string $key) {
+    expect(fn () => GrammarConfig::fromArray($spec))
+        ->toThrow(InvalidGrammarConfigException::class, $key);
+})->with([
+    'unknown key' => [['keywords' => ['fn'], 'keywrods' => ['typo']], 'keywrods'],
+    'word list as a string' => [['keywords' => 'if else'], 'keywords'],
+    'word list of non-strings' => [['types' => [1, 2]], 'types'],
+    'nested word list' => [['constants' => [['x']]], 'constants'],
+    'flat block comment' => [['blockComments' => ['/*', '*/']], 'blockComments'],
+    'block comment as a string' => [['blockComments' => '/* */'], 'blockComments'],
+    'keyed block comment pair' => [['blockComments' => [['open' => '/*', 'close' => '*/']]], 'blockComments'],
+    'empty block comment closer' => [['blockComments' => [['/*', '']]], 'blockComments'],
+    'doc comment as a string' => [['docComment' => '/**'], 'docComment'],
+    'one-sided doc comment' => [['docComment' => ['/**']], 'docComment'],
+    'empty line comment token' => [['lineComments' => ['']], 'lineComments'],
+    'line comment token with a line break' => [['lineComments' => ["\n#"]], 'lineComments'],
+    'keyed block comment list' => [['blockComments' => ['a' => ['/*', '*/']]], 'blockComments'],
+    'non-string line comment token' => [['lineComments' => [7]], 'lineComments'],
+    'multi-byte single-line delimiter' => [['stringDelimiters' => ['"""']], 'stringDelimiters'],
+    'empty multi-line delimiter' => [['multilineStrings' => ['']], 'multilineStrings'],
+    'multi-byte escape' => [['escape' => '\\\\'], 'escape'],
+    'escape as a number' => [['escape' => 5], 'escape'],
+    'operators as a list' => [['operatorChars' => ['+']], 'operatorChars'],
+    'flag as a string' => [['caseSensitive' => 'false'], 'caseSensitive'],
+    'flag as a number' => [['numbers' => 0], 'numbers'],
+]);
+
+test('config errors are catchable through the package marker interface', function () {
+    try {
+        GrammarConfig::fromArray(['nope' => 1]);
+        $this->fail('expected an exception');
+    } catch (HighlighterException $e) {
+        expect($e->getMessage())->toBe('Unknown GrammarConfig key(s): nope.');
+    }
+});
+
+test('the constructor validates too, so both entry points are covered', function () {
+    new GrammarConfig(blockComments: [['/*']]);
+})->throws(InvalidGrammarConfigException::class, 'blockComments');
+
+test('fromJson rejects invalid JSON and non-objects with the package exception', function (string $json) {
+    expect(fn () => GrammarConfig::fromJson($json))->toThrow(InvalidGrammarConfigException::class);
+})->with(['{nope', '1', '"x"', 'null', '["keywords"]']);
+
+test('word lists fold into one lookup; later lists win; case folding follows caseSensitive', function () {
+    $config = GrammarConfig::fromJson('{"keywords": ["If", "x"], "types": ["x"], "builtins": ["len"], "properties": ["color"], "docComment": null, "caseSensitive": false}');
+
+    expect($config->lookup)
+        ->toBe([
+            'if' => TokenKind::Keyword,
+            'x' => TokenKind::Type,
+            'len' => TokenKind::Function,
+            'color' => TokenKind::Property,
+        ])
+        ->and($config->docComment)
+        ->toBeNull()
+        ->and($config->lineComments)
+        ->toBe(['//']);
+});

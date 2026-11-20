@@ -6,6 +6,7 @@ namespace HelgeSverre\Highlighter\Grammar;
 
 use HelgeSverre\Highlighter\Exception\InvalidGrammarConfigException;
 use HelgeSverre\Highlighter\TokenKind;
+use JsonException;
 
 /**
  * A declarative description of a language for {@see KeywordGrammar}. Adding a
@@ -13,45 +14,42 @@ use HelgeSverre\Highlighter\TokenKind;
  * validated word lists, comment delimiters and string rules.
  *
  * Word lists are folded into a single {@see $lookup} hashmap in the constructor so
- * the scanner classifies an identifier with one O(1) `isset`, never a regex pass
- * per keyword.
+ * the scanner classifies an identifier with one O(1) lookup, never a regex pass
+ * per keyword. Everything is validated here, so a malformed config fails with an
+ * {@see InvalidGrammarConfigException} at construction rather than inside the scanner.
  */
-final class GrammarConfig
+final readonly class GrammarConfig
 {
+    private const array DEFAULTS = [
+        'keywords' => [],
+        'types' => [],
+        'constants' => [],
+        'builtins' => [],
+        'properties' => [],
+        'lineComments' => ['//'],
+        'blockComments' => [['/*', '*/']],
+        'docComment' => ['/**', '*/'],
+        'stringDelimiters' => ['"', "'"],
+        'multilineStrings' => [],
+        'escape' => '\\',
+        'operatorChars' => '+-*/%=<>!&|^~?:@',
+        'punctuationChars' => '(){}[];,.',
+        'extraIdentifierChars' => '',
+        'numberSuffixes' => 'fFdDlLn',
+        'caseSensitive' => true,
+        'numbers' => true,
+        'functionCalls' => true,
+        'capitalizedTypes' => false,
+        'regexLiterals' => false,
+    ];
+
     /**
-     * word => kind, built once from the keyword/type/constant/builtin lists.
+     * word => kind, built once from the keyword/type/constant/builtin/property lists.
+     * A word in several lists takes the kind of the last one, in that order.
      *
      * @var array<string, TokenKind>
      */
-    public readonly array $lookup;
-
-    /**
-     * The set of bytes that may *begin* a token. The scanner uses it with
-     * `strcspn` to skip whole runs of in-between text (whitespace, prose) in one
-     * C-level call. Computed lazily via a property hook; the scanner reads it once.
-     */
-    public string $stopChars {
-        get {
-            $bytes =
-                'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'
-                . $this->operatorChars
-                . $this->punctuationChars
-                . implode('', $this->stringDelimiters)
-                . $this->extraIdentifierChars;
-
-            foreach ($this->lineComments as $token) {
-                $bytes .= $token[0];
-            }
-            foreach ($this->blockComments as [$open]) {
-                $bytes .= $open[0];
-            }
-            if ($this->docComment !== null) {
-                $bytes .= $this->docComment[0][0];
-            }
-
-            return count_chars($bytes, 3); // unique bytes only; order is irrelevant to strcspn.
-        }
-    }
+    public array $lookup;
 
     /**
      * @param list<string>               $keywords
@@ -59,40 +57,68 @@ final class GrammarConfig
      * @param list<string>               $constants
      * @param list<string>               $builtins         highlighted as function names
      * @param list<string>               $properties       highlighted as property names (e.g. CSS props)
-     * @param list<string>               $lineComments     e.g. ['//', '#']
+     * @param list<string>               $lineComments     e.g. ['//', '#']; list longer tokens first
      * @param list<array{string,string}> $blockComments    e.g. [['/*', '*&#47;']]
      * @param array{string,string}|null  $docComment       open/close emitted as DocComment, e.g. ['/**', '*&#47;']
-     * @param list<string>               $stringDelimiters single-char delimiters, e.g. ['"', "'", '`']
+     * @param list<string>               $stringDelimiters single-byte delimiters of strings that end at the line break, e.g. ['"', "'"]
+     * @param list<string>               $multilineStrings delimiters of strings that may span lines, e.g. ['`'] or ['"""']
+     * @param string                     $escape           the escape byte inside strings, or '' for none
+     * @param string                     $numberSuffixes   bytes that may trail a number (`10n`, `1.5f`; for CSS, unit letters and `%`)
+     * @param bool                       $regexLiterals    recognize `/…/flags` where a value is expected (JavaScript)
      */
     public function __construct(
-        array $keywords = [],
-        array $types = [],
-        array $constants = [],
-        array $builtins = [],
-        array $properties = [],
-        public readonly array $lineComments = ['//'],
-        public readonly array $blockComments = [['/*', '*/']],
-        public readonly ?array $docComment = ['/**', '*/'],
-        public readonly array $stringDelimiters = ['"', "'"],
-        public readonly string $escape = '\\',
-        public readonly string $operatorChars = '+-*/%=<>!&|^~?:@',
-        public readonly string $punctuationChars = '(){}[];,.',
-        public readonly string $extraIdentifierChars = '',
-        public readonly bool $caseSensitive = true,
-        public readonly bool $numbers = true,
-        public readonly bool $functionCalls = true,
-        public readonly bool $capitalizedTypes = false,
+        array $keywords = self::DEFAULTS['keywords'],
+        array $types = self::DEFAULTS['types'],
+        array $constants = self::DEFAULTS['constants'],
+        array $builtins = self::DEFAULTS['builtins'],
+        array $properties = self::DEFAULTS['properties'],
+        public array $lineComments = self::DEFAULTS['lineComments'],
+        public array $blockComments = self::DEFAULTS['blockComments'],
+        public ?array $docComment = self::DEFAULTS['docComment'],
+        public array $stringDelimiters = self::DEFAULTS['stringDelimiters'],
+        public array $multilineStrings = self::DEFAULTS['multilineStrings'],
+        public string $escape = self::DEFAULTS['escape'],
+        public string $operatorChars = self::DEFAULTS['operatorChars'],
+        public string $punctuationChars = self::DEFAULTS['punctuationChars'],
+        public string $extraIdentifierChars = self::DEFAULTS['extraIdentifierChars'],
+        public string $numberSuffixes = self::DEFAULTS['numberSuffixes'],
+        public bool $caseSensitive = self::DEFAULTS['caseSensitive'],
+        public bool $numbers = self::DEFAULTS['numbers'],
+        public bool $functionCalls = self::DEFAULTS['functionCalls'],
+        public bool $capitalizedTypes = self::DEFAULTS['capitalizedTypes'],
+        public bool $regexLiterals = self::DEFAULTS['regexLiterals'],
     ) {
+        self::assertTokens('lineComments', $lineComments);
+        foreach ($lineComments as $token) {
+            if (str_contains($token, "\n")) {
+                throw InvalidGrammarConfigException::wrongType('lineComments', 'a list of non-empty strings without line breaks');
+            }
+        }
+        foreach ($blockComments as $pair) {
+            self::assertPair('blockComments', $pair, 'a list of [open, close] pairs of non-empty strings');
+        }
+        if (! array_is_list($blockComments)) {
+            throw InvalidGrammarConfigException::wrongType('blockComments', 'a list of [open, close] pairs of non-empty strings');
+        }
+        if ($docComment !== null) {
+            self::assertPair('docComment', $docComment, 'null or an [open, close] pair of non-empty strings');
+        }
+        self::assertTokens('stringDelimiters', $stringDelimiters, singleByte: true);
+        self::assertTokens('multilineStrings', $multilineStrings);
+        if (strlen($escape) > 1) {
+            throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
+        }
+
         $lookup = [];
-        /** @var list<array{list<string>, TokenKind}> $groups */
         $groups = [
-            [$keywords,   TokenKind::Keyword],
-            [$types,      TokenKind::Type],
-            [$constants,  TokenKind::Constant],
-            [$builtins,   TokenKind::Function],
-            [$properties, TokenKind::Property],
+            'keywords' => [$keywords, TokenKind::Keyword],
+            'types' => [$types, TokenKind::Type],
+            'constants' => [$constants, TokenKind::Constant],
+            'builtins' => [$builtins, TokenKind::Function],
+            'properties' => [$properties, TokenKind::Property],
         ];
-        foreach ($groups as [$words, $kind]) {
+        foreach ($groups as $key => [$words, $kind]) {
+            self::assertTokens($key, $words);
             foreach ($words as $word) {
                 $lookup[$this->caseSensitive ? $word : strtolower($word)] = $kind;
             }
@@ -102,70 +128,73 @@ final class GrammarConfig
 
     /**
      * Build a config from a loosely-typed array — the "drop in a language without
-     * touching PHP" entry point (e.g. decoded from JSON).
+     * touching PHP" entry point (e.g. decoded from JSON). Unknown keys and values of
+     * the wrong type are rejected.
      *
-     * @param array<string, mixed> $spec
+     * @param array<array-key, mixed> $spec
+     * @throws InvalidGrammarConfigException
      */
     public static function fromArray(array $spec): self
     {
-        $allowed = [
-            'keywords',
-            'types',
-            'constants',
-            'builtins',
-            'properties',
-            'lineComments',
-            'blockComments',
-            'docComment',
-            'stringDelimiters',
-            'escape',
-            'operatorChars',
-            'punctuationChars',
-            'extraIdentifierChars',
-            'caseSensitive',
-            'numbers',
-            'functionCalls',
-            'capitalizedTypes',
-        ];
-        $unknown = array_diff(array_keys($spec), $allowed);
+        $unknown = array_diff(array_keys($spec), array_keys(self::DEFAULTS));
         if ($unknown !== []) {
             throw InvalidGrammarConfigException::unknownKeys(array_values($unknown));
         }
-        foreach ($spec['blockComments'] ?? [] as $pair) {
-            if (! is_array($pair) || count($pair) !== 2) {
-                throw InvalidGrammarConfigException::wrongType('blockComments', 'a list of [open, close] pairs');
+
+        foreach ($spec as $key => $value) {
+            $default = self::DEFAULTS[$key];
+            $ok = match (true) {
+                $key === 'docComment' => $value === null || is_array($value),
+                is_array($default) => is_array($value),
+                is_string($default) => is_string($value),
+                default => is_bool($value),
+            };
+            if (! $ok) {
+                throw InvalidGrammarConfigException::wrongType((string) $key, match (true) {
+                    $key === 'docComment' => 'null or an [open, close] pair of non-empty strings',
+                    is_array($default) => 'a list',
+                    is_string($default) => 'a string',
+                    default => 'a boolean',
+                });
             }
         }
-        if (array_key_exists('docComment', $spec) && $spec['docComment'] !== null && (! is_array($spec['docComment']) || count($spec['docComment']) !== 2)) {
-            throw InvalidGrammarConfigException::wrongType('docComment', 'null or an [open, close] pair');
-        }
 
-        return new self(
-            keywords: $spec['keywords'] ?? [],
-            types: $spec['types'] ?? [],
-            constants: $spec['constants'] ?? [],
-            builtins: $spec['builtins'] ?? [],
-            properties: $spec['properties'] ?? [],
-            lineComments: $spec['lineComments'] ?? ['//'],
-            blockComments: $spec['blockComments'] ?? [['/*', '*/']],
-            docComment: $spec['docComment'] ?? ['/**', '*/'],
-            stringDelimiters: $spec['stringDelimiters'] ?? ['"', "'"],
-            escape: $spec['escape'] ?? '\\',
-            operatorChars: $spec['operatorChars'] ?? '+-*/%=<>!&|^~?:@',
-            punctuationChars: $spec['punctuationChars'] ?? '(){}[];,.',
-            extraIdentifierChars: $spec['extraIdentifierChars'] ?? '',
-            caseSensitive: $spec['caseSensitive'] ?? true,
-            numbers: $spec['numbers'] ?? true,
-            functionCalls: $spec['functionCalls'] ?? true,
-            capitalizedTypes: $spec['capitalizedTypes'] ?? false,
-        );
+        return new self(...$spec);
     }
 
+    /** @throws InvalidGrammarConfigException */
     public static function fromJson(string $json): self
     {
-        /** @var array<string, mixed> $spec */
-        $spec = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        try {
+            $spec = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidGrammarConfigException('GrammarConfig JSON is malformed: ' . $e->getMessage(), previous: $e);
+        }
+        if (! is_array($spec) || $spec !== [] && array_is_list($spec)) {
+            throw new InvalidGrammarConfigException('GrammarConfig JSON must be an object.');
+        }
 
         return self::fromArray($spec);
+    }
+
+    /** @param array<array-key, mixed> $tokens */
+    private static function assertTokens(string $key, array $tokens, bool $singleByte = false): void
+    {
+        $expected = $singleByte ? 'a list of single-byte strings' : 'a list of non-empty strings';
+        if (! array_is_list($tokens)) {
+            throw InvalidGrammarConfigException::wrongType($key, $expected);
+        }
+        foreach ($tokens as $token) {
+            if (! is_string($token) || $token === '' || $singleByte && strlen($token) !== 1) {
+                throw InvalidGrammarConfigException::wrongType($key, $expected);
+            }
+        }
+    }
+
+    private static function assertPair(string $key, mixed $pair, string $expected): void
+    {
+        if (! is_array($pair) || ! array_is_list($pair) || count($pair) !== 2 || ! is_string($pair[0]) || ! is_string($pair[1]) || $pair[0] === '' || $pair[1] === '') {
+            throw InvalidGrammarConfigException::wrongType($key, $expected);
+        }
     }
 }

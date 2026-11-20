@@ -12,33 +12,82 @@ use HelgeSverre\Highlighter\TokenKind;
  * {@see GrammarConfig} can describe.
  *
  * Single pass, allocation-light: `strcspn` skips runs of in-between text in one
- * call; `strspn`/`strpos`/`substr_compare` consume identifiers, numbers, operators
- * and comments as whole runs; each run is streamed straight to the renderer. No
- * intermediate token objects, no per-keyword regex.
+ * call; `strspn`/`strpos`/`substr_compare` consume identifiers, numbers, operators,
+ * strings and comments as whole runs; each run is streamed straight to the renderer.
+ * No intermediate token objects, no per-keyword regex. Every input byte is emitted
+ * exactly once.
  */
 final class KeywordGrammar implements Grammar
 {
-    private const string IDENT_BASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+    private const string LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
 
+    private const string DIGITS = '0123456789';
+
+    /** A `/` after one of these bytes (or a keyword, or nothing) starts a regex literal, not a division. */
+    private const string REGEX_PRECEDERS = '(,=:[!&|?{;+-*~^';
+
+    /** Longest operator run emitted as one token; bounds the work per token on pathological input. */
+    private const int MAX_OPERATOR_RUN = 32;
+
+    /** Every byte an identifier may contain. */
     private readonly string $identChars;
 
+    /** Bytes that may begin an identifier. */
+    private readonly string $identStart;
+
+    /** Every byte that may begin a token; `strcspn` skips everything else as plain text. */
     private readonly string $stopChars;
+
+    /** Bytes that may begin a comment, string or regex — checked before the cheap branches. */
+    private readonly string $special;
+
+    /** @var list<string> comment openers, to cut an operator run short (`=// note`) */
+    private readonly array $commentOpeners;
 
     public function __construct(
         private readonly GrammarConfig $config,
     ) {
-        $this->identChars = self::IDENT_BASE . $config->extraIdentifierChars;
-        $this->stopChars = $config->stopChars; // read the computed property hook once.
+        $this->identChars = self::LETTERS . self::DIGITS . $config->extraIdentifierChars;
+        $this->identStart = self::LETTERS . $config->extraIdentifierChars;
+
+        $openers = $config->lineComments;
+        foreach ($config->blockComments as [$open]) {
+            $openers[] = $open;
+        }
+        if ($config->docComment !== null) {
+            $openers[] = $config->docComment[0];
+        }
+        $this->commentOpeners = $openers;
+
+        $special = $config->regexLiterals ? '/' : '';
+        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings] as $token) {
+            $special .= $token[0];
+        }
+        $this->special = $special;
+
+        // Unique bytes only; order is irrelevant to strcspn.
+        $this->stopChars = count_chars($this->identChars . $config->operatorChars . $config->punctuationChars . $special, 3);
     }
 
     public function tokenize(string $code, Renderer $out): void
     {
         $cfg = $this->config;
         $ident = $this->identChars;
+        $identStart = $this->identStart;
+        $special = $this->special;
         $stop = $this->stopChars;
-        $extra = $cfg->extraIdentifierChars;
+        $operators = $cfg->operatorChars;
         $len = strlen($code);
         $pos = 0;
+
+        // Where the most recent keyword ended: `return /re/` is a regex, `x /re/` is not.
+        $keywordEnd = -1;
+        // A failed regex attempt found no closing slash before this offset; don't rescan.
+        $noRegexBefore = 0;
+        $maxOpener = 0;
+        foreach ($this->commentOpeners as $opener) {
+            $maxOpener = max($maxOpener, strlen($opener));
+        }
 
         while ($pos < $len) {
             // Skip the boring stretch up to the next byte that could start a token.
@@ -53,93 +102,183 @@ final class KeywordGrammar implements Grammar
 
             $char = $code[$pos];
 
-            // Line comments (checked before operators, since '/' is an operator byte).
-            foreach ($cfg->lineComments as $token) {
-                if (! ($char === $token[0] && substr_compare($code, $token, $pos, strlen($token)) === 0)) {
-                    continue;
-                }
-
-                $end = $pos + strcspn($code, "\r\n", $pos);
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
-                $pos = $end;
-                continue 2;
-            }
-
-            // Doc comment (a more specific block comment) before the generic block comment.
-            if ($cfg->docComment !== null) {
-                [$open, $close] = $cfg->docComment;
-                $openLen = strlen($open);
-                if (
-                    $char === $open[0]
-                    && substr_compare($code, $open, $pos, $openLen) === 0
-                    && ($code[$pos + $openLen] ?? '') !== '/' // '/**/' is an empty block comment, not a doc comment.
-                ) {
-                    $pos = $this->consumeBlock($code, $pos, $len, $open, $close, TokenKind::DocComment, $out);
+            if ($special !== '' && str_contains($special, $char)) {
+                $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $out);
+                if ($end !== $pos) {
+                    $pos = $end;
                     continue;
                 }
             }
 
-            foreach ($cfg->blockComments as [$open, $close]) {
-                if (! ($char === $open[0] && substr_compare($code, $open, $pos, strlen($open)) === 0)) {
-                    continue;
+            // A leading minus on a number, where '-' is otherwise an identifier byte (CSS `-8px`).
+            $numberAt = $pos;
+            if ($char === '-' && $cfg->numbers && str_contains($identStart, '-')) {
+                $next = $code[$pos + 1] ?? '';
+                if ($next >= '0' && $next <= '9' || $next === '.') {
+                    $numberAt = $pos + 1;
                 }
-
-                $pos = $this->consumeBlock($code, $pos, $len, $open, $close, TokenKind::Comment, $out);
-                continue 2;
-            }
-
-            // Strings.
-            if (in_array($char, $cfg->stringDelimiters, true)) {
-                $pos = $this->consumeString($code, $pos, $len, $char, $cfg->escape, $out);
-                continue;
             }
 
             // Identifiers / keywords.
-            if (ctype_alpha($char) || $char === '_' || $extra !== '' && str_contains($extra, $char)) {
+            if ($numberAt === $pos && str_contains($identStart, $char)) {
                 $wordLen = strspn($code, $ident, $pos);
                 $word = substr($code, $pos, $wordLen);
-                $out->write($this->classify($word, $code, $pos + $wordLen, $len), $word);
+                // `map.get(k)`: a name directly after a single dot is a member (`...rest` is not).
+                $isMember = $pos > 0 && $code[$pos - 1] === '.' && ($code[$pos - 2] ?? '') !== '.';
+                $kind = $this->classify($word, $code, $pos + $wordLen, $isMember);
+                $out->write($kind, $word);
                 $pos += $wordLen;
+                if ($kind === TokenKind::Keyword) {
+                    $keywordEnd = $pos;
+                }
                 continue;
             }
 
             // Numbers.
-            if ($cfg->numbers && (ctype_digit($char) || $char === '.' && ctype_digit($code[$pos + 1] ?? ''))) {
-                $numLen = $this->scanNumber($code, $pos, $len);
-                if ($numLen > 0) {
+            if ($cfg->numbers) {
+                $first = $code[$numberAt];
+                if ($first >= '0' && $first <= '9' || $first === '.' && self::isDigit($code[$numberAt + 1] ?? '')) {
+                    $numLen = $numberAt - $pos + $this->scanNumber($code, $numberAt, $len);
                     $out->write(TokenKind::Number, substr($code, $pos, $numLen));
                     $pos += $numLen;
                     continue;
                 }
             }
 
-            // Operator runs.
-            if (str_contains($cfg->operatorChars, $char)) {
-                $opLen = strspn($code, $cfg->operatorChars, $pos);
+            // Operator runs, cut short where a comment begins — and, where regex literals
+            // exist, before a slash, so `!/re/` is an operator followed by a regex.
+            if ($operators !== '' && str_contains($operators, $char)) {
+                $opLen = strspn($code, $operators, $pos, self::MAX_OPERATOR_RUN);
+                if ($opLen > 1) {
+                    $window = substr($code, $pos, $opLen + $maxOpener - 1);
+                    foreach ($this->commentOpeners as $opener) {
+                        $at = strpos($window, $opener, 1);
+                        if ($at !== false && $at < $opLen) {
+                            $opLen = $at;
+                        }
+                    }
+                    if ($cfg->regexLiterals) {
+                        $at = strpos($window, '/', 1);
+                        if ($at !== false && $at < $opLen) {
+                            $opLen = $at;
+                        }
+                    }
+                }
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
                 $pos += $opLen;
                 continue;
             }
 
-            // Single punctuation byte.
-            if (str_contains($cfg->punctuationChars, $char)) {
-                $out->write(TokenKind::Punctuation, $char);
-                $pos++;
-                continue;
-            }
-
-            // Anything else (a stray stop byte): emit one byte so we always advance.
-            $out->write(TokenKind::Plain, $char);
+            // A single punctuation byte — or a stray stop byte, emitted so we always advance.
+            $out->write(str_contains($cfg->punctuationChars, $char) ? TokenKind::Punctuation : TokenKind::Plain, $char);
             $pos++;
         }
     }
 
-    private function classify(string $word, string $code, int $after, int $len): TokenKind
+    /**
+     * Try the constructs that share a first byte with operators and punctuation:
+     * comments, strings and regex literals. Returns the new position, or $pos
+     * unchanged when nothing matched.
+     */
+    private function consumeSpecial(string $code, int $pos, int $len, int $keywordEnd, int &$noRegexBefore, Renderer $out): int
     {
         $cfg = $this->config;
-        $key = $cfg->caseSensitive ? $word : strtolower($word);
-        if (array_key_exists($key, $cfg->lookup)) {
-            return $cfg->lookup[$key];
+
+        // Line comments (before operators, since '/' is an operator byte).
+        foreach ($cfg->lineComments as $token) {
+            if (substr_compare($code, $token, $pos, strlen($token)) !== 0) {
+                continue;
+            }
+
+            $end = $pos + strcspn($code, "\n", $pos);
+            $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+
+            return $end;
+        }
+
+        // Doc comment (a more specific block comment) before the generic block comment.
+        if ($cfg->docComment !== null) {
+            [$open, $close] = $cfg->docComment;
+            $openLen = strlen($open);
+            // '/**/' is an empty block comment, not a doc comment.
+            if (substr_compare($code, $open, $pos, $openLen) === 0 && ($code[$pos + $openLen] ?? '') !== '/') {
+                return $this->consumeDelimited($code, $pos, $len, $openLen, $close, '', TokenKind::DocComment, $out);
+            }
+        }
+
+        foreach ($cfg->blockComments as [$open, $close]) {
+            if (substr_compare($code, $open, $pos, strlen($open)) === 0) {
+                return $this->consumeDelimited($code, $pos, $len, strlen($open), $close, '', TokenKind::Comment, $out);
+            }
+        }
+
+        // Multi-line strings first, so `'''` wins over `'`.
+        foreach ($cfg->multilineStrings as $delimiter) {
+            if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) === 0) {
+                return $this->consumeDelimited($code, $pos, $len, strlen($delimiter), $delimiter, $cfg->escape, TokenKind::String, $out);
+            }
+        }
+
+        $char = $code[$pos];
+        if (in_array($char, $cfg->stringDelimiters, true)) {
+            return $this->consumeString($code, $pos, $len, $char, $out);
+        }
+
+        if ($cfg->regexLiterals && $char === '/' && $pos >= $noRegexBefore && $this->regexMayStart($code, $pos, $keywordEnd)) {
+            $end = $this->consumeRegex($code, $pos, $len, $out);
+            if ($end < 0) {
+                $noRegexBefore = -$end;
+
+                return $pos;
+            }
+
+            return $end;
+        }
+
+        return $pos;
+    }
+
+    /**
+     * Whether a slash at $pos is in value position: at the start, after a keyword
+     * (`return /re/`), or after an operator or opening bracket — but not after `++`/`--` or a postfix `!`.
+     */
+    private function regexMayStart(string $code, int $pos, int $keywordEnd): bool
+    {
+        $before = $pos - 1;
+        while ($before >= 0 && ($code[$before] === ' ' || $code[$before] === "\t" || $code[$before] === "\n")) {
+            $before--;
+        }
+        if ($before < 0 || ($before + 1) === $keywordEnd) {
+            return true;
+        }
+
+        $char = $code[$before];
+        if (! str_contains(self::REGEX_PRECEDERS, $char)) {
+            return false;
+        }
+
+        $previous = $code[$before - 1] ?? '';
+        if ($char === '+' || $char === '-') {
+            return $previous !== $char; // i++ / 2
+        }
+        if ($char === '!') {
+            // A postfix `!` (TypeScript `width! / 2`) follows a value; a prefix one does not.
+            return $previous === '' || ! str_contains($this->identChars . ')]', $previous);
+        }
+
+        return true;
+    }
+
+    private function classify(string $word, string $code, int $after, bool $isMember): TokenKind
+    {
+        $cfg = $this->config;
+
+        // `map.get(k)`, `p.catch(e)`: a member is never a keyword.
+        if (! $isMember) {
+            $kind = $cfg->lookup[$cfg->caseSensitive ? $word : strtolower($word)] ?? null;
+            if ($kind !== null) {
+                return $kind;
+            }
         }
 
         // A capitalized name is a type/constructor even when called (`new Widget()`),
@@ -158,52 +297,123 @@ final class KeywordGrammar implements Grammar
         return TokenKind::Plain;
     }
 
-    private function consumeBlock(string $code, int $pos, int $len, string $open, string $close, TokenKind $kind, Renderer $out): int
+    /**
+     * A construct that runs from an opener to its closer and may span lines: a
+     * block comment or a multi-line string. Left open, it runs to the end of input.
+     */
+    private function consumeDelimited(string $code, int $pos, int $len, int $openLen, string $close, string $escape, TokenKind $kind, Renderer $out): int
     {
-        $closeAt = strpos($code, $close, $pos + strlen($open));
-        $end = $closeAt === false ? $len : $closeAt + strlen($close);
+        $i = min($pos + $openLen, $len);
+        if ($escape === '') {
+            $closeAt = strpos($code, $close, $i);
+            $end = $closeAt === false ? $len : $closeAt + strlen($close);
+        } else {
+            $end = $len;
+            $mask = $close[0] . $escape;
+            while ($i < $len) {
+                $i += strcspn($code, $mask, $i);
+                if ($i >= $len) {
+                    break;
+                }
+                if ($code[$i] === $escape) {
+                    $i += 2; // skip the escaped byte
+                    continue;
+                }
+                if (substr_compare($code, $close, $i, strlen($close)) === 0) {
+                    $end = $i + strlen($close);
+                    break;
+                }
+                $i++;
+            }
+        }
         $out->write($kind, substr($code, $pos, $end - $pos));
 
         return $end;
     }
 
-    private function consumeString(string $code, int $pos, int $len, string $delimiter, string $escape, Renderer $out): int
+    /** A single-line string. Left open, it stops at the newline so it never runs away. */
+    private function consumeString(string $code, int $pos, int $len, string $delimiter, Renderer $out): int
     {
-        $escByte = $escape !== '' ? $escape[0] : null;
+        $mask = $delimiter . "\n" . $this->config->escape;
+        $escape = $this->config->escape;
         $i = $pos + 1;
         while ($i < $len) {
-            $char = $code[$i];
-            if ($escByte !== null && $char === $escByte) {
-                $i += 2; // skip the escaped byte
-                continue;
+            $i += strcspn($code, $mask, $i);
+            if ($i >= $len) {
+                break;
             }
+            $char = $code[$i];
             if ($char === $delimiter) {
                 $i++;
                 break;
             }
             if ($char === "\n") {
-                break; // single-line string left open; stop here so we never run away.
+                break;
+            }
+            $i += 2; // skip the escaped byte (a backslash before the newline continues the string)
+        }
+        $end = min($i, $len);
+        $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+
+        return $end;
+    }
+
+    /**
+     * A regex literal `/…/flags` on one line, honoring `\/` and `[/]`. Returns the new
+     * position, or minus the offset where the line ended without a closing slash.
+     */
+    private function consumeRegex(string $code, int $pos, int $len, Renderer $out): int
+    {
+        $i = $pos + 1;
+        $inClass = false;
+        while ($i < $len) {
+            $i += strcspn($code, "/\\[]\n", $i);
+            if ($i >= $len || $code[$i] === "\n") {
+                break;
+            }
+            $char = $code[$i];
+            if ($char === '\\') {
+                if (($code[$i + 1] ?? "\n") === "\n") {
+                    $i++;
+                    break;
+                }
+                $i += 2;
+                continue;
+            }
+            if ($char === '[') {
+                $inClass = true;
+            } elseif ($char === ']') {
+                $inClass = false;
+            } elseif (! $inClass) {
+                $end = $i + 1;
+                $end += strspn($code, 'abcdefghijklmnopqrstuvwxyz', $end);
+                $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+
+                return $end;
             }
             $i++;
         }
-        $out->write(TokenKind::String, substr($code, $pos, min($i, $len) - $pos));
 
-        return min($i, $len);
+        return -max(1, min($i, $len));
+    }
+
+    private static function isDigit(string $char): bool
+    {
+        return $char !== '' && $char >= '0' && $char <= '9';
     }
 
     private function scanNumber(string $code, int $pos, int $len): int
     {
         $i = $pos;
-        $first = $code[$i];
 
-        if ($first === '0' && ($i + 1) < $len) {
+        if ($code[$i] === '0' && ($i + 1) < $len) {
             $radix = match ($code[$i + 1]) {
                 'x', 'X' => '0123456789abcdefABCDEF_',
                 'b', 'B' => '01_',
                 'o', 'O' => '01234567_',
                 default => null,
             };
-            if ($radix !== null) {
+            if ($radix !== null && strspn($code, $radix, $i + 2) !== 0) {
                 $i += 2;
                 $i += strspn($code, $radix, $i);
 
@@ -212,7 +422,7 @@ final class KeywordGrammar implements Grammar
         }
 
         $i += strspn($code, '0123456789_', $i);
-        if ($i < $len && $code[$i] === '.' && ctype_digit($code[$i + 1] ?? '')) {
+        if ($i < $len && $code[$i] === '.' && self::isDigit($code[$i + 1] ?? '')) {
             $i++;
             $i += strspn($code, '0123456789_', $i);
         }
@@ -221,11 +431,11 @@ final class KeywordGrammar implements Grammar
             if ($j < $len && ($code[$j] === '+' || $code[$j] === '-')) {
                 $j++;
             }
-            if (ctype_digit($code[$j] ?? '')) {
+            if (self::isDigit($code[$j] ?? '')) {
                 $i = $j + strspn($code, '0123456789_', $j);
             }
         }
-        $i += strspn($code, 'fFdDlLn', $i); // numeric suffixes (float/double/long/bigint)
+        $i += strspn($code, $this->config->numberSuffixes, $i); // 10n, 1.5f, 8px, 50%
 
         return $i - $pos;
     }

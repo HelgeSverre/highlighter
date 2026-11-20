@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -13,14 +14,31 @@ use HelgeSverre\Highlighter\TokenKind;
  * position, or text — so this walks the structure directly: comments, CDATA,
  * doctype/processing-instructions, tags with their attributes, entities, and text.
  *
+ * Given a {@see LanguageRegistry} (the HTML flavor), the bodies of `<script>` and
+ * `<style>` are raw text handed to the `js` and `css` grammars, so a `<` inside a
+ * script is never mistaken for a tag.
+ *
  * Single pass; `strcspn`/`strpos` consume whole runs straight into the renderer.
  */
 final class MarkupLexer implements Grammar
 {
+    private const string LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+    /** Tag names may be namespaced or dotted: svg:rect, my-element, androidx.widget.Layout. */
+    private const string NAME_CHARS = self::LETTERS . '0123456789_:-.';
+
+    /** Elements whose content is not markup, and the language it is written in. */
+    private const array RAW_TEXT = ['script' => 'js', 'style' => 'css'];
+
+    public function __construct(
+        private readonly ?LanguageRegistry $embedded = null,
+    ) {}
+
     public function tokenize(string $code, Renderer $out): void
     {
         $len = strlen($code);
         $pos = 0;
+        $unclosed = false; // no "?" + ">" terminator from here to the end of input
 
         while ($pos < $len) {
             // Text up to the next markup-significant byte, in one run.
@@ -33,48 +51,80 @@ final class MarkupLexer implements Grammar
                 }
             }
 
-            $char = $code[$pos];
-
-            if ($char === '&') {
-                $pos = $this->consumeEntity($code, $pos, $len, $out);
+            if ($code[$pos] === '&') {
+                $pos = $this->consumeEntity($code, $pos, $out);
                 continue;
             }
 
-            // From here $char === '<'.
-            if (substr_compare($code, '<!--', $pos, 4) === 0) {
-                $pos = $this->consumeUntil($code, $pos, $len, '-->', TokenKind::Comment, $out);
+            // From here the byte is '<'.
+            $next = $code[$pos + 1] ?? '';
+            if ($next === '!') {
+                $pos = match (true) {
+                    substr_compare($code, '<!--', $pos, 4) === 0 => $this->consumeUntil($code, $pos, $len, '-->', TokenKind::Comment, $out),
+                    substr_compare($code, '<![CDATA[', $pos, 9) === 0 => $this->consumeUntil($code, $pos, $len, ']]>', TokenKind::String, $out),
+                    default => $this->consumeUntil($code, $pos, $len, '>', TokenKind::Annotation, $out), // doctype
+                };
                 continue;
             }
-            if (substr_compare($code, '<![CDATA[', $pos, 9) === 0) {
-                $pos = $this->consumeUntil($code, $pos, $len, ']]>', TokenKind::String, $out);
-                continue;
-            }
-            if (($code[$pos + 1] ?? '') === '!' || ($code[$pos + 1] ?? '') === '?') {
-                // Doctype declarations and processing instructions: the whole thing is one annotation.
-                $pos = $this->consumeUntil($code, $pos, $len, '>', TokenKind::Annotation, $out);
+            if ($next === '?') {
+                // Processing instruction or embedded server code: runs to its question-mark close tag,
+                // which may come after a '>' (falls back to '>' when there is none).
+                $unclosed = $unclosed || strpos($code, '?>', $pos) === false; // searched at most once to the end
+                $pos = $this->consumeUntil($code, $pos, $len, $unclosed ? '>' : '?>', TokenKind::Annotation, $out);
                 continue;
             }
 
+            $nameAt = $next === '/' ? $pos + 2 : $pos + 1;
+            if (strspn($code, self::LETTERS . '_', $nameAt, 1) === 0) {
+                // "a < b", "<3": a bare less-than is text, not the start of a tag.
+                $out->write(TokenKind::Plain, '<');
+                $pos++;
+                continue;
+            }
+
+            $name = strtolower(substr($code, $nameAt, strspn($code, self::NAME_CHARS, $nameAt)));
             $pos = $this->consumeTag($code, $pos, $len, $out);
+
+            $language = self::RAW_TEXT[$name] ?? null;
+            if ($this->embedded !== null && $language !== null && $next !== '/' && substr_compare($code, '/>', $pos - 2, 2) !== 0) {
+                $pos = $this->consumeRawText($code, $pos, $len, $name, $language, $out);
+            }
         }
     }
 
+    /** The body of a `<script>`/`<style>` element, up to (not including) its closing tag. */
+    private function consumeRawText(string $code, int $pos, int $len, string $name, string $language, Renderer $out): int
+    {
+        $closeAt = stripos($code, '</' . $name, $pos);
+        $end = $closeAt === false ? $len : $closeAt;
+        if ($end === $pos) {
+            return $pos;
+        }
+
+        $body = substr($code, $pos, $end - $pos);
+        $grammar = $this->embedded?->tryGet($language);
+        if ($grammar !== null) {
+            $grammar->tokenize($body, $out);
+        } else {
+            $out->write(TokenKind::Plain, $body);
+        }
+
+        return $end;
+    }
+
+    /** A tag from its '<' through its '>' (or the end of input). */
     private function consumeTag(string $code, int $pos, int $len, Renderer $out): int
     {
-        // '<' and an optional '/'.
         $out->write(TokenKind::Punctuation, '<');
         $pos++;
-        if (($code[$pos] ?? '') === '/') {
+        if ($code[$pos] === '/') {
             $out->write(TokenKind::Punctuation, '/');
             $pos++;
         }
 
-        // Tag name (may be namespaced: svg:rect, my-element).
-        $nameLen = strspn($code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:-', $pos);
-        if ($nameLen > 0) {
-            $out->write(TokenKind::Tag, substr($code, $pos, $nameLen));
-            $pos += $nameLen;
-        }
+        $nameLen = strspn($code, self::NAME_CHARS, $pos);
+        $out->write(TokenKind::Tag, substr($code, $pos, $nameLen));
+        $pos += $nameLen;
 
         // Attributes until '>' (or end). $expectValue is set right after '=' so the
         // next run (quoted or bare) is colored as a value rather than a name.
@@ -86,13 +136,27 @@ final class MarkupLexer implements Grammar
                 $pos += $ws;
                 continue;
             }
-            $char = $code[$pos] ?? '';
-            if ($char === '>' || $char === '') {
-                if ($char === '>') {
-                    $out->write(TokenKind::Punctuation, '>');
-                    $pos++;
-                }
-                break;
+            $char = $code[$pos];
+            if ($char === '>') {
+                $out->write(TokenKind::Punctuation, '>');
+
+                return $pos + 1;
+            }
+            if ($char === '"' || $char === "'") {
+                $closeAt = strpos($code, $char, $pos + 1);
+                $end = $closeAt === false ? $len : $closeAt + 1;
+                $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
+                $pos = $end;
+                $expectValue = false;
+                continue;
+            }
+            if ($expectValue) {
+                // An unquoted value runs to whitespace or '>' — it may contain '/' and '='.
+                $run = strcspn($code, " \t\r\n>", $pos);
+                $out->write(TokenKind::AttributeValue, substr($code, $pos, $run));
+                $pos += $run;
+                $expectValue = false;
+                continue;
             }
             if ($char === '/') {
                 $out->write(TokenKind::Punctuation, '/');
@@ -105,41 +169,25 @@ final class MarkupLexer implements Grammar
                 $expectValue = true;
                 continue;
             }
-            if ($char === '"' || $char === "'") {
-                $closeAt = strpos($code, $char, $pos + 1);
-                $end = $closeAt === false ? $len : $closeAt + 1;
-                $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
-                $pos = $end;
-                $expectValue = false;
-                continue;
-            }
-            // A bare run up to whitespace/=/>/quote — an attribute name, or an unquoted value.
             $run = strcspn($code, " \t\r\n=>\"'/", $pos);
-            if ($run === 0) {
-                $out->write(TokenKind::Plain, $char);
-                $pos++;
-                continue;
-            }
-            $out->write($expectValue ? TokenKind::AttributeValue : TokenKind::AttributeName, substr($code, $pos, $run));
+            $out->write(TokenKind::AttributeName, substr($code, $pos, $run));
             $pos += $run;
-            $expectValue = false;
         }
 
         return $pos;
     }
 
-    private function consumeEntity(string $code, int $pos, int $len, Renderer $out): int
+    /** `&name;`, `&#123;` or `&#x1F600;` — otherwise a bare ampersand. */
+    private function consumeEntity(string $code, int $pos, Renderer $out): int
     {
-        // &name; or &#123; or &#x1F600; — up to ';' within a sane window.
-        $semi = strpos($code, ';', $pos);
-        $name = strspn($code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#', $pos + 1);
-        if ($semi !== false && $semi === ($pos + 1 + $name) && $name > 0) {
-            $out->write(TokenKind::Constant, substr($code, $pos, $semi - $pos + 1));
+        $name = strspn($code, self::LETTERS . '0123456789#', $pos + 1);
+        if ($name > 0 && ($code[$pos + 1 + $name] ?? '') === ';') {
+            $out->write(TokenKind::Constant, substr($code, $pos, $name + 2));
 
-            return $semi + 1;
+            return $pos + $name + 2;
         }
 
-        $out->write(TokenKind::Plain, '&'); // a bare ampersand, not an entity.
+        $out->write(TokenKind::Plain, '&');
 
         return $pos + 1;
     }

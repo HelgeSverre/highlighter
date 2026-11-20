@@ -12,47 +12,42 @@ use HelgeSverre\Highlighter\TokenKind;
  * to string values, so we need context tracking: after "{" or "," we expect either
  * a key (string followed by ":") or "}"; after ":" we expect a value.
  *
- * Single pass; `strcspn`/`strpos`/`substr_compare` consume whole runs straight
- * into the renderer. No intermediate token objects.
+ * Single pass; `strspn`/`strcspn`/`substr_compare` consume whole runs straight
+ * into the renderer. No intermediate token objects. Lenient: anything that is not
+ * JSON passes through as plain text, so every input byte is emitted exactly once.
  */
 final class JsonLexer implements Grammar
 {
+    /** Bytes that can begin a JSON token; anything else is skipped as a plain run. */
+    private const string TOKEN_START = " \t\r\n\"{}[]:,-.0123456789tfn";
+
     public function tokenize(string $code, Renderer $out): void
     {
         $len = strlen($code);
         $pos = 0;
 
-        // Context: are we expecting a property key (after { or , in an object)?
+        // Are we expecting a property key (after "{" or "," inside an object)?
         $expectKey = false;
-        // Stack: track nesting to know if we're in an object or array
+        // Nesting, innermost last: true for an object, false for an array.
         $stack = [];
 
         while ($pos < $len) {
-            $char = $code[$pos];
-
-            // Whitespace
-            if (ctype_space($char)) {
-                $ws = strspn($code, " \t\r\n", $pos);
+            $ws = strspn($code, " \t\r\n", $pos);
+            if ($ws !== 0) {
                 $out->write(TokenKind::Plain, substr($code, $pos, $ws));
                 $pos += $ws;
                 continue;
             }
 
-            // Strings (double-quoted only in JSON)
-            if ($char === '"') {
-                // Determine if this is a key or a value based on context
-                $kind = $expectKey ? TokenKind::Property : TokenKind::String;
-                $pos = $this->consumeString($code, $pos, $len, $out, $kind);
+            $char = $code[$pos];
 
-                // After a string key, we expect a colon
-                if ($expectKey) {
-                    $expectKey = false;
-                }
+            if ($char === '"') {
+                $pos = $this->consumeString($code, $pos, $len, $out, $expectKey ? TokenKind::Property : TokenKind::String);
+                $expectKey = false;
                 continue;
             }
 
-            // Numbers
-            if (ctype_digit($char) || $char === '-' || $char === '.') {
+            if ($char >= '0' && $char <= '9' || $char === '-' || $char === '.') {
                 $numLen = $this->scanNumber($code, $pos, $len);
                 if ($numLen > 0) {
                     $out->write(TokenKind::Number, substr($code, $pos, $numLen));
@@ -62,205 +57,128 @@ final class JsonLexer implements Grammar
                 }
             }
 
-            // Constants: true, false, null
-            if ($char === 't' && substr_compare($code, 'true', $pos, 4) === 0) {
-                $out->write(TokenKind::Constant, 'true');
-                $pos += 4;
+            foreach (['true', 'false', 'null'] as $constant) {
+                if (! ($char === $constant[0] && substr_compare($code, $constant, $pos, strlen($constant)) === 0)) {
+                    continue;
+                }
+
+                $out->write(TokenKind::Constant, $constant);
+                $pos += strlen($constant);
                 $expectKey = false;
-                continue;
-            }
-            if ($char === 'f' && substr_compare($code, 'false', $pos, 5) === 0) {
-                $out->write(TokenKind::Constant, 'false');
-                $pos += 5;
-                $expectKey = false;
-                continue;
-            }
-            if ($char === 'n' && substr_compare($code, 'null', $pos, 4) === 0) {
-                $out->write(TokenKind::Constant, 'null');
-                $pos += 4;
-                $expectKey = false;
-                continue;
+                continue 2;
             }
 
-            // Punctuation and structure
             switch ($char) {
                 case '{':
-                    $out->write(TokenKind::Punctuation, '{');
-                    $pos++;
-                    array_push($stack, 'object');
-                    $expectKey = true;
-                    continue 2;
+                case '[':
+                    $stack[] = $char === '{';
+                    $expectKey = $char === '{';
+                    break;
 
                 case '}':
-                    $out->write(TokenKind::Punctuation, '}');
-                    $pos++;
-                    if (! empty($stack) && end($stack) === 'object') {
-                        array_pop($stack);
-                        $expectKey = ! empty($stack) && end($stack) === 'object';
-                    }
-                    continue 2;
-
-                case '[':
-                    $out->write(TokenKind::Punctuation, '[');
-                    $pos++;
-                    array_push($stack, 'array');
-                    $expectKey = false;
-                    continue 2;
-
                 case ']':
-                    $out->write(TokenKind::Punctuation, ']');
-                    $pos++;
-                    if (! empty($stack) && end($stack) === 'array') {
+                    if ($stack !== [] && array_last($stack) === ($char === '}')) {
                         array_pop($stack);
-                        $expectKey = ! empty($stack) && end($stack) === 'object';
                     }
-                    continue 2;
+                    $expectKey = false;
+                    break;
+
+                case ',':
+                    $expectKey = $stack !== [] && array_last($stack);
+                    break;
 
                 case ':':
                     $out->write(TokenKind::Operator, ':');
                     $pos++;
-                    // After a colon, we're expecting a value
                     $expectKey = false;
                     continue 2;
 
-                case ',':
-                    $out->write(TokenKind::Punctuation, ',');
-                    $pos++;
-                    // After a comma in an object, we expect a key
-                    if (! empty($stack) && end($stack) === 'object') {
-                        $expectKey = true;
-                    }
-                    continue 2;
-
-                // Single punctuation characters
-                case ')':
-                case '(':
-                case ';':
-                case '.':
-                    // These shouldn't appear in valid JSON, but handle them
-                    $out->write(TokenKind::Punctuation, $char);
-                    $pos++;
-                    continue 2;
-
                 default:
-                    // Unknown character, emit as plain
-                    $out->write(TokenKind::Plain, $char);
-                    $pos++;
+                    // Not JSON (a comment, a stray word, non-ASCII text): one plain run
+                    // up to the next byte that could start a token. Always advances.
+                    $run = 1 + strcspn($code, self::TOKEN_START, $pos + 1);
+                    $out->write(TokenKind::Plain, substr($code, $pos, $run));
+                    $pos += $run;
                     continue 2;
             }
+
+            $out->write(TokenKind::Punctuation, $char);
+            $pos++;
         }
     }
 
+    /** A string from its opening quote, with escapes split out as StringEscape runs. */
     private function consumeString(string $code, int $pos, int $len, Renderer $out, TokenKind $kind): int
     {
+        $start = $pos;
         $i = $pos + 1;
         while ($i < $len) {
-            $char = $code[$i];
-            if ($char === '\\') {
-                // Escape sequence
-                if (($i + 1) < $len) {
-                    // Check for unicode escape \uXXXX
-                    if ($code[$i + 1] === 'u') {
-                        $hexStart = $i + 2;
-                        if (($hexStart + 4) <= $len) {
-                            $hex = substr($code, $hexStart, 4);
-                            if (ctype_xdigit($hex)) {
-                                $out->write($kind, substr($code, $pos, $hexStart - $pos));
-                                $out->write(TokenKind::StringEscape, '\\u' . $hex);
-                                $i = $hexStart + 4;
-                                $pos = $i;
-                                continue;
-                            }
-                        }
-                    }
-                    // Simple escape: \", \\, \/, \b, \f, \n, \r, \t
-                    $esc = substr($code, $i, 2);
-                    $out->write($kind, substr($code, $pos, $i - $pos));
-                    $out->write(TokenKind::StringEscape, $esc);
-                    $i += 2;
-                    $pos = $i;
-                } else {
-                    // Lone backslash at end
-                    $out->write($kind, substr($code, $pos, $i - $pos));
-                    $i++;
-                    $pos = $i;
-                }
-                continue;
+            $i += strcspn($code, "\"\\\r\n", $i);
+            if ($i >= $len) {
+                break;
             }
+            $char = $code[$i];
             if ($char === '"') {
                 $i++;
                 break;
             }
-            if ($char === "\n" || $char === "\r") {
-                // Unterminated string, stop at newline
-                break;
+            if ($char !== '\\') {
+                break; // unterminated: stop at the newline so we never run away.
             }
-            $i++;
+
+            $next = $code[$i + 1] ?? "\n";
+            if ($next === "\n" || $next === "\r") {
+                $i++; // a backslash with nothing to escape is just part of the string.
+                continue;
+            }
+
+            // \uXXXX, or a two-byte escape: \" \\ \/ \b \f \n \r \t
+            $escape = $next === 'u' && strspn($code, '0123456789abcdefABCDEF', $i + 2, 4) === 4 ? 6 : 2;
+            if ($i > $start) {
+                $out->write($kind, substr($code, $start, $i - $start));
+            }
+            $out->write(TokenKind::StringEscape, substr($code, $i, $escape));
+            $i += $escape;
+            $start = $i;
         }
 
-        $out->write($kind, substr($code, $pos, $i - $pos));
+        if ($i > $start) {
+            $out->write($kind, substr($code, $start, $i - $start));
+        }
+
         return $i;
     }
 
+    /**
+     * Length of the number at $pos, or 0 if there is none. Lenient about leading
+     * zeros and a leading dot; a trailing "." or "e" without digits is left out.
+     */
     private function scanNumber(string $code, int $pos, int $len): int
     {
         $i = $pos;
-        $first = $code[$i];
-
-        // Handle negative sign
-        if ($first === '-') {
+        if ($code[$i] === '-') {
             $i++;
-            if ($i >= $len) {
-                return 0;
-            }
-            $first = $code[$i];
         }
 
-        // Integer part
-        if ($first === '0') {
-            $i++;
-            // Check for fractional part
-            if ($i < $len && $code[$i] === '.') {
-                $i++;
-                if ($i < $len && ctype_digit($code[$i])) {
-                    $i += strspn($code, '0123456789', $i);
-                } else {
-                    return 0; // Just "0." is invalid
-                }
-            }
-        } elseif (ctype_digit($first)) {
-            $i += strspn($code, '0123456789', $i);
-            // Check for fractional part
-            if ($i < $len && $code[$i] === '.') {
-                $i++;
-                if ($i < $len && ctype_digit($code[$i])) {
-                    $i += strspn($code, '0123456789', $i);
-                } else {
-                    return 0; // Digit followed by "." but no more digits
-                }
-            }
-        } elseif ($first === '.') {
-            // Leading dot: .123
-            $i++;
-            if ($i < $len && ctype_digit($code[$i])) {
-                $i += strspn($code, '0123456789', $i);
-            } else {
-                return 0; // Just "." is invalid
-            }
-        } else {
+        $integer = strspn($code, '0123456789', $i);
+        $i += $integer;
+
+        $fraction = ($code[$i] ?? '') === '.' ? strspn($code, '0123456789', $i + 1) : 0;
+        if ($fraction > 0) {
+            $i += 1 + $fraction;
+        }
+        if ($integer === 0 && $fraction === 0) {
             return 0;
         }
 
-        // Exponent part
         if ($i < $len && ($code[$i] === 'e' || $code[$i] === 'E')) {
-            $i++;
-            if ($i < $len && ($code[$i] === '+' || $code[$i] === '-')) {
-                $i++;
+            $j = $i + 1;
+            if ($j < $len && ($code[$j] === '+' || $code[$j] === '-')) {
+                $j++;
             }
-            if ($i < $len && ctype_digit($code[$i])) {
-                $i += strspn($code, '0123456789', $i);
-            } else {
-                return 0; // 'e' without digits
+            $exponent = strspn($code, '0123456789', $j);
+            if ($exponent > 0) {
+                $i = $j + $exponent;
             }
         }
 

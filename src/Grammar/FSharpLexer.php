@@ -23,11 +23,15 @@ use HelgeSverre\Highlighter\TokenKind;
  */
 final class FSharpLexer implements Grammar
 {
+    private const string IDENT_START = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
+
     private const string IDENT_PART = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'";
 
     private const string OPERATOR_CHARS = '|<>=+-*/%&^~!?.:@$';
 
     private const string PUNCTUATION_CHARS = '(){}[];,';
+
+    private const string NON_ASCII = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xfb\xfc\xfd\xfe\xff";
 
     private const string KEYWORD_LIST =
         'abstract and as assert base begin class default delegate do done '
@@ -74,14 +78,23 @@ final class FSharpLexer implements Grammar
                 continue;
             }
 
-            // Nested block comment (* … *) (before the '(' punctuation).
-            if ($char === '(' && $next === '*') {
+            // Nested block comment (* … *) (before the '(' punctuation). `(*)` is the
+            // multiplication operator as a function, not a comment opener.
+            if ($char === '(' && $next === '*' && ($code[$pos + 2] ?? '') !== ')') {
                 $pos = $this->consumeNestedComment($code, $pos, $len, $out);
                 continue;
             }
 
+            // A script's shebang line.
+            if ($pos === 0 && $char === '#' && $next === '!') {
+                $end = strcspn($code, "\n");
+                $out->write(TokenKind::Comment, substr($code, 0, $end));
+                $pos = $end;
+                continue;
+            }
+
             // Compiler directive: #light, #if, #r, #load …
-            if ($char === '#' && (ctype_alpha($next) || $next === '!')) {
+            if ($char === '#' && ($next === '!' || $next !== '' && str_contains(self::IDENT_START, $next) && $next !== '_')) {
                 $end = $pos + 1 + strspn($code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!', $pos + 1);
                 $out->write(TokenKind::Annotation, substr($code, $pos, $end - $pos));
                 $pos = $end;
@@ -100,17 +113,22 @@ final class FSharpLexer implements Grammar
             // Strings.
             if ($char === '"') {
                 $pos = substr_compare($code, '"""', $pos, 3) === 0
-                    ? $this->consumeDelimited($code, $pos, $len, '"""', '"""', $out)
+                    ? $this->consumeDelimited($code, $pos, $len, 3, '"""', $out)
                     : $this->consumeQuoted($code, $pos, $len, $out);
                 continue;
             }
-            if ($char === '@' && $next === '"') {
-                $pos = $this->consumeVerbatim($code, $pos, $len, $out);
-                continue;
-            }
-            if ($char === '$' && $next === '"') {
-                $pos = $this->consumeInterpolated($code, $pos, $len, $out);
-                continue;
+            if ($char === '@' || $char === '$') {
+                // Prefixed strings: @"…" verbatim, $"…" interpolated, $@"…" / @$"…" both,
+                // $"""…""" interpolated triple-quoted.
+                $prefix = strspn($code, '@$', $pos, 2);
+                if (($code[$pos + $prefix] ?? '') === '"') {
+                    $pos = match (true) {
+                        substr_compare($code, '"""', $pos + $prefix, 3) === 0 => $this->consumeDelimited($code, $pos, $len, $prefix + 3, '"""', $out),
+                        str_contains(substr($code, $pos, $prefix), '@') => $this->consumeVerbatim($code, $pos, $len, $prefix + 1, $out),
+                        default => $this->consumeInterpolated($code, $pos, $len, $out),
+                    };
+                    continue;
+                }
             }
 
             // The crux: char literal vs. generic type variable.
@@ -129,7 +147,7 @@ final class FSharpLexer implements Grammar
             }
 
             // Identifier / keyword.
-            if (ctype_alpha($char) || $char === '_') {
+            if (str_contains(self::IDENT_START, $char)) {
                 $wordLen = strspn($code, self::IDENT_PART, $pos);
                 $word = substr($code, $pos, $wordLen);
                 $out->write($this->classifyIdent($word), $word);
@@ -138,7 +156,7 @@ final class FSharpLexer implements Grammar
             }
 
             // Number.
-            if (ctype_digit($char)) {
+            if ($char >= '0' && $char <= '9') {
                 $numLen = $this->scanNumber($code, $pos, $len);
                 $out->write(TokenKind::Number, substr($code, $pos, $numLen));
                 $pos += $numLen;
@@ -147,7 +165,7 @@ final class FSharpLexer implements Grammar
 
             // Operator run (|>, <|, ->, ::, …).
             if (str_contains(self::OPERATOR_CHARS, $char)) {
-                $opLen = strspn($code, self::OPERATOR_CHARS, $pos);
+                $opLen = $this->operatorLength($code, $pos);
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
                 $pos += $opLen;
                 continue;
@@ -160,9 +178,33 @@ final class FSharpLexer implements Grammar
                 continue;
             }
 
-            $out->write(TokenKind::Plain, $char);
-            $pos++;
+            // Anything else (non-ASCII text, stray bytes): one plain run up to the next
+            // ASCII byte, so multi-byte characters stay whole. Always advances.
+            $other = max(1, strspn($code, self::NON_ASCII, $pos));
+            $out->write(TokenKind::Plain, substr($code, $pos, $other));
+            $pos += $other;
         }
+    }
+
+    /**
+     * Length of the operator run at $pos, stopping where a comment or a prefixed
+     * string begins (`=// note`, `=@"…"`) so those are never swallowed.
+     */
+    private function operatorLength(string $code, int $pos): int
+    {
+        $length = strspn($code, self::OPERATOR_CHARS, $pos);
+        for ($i = 1; $i < $length; $i++) {
+            $char = $code[$pos + $i];
+            $next = $code[$pos + $i + 1] ?? '';
+            if ($char === '/' && $next === '/') {
+                return $i;
+            }
+            if (($char === '@' || $char === '$') && ($next === '"' || ($next === '@' || $next === '$') && ($code[$pos + $i + 2] ?? '') === '"')) {
+                return $i;
+            }
+        }
+
+        return $length;
     }
 
     private function classifyIdent(string $word): TokenKind
@@ -191,23 +233,25 @@ final class FSharpLexer implements Grammar
 
         // Escaped char literal: '\n' '\t' '\\' 'A' …
         if ($next === '\\') {
-            $closeAt = strpos($code, "'", $pos + 2);
-            if ($closeAt !== false && ($closeAt - $pos) <= 8) {
+            // Search past the escaped byte, so '\'' closes on its second quote.
+            $closeAt = strpos($code, "'", min($pos + 3, $len));
+            if ($closeAt !== false && ($closeAt - $pos) <= 12) {
                 $out->write(TokenKind::String, substr($code, $pos, $closeAt - $pos + 1));
 
                 return $closeAt + 1;
             }
         }
 
-        // Simple char literal: 'x' (a single byte immediately closed).
-        if ($next !== '' && ($code[$pos + 2] ?? '') === "'") {
-            $out->write(TokenKind::String, substr($code, $pos, 3));
+        // Simple char literal: 'x' — one character (possibly multi-byte) immediately closed.
+        $charLen = max(1, strspn($code, self::NON_ASCII, $pos + 1, 4));
+        if ($next !== '' && $next !== "\n" && ($code[$pos + 1 + $charLen] ?? '') === "'") {
+            $out->write(TokenKind::String, substr($code, $pos, $charLen + 2));
 
-            return $pos + 3;
+            return $pos + $charLen + 2;
         }
 
         // Generic type variable: 'a, 'T, 'TKey — quote followed by an identifier, no close.
-        if (ctype_alpha($next) || $next === '_') {
+        if ($next !== '' && str_contains(self::IDENT_START, $next)) {
             $varLen = 1 + strspn($code, self::IDENT_PART, $pos + 1);
             $out->write(TokenKind::Type, substr($code, $pos, $varLen));
 
@@ -239,7 +283,7 @@ final class FSharpLexer implements Grammar
         return $i;
     }
 
-    /** Plain `"…"` with backslash escapes split out as StringEscape runs. */
+    /** Plain `"…"` (may span lines) with backslash escapes split out as StringEscape runs. */
     private function consumeQuoted(string $code, int $pos, int $len, Renderer $out): int
     {
         $segmentStart = $pos;
@@ -260,9 +304,6 @@ final class FSharpLexer implements Grammar
                 $i++;
                 break;
             }
-            if ($char === "\n") {
-                break; // left open; stop so we never run away.
-            }
             $i++;
         }
         $end = min($i, $len);
@@ -274,9 +315,9 @@ final class FSharpLexer implements Grammar
     }
 
     /** Verbatim `@"…"`, where `""` is an escaped quote and backslashes are literal. */
-    private function consumeVerbatim(string $code, int $pos, int $len, Renderer $out): int
+    private function consumeVerbatim(string $code, int $pos, int $len, int $openLen, Renderer $out): int
     {
-        $i = $pos + 2;
+        $i = $pos + $openLen;
         while ($i < $len) {
             if ($code[$i] === '"') {
                 if (($code[$i + 1] ?? '') === '"') {
@@ -310,9 +351,6 @@ final class FSharpLexer implements Grammar
                 $i++;
                 break;
             }
-            if ($char === "\n") {
-                break;
-            }
             $i++;
         }
         $end = min($i, $len);
@@ -321,13 +359,18 @@ final class FSharpLexer implements Grammar
         return $end;
     }
 
-    private function consumeDelimited(string $code, int $pos, int $len, string $open, string $close, Renderer $out): int
+    private function consumeDelimited(string $code, int $pos, int $len, int $openLen, string $close, Renderer $out): int
     {
-        $at = strpos($code, $close, $pos + strlen($open));
+        $at = strpos($code, $close, min($pos + $openLen, $len));
         $end = $at === false ? $len : $at + strlen($close);
         $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
 
         return $end;
+    }
+
+    private static function isDigit(string $char): bool
+    {
+        return $char !== '' && $char >= '0' && $char <= '9';
     }
 
     private function scanNumber(string $code, int $pos, int $len): int
@@ -350,7 +393,7 @@ final class FSharpLexer implements Grammar
         }
 
         $i += strspn($code, '0123456789_', $i);
-        if ($i < $len && $code[$i] === '.' && ctype_digit($code[$i + 1] ?? '')) {
+        if ($i < $len && $code[$i] === '.' && self::isDigit($code[$i + 1] ?? '')) {
             $i++;
             $i += strspn($code, '0123456789_', $i);
         }
@@ -359,11 +402,11 @@ final class FSharpLexer implements Grammar
             if (($code[$j] ?? '') === '+' || ($code[$j] ?? '') === '-') {
                 $j++;
             }
-            if (ctype_digit($code[$j] ?? '')) {
+            if (self::isDigit($code[$j] ?? '')) {
                 $i = $j + strspn($code, '0123456789_', $j);
             }
         }
-        $i += strspn($code, 'fFmMlLuUsyn', $i); // F# numeric suffixes
+        $i += strspn($code, 'fFmMlLuUsynI', $i); // F# numeric suffixes
 
         return $i - $pos;
     }

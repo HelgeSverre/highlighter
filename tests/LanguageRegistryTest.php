@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+use HelgeSverre\Highlighter\Exception\HighlighterException;
+use HelgeSverre\Highlighter\Exception\UnknownLanguageException;
+use HelgeSverre\Highlighter\Grammar\Grammar;
+use HelgeSverre\Highlighter\Highlighter;
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
+use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\TokenKind;
+
+/** A grammar that emits its whole input as one run of $kind. */
+function grammar_of(TokenKind $kind): Grammar
+{
+    return new readonly class($kind) implements Grammar {
+        public function __construct(
+            private TokenKind $kind,
+        ) {}
+
+        public function tokenize(string $code, Renderer $out): void
+        {
+            $out->write($this->kind, $code);
+        }
+    };
+}
+
+test('languages resolve by id, alias and file extension, case-insensitively', function () {
+    $registry = new LanguageRegistry();
+
+    expect($registry->get('JavaScript'))
+        ->toBe($registry->get('js'))
+        ->and($registry->get('f#'))
+        ->toBe($registry->get('fsharp'))
+        ->and($registry->has('TSX'))
+        ->toBeTrue()
+        ->and($registry->has('cobol'))
+        ->toBeFalse()
+        ->and($registry->tryGet('cobol'))
+        ->toBeNull()
+        ->and(array_map($registry->detect(...), ['a.phtml', 'a.mjs', 'a.cts', 'a.tsx', 'a.htm', 'a.svg', 'a.css', 'a.dart', 'a.fsi', 'a.json', 'a.mkd']))
+        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'markdown'])
+        ->and($registry->detect('notes.FSX'))
+        ->toBe('fsharp')
+        ->and($registry->detect('/a/b/index.d.ts'))
+        ->toBe('ts')
+        ->and($registry->detect('README'))
+        ->toBeNull()
+        ->and($registry->detect('archive.unknownext'))
+        ->toBeNull();
+});
+
+test('an unknown language throws the package exception, naming it', function () {
+    expect(fn () => new LanguageRegistry()->get('cobol'))
+        ->toThrow(UnknownLanguageException::class, "'cobol'")
+        ->and(new UnknownLanguageException('x'))
+        ->toBeInstanceOf(HighlighterException::class);
+});
+
+test('a language can be registered at runtime, with aliases and extensions', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('Toy', grammar_of(TokenKind::Keyword), aliases: ['T'], extensions: ['.toy', 'TOY2']);
+    $highlighter = new Highlighter($registry);
+
+    expect($highlighter->highlight('hi', 'toy'))
+        ->toBe('<span class="hl-keyword">hi</span>')
+        ->and($highlighter->highlight('hi', 't'))
+        ->toBe('<span class="hl-keyword">hi</span>')
+        ->and($registry->detect('game.toy2'))
+        ->toBe('toy')
+        ->and($registry->detect('game.toy'))
+        ->toBe('toy')
+        ->and($registry->ids())
+        ->toBe(['php', 'js', 'ts', 'jsx', 'html', 'xml', 'css', 'dart', 'fsharp', 'json', 'markdown', 'toy']);
+});
+
+test('re-registering an id replaces its grammar for every alias', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('js', grammar_of(TokenKind::Comment));
+    $highlighter = new Highlighter($registry);
+
+    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(11);
+});
+
+test('registering a name that was an alias makes it a language of its own', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('tsx', grammar_of(TokenKind::Type));
+    $highlighter = new Highlighter($registry);
+
+    expect($registry->ids())
+        ->toContain('tsx')
+        ->and($highlighter->highlight('x', 'tsx'))
+        ->toBe('<span class="hl-type">x</span>')
+        ->and($highlighter->highlight('x', 'jsx'))
+        ->toBe('x');
+});
+
+test('a grammar factory runs once, and only when the language is first used', function () {
+    $calls = 0;
+    $registry = new LanguageRegistry();
+    $registry->register('lazy', function () use (&$calls) {
+        $calls++;
+
+        return grammar_of(TokenKind::Number);
+    });
+
+    expect($calls)
+        ->toBe(0)
+        ->and($registry->has('lazy'))
+        ->toBeTrue()
+        ->and($calls)
+        ->toBe(0)
+        ->and($registry->get('lazy'))
+        ->toBe($registry->get('lazy'))
+        ->and($calls)
+        ->toBe(1);
+});

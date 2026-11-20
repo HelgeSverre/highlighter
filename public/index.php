@@ -2,14 +2,11 @@
 
 declare(strict_types=1);
 
-use HelgeSverre\Highlighter\Language\LanguageRegistry;
+use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
 use HelgeSverre\Highlighter\Renderer\FontRenderer;
 use HelgeSverre\Highlighter\Renderer\JsonRenderer;
-use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
-use HelgeSverre\Highlighter\Renderer\SpanRenderer;
-use HelgeSverre\Highlighter\Support\Source;
 use HelgeSverre\Highlighter\Theme\Theme;
 use HelgeSverre\Highlighter\Theme\Themes;
 
@@ -28,33 +25,40 @@ const RENDERERS = [
     'json' => 'JSON token stream',
 ];
 
-$registry = new LanguageRegistry();
-$languageIds = $registry->ids();
-$themes = Themes::all();
+$themeName = pick($_GET['theme'] ?? null, Themes::names(), 'github-dark');
+$theme = Themes::byName($themeName) ?? Themes::default();
+$highlighter = new Highlighter(theme: $theme);
+$languageIds = $highlighter->languages()->ids();
 
-$lang = pick($_GET['lang'] ?? 'php', $languageIds, 'php');
-$rendererName = pick($_GET['renderer'] ?? 'span', array_keys(RENDERERS), 'span');
-$themeName = pick($_GET['theme'] ?? 'github-dark', array_keys($themes), 'github-dark');
-$theme = $themes[$themeName];
+$lang = pick($_GET['lang'] ?? null, $languageIds, 'php');
+$rendererName = pick($_GET['renderer'] ?? null, array_keys(RENDERERS), 'span');
 $lineNumbers = isset($_GET['lines']); // line mode applies to the <span> renderer
 
-$code = $_GET['code'] ?? null;
-$wantsExample = isset($_GET['load']) || $code === null || trim((string) $code) === '';
-if ($wantsExample) {
+$code = is_string($_GET['code'] ?? null) ? $_GET['code'] : '';
+if (isset($_GET['load']) || trim($code) === '') {
     $code = loadExample($lang);
 }
-$code = (string) $code;
 if (strlen($code) > 200_000) {
     $code = substr($code, 0, 200_000); // demo guardrail
 }
 
 // Run the engine once; keep both the raw emitted bytes and a browser-displayable form.
-$renderer = makeRenderer($rendererName, $theme, $lineNumbers);
-$renderer->open();
-$registry->get($lang)->tokenize(Source::normalize($code), $renderer);
-$emitted = $renderer->flush();
+try {
+    $emitted = match ($rendererName) {
+        'font' => $highlighter->highlight($code, $lang, new FontRenderer($theme)),
+        'ansi' => $highlighter->highlight($code, $lang, new AnsiRenderer($theme)),
+        'json' => $highlighter->highlight($code, $lang, new JsonRenderer()),
+        default => $highlighter->block($code, $lang, $lineNumbers ? new RenderOptions(lineNumbers: true) : null),
+    };
+} catch (Throwable $e) {
+    http_response_code(500);
+    $emitted = '';
+    $failure = 'Highlighting failed: ' . $e->getMessage();
+}
 
-[$display, $rawLabel] = present($rendererName, $emitted, $theme);
+[$display, $rawLabel] = isset($failure)
+    ? ['<pre class="output-code">' . e($failure) . '</pre>', 'Error']
+    : present($rendererName, $emitted, $theme);
 
 if (isset($_GET['ajax'])) {
     header('Content-Type: application/json');
@@ -64,52 +68,24 @@ if (isset($_GET['ajax'])) {
         'display' => $display,
         'rawLabel' => $rawLabel,
         'emitted' => $rendererName === 'ansi' ? str_replace("\e", '␛', $emitted) : $emitted,
-        'theme' => [
-            'background' => $theme->background,
-            'foreground' => $theme->foreground,
-            'css' => $theme->css,
-            'dark' => $theme->dark ? [
-                'background' => $theme->dark->background,
-                'foreground' => $theme->dark->foreground,
-            ] : null,
-        ],
-    ]);
+        'css' => $highlighter->css(),
+    ], JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
 /** Render the emitted output into something the browser can show for each renderer. */
 function present(string $rendererName, string $emitted, Theme $theme): array
 {
-    return match ($rendererName) {
-        'span' => [
-            '<pre class="output-code">' . $emitted . '</pre>',
-            'Emitted HTML',
-        ],
-        'font' => [
-            '<pre class="output-code">' . $emitted . '</pre>',
-            'Emitted HTML',
-        ],
-        'ansi' => [
-            '<pre class="output-code">' . ansiToHtml($emitted) . '</pre>',
-            'Emitted ANSI (escapes shown as ␛)',
-        ],
-        'json' => [
-            '<pre class="output-code output-data">' . htmlspecialchars($emitted, ENT_QUOTES, 'UTF-8') . '</pre>',
-            'Emitted JSON',
-        ],
-        default => ['', ''],
-    };
-}
+    // The span renderer's block styles itself through the theme stylesheet (dark
+    // palette included). The other renderers carry inline colors from the theme's
+    // light palette, so their preview is pinned to that palette's background.
+    $inline = '<pre class="output-code" style="background:' . $theme->background . ';color:' . $theme->plain()->color . '">';
 
-function makeRenderer(string $name, Theme $theme, bool $lineNumbers): Renderer
-{
-    return match ($name) {
-        'font' => new FontRenderer($theme),
-        'ansi' => new AnsiRenderer($theme),
-        'json' => new JsonRenderer(),
-        default => $lineNumbers
-            ? new SpanRenderer('hl-', new RenderOptions(lineNumbers: true))
-            : new SpanRenderer(),
+    return match ($rendererName) {
+        'font' => [$inline . $emitted . '</pre>', 'Emitted HTML'],
+        'ansi' => [$inline . ansiToHtml($emitted) . '</pre>', 'Emitted ANSI (escapes shown as ␛)'],
+        'json' => [$inline . e($emitted) . '</pre>', 'Emitted JSON'],
+        default => [$emitted, 'Emitted HTML'],
     };
 }
 
@@ -128,7 +104,7 @@ function ansiToHtml(string $ansi): string
         if ($part === '') {
             continue;
         }
-        $escaped = htmlspecialchars($part, ENT_QUOTES, 'UTF-8');
+        $escaped = htmlspecialchars($part, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $html .= $style !== '' ? "<span style=\"{$style}\">{$escaped}</span>" : $escaped;
     }
 
@@ -170,14 +146,14 @@ function loadExample(string $lang): string
 }
 
 /** @param list<string> $allowed */
-function pick(string $value, array $allowed, string $fallback): string
+function pick(mixed $value, array $allowed, string $fallback): string
 {
-    return in_array($value, $allowed, true) ? $value : $fallback;
+    return is_string($value) && in_array($value, $allowed, true) ? $value : $fallback;
 }
 
 function e(string $value): string
 {
-    return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 ?>
@@ -359,15 +335,14 @@ function e(string $value): string
   .output {
     flex: 1;
     overflow: auto;
-    background: <?= e($theme->background) ?>;
-    color: <?= e($theme->foreground) ?>;
-    transition: background 0.2s, color 0.2s;
+    display: flex;
   }
   .raw-output {
     margin: 0; padding: var(--code-padding); font-family: var(--mono); font-size: var(--code-font-size); line-height: var(--code-line-height);
     white-space: pre; tab-size: 4; flex: 1; overflow: auto; background: #0d1117; color: #e6edf3;
   }
-.output-code {
+.output-code, .output > .hl-code {
+  flex: 1;
   margin: 0;
   padding: var(--code-padding);
   font-family: var(--mono);
@@ -376,23 +351,14 @@ function e(string $value): string
   white-space: pre;
   tab-size: 4;
 }
-.output .output-code * {
+.output pre * {
+  font-family: inherit;
   font-size: inherit;
   line-height: inherit;
 }
-.output-data { color: <?= e($theme->foreground) ?>; }
-/* Active theme's token styles, used by the <span> renderer preview. */
 </style>
-<style id="theme-css"><?= $theme->css ?></style>
-<style>
-/* Line-feature structural CSS (gutter, highlight/diff/dim). */
-<?= RenderOptions::css() ?>
-<?php if ($theme->dark !== null): ?>
-  @media (prefers-color-scheme: dark) {
-    .output { background: <?= e($theme->dark->background) ?>; color: <?= e($theme->dark->foreground) ?>; }
-  }
-<?php endif ?>
-</style>
+<?php /* The complete stylesheet for the active theme: container, tokens, line rules, dark palette. */ ?>
+<style id="theme-css"><?= $highlighter->css() ?></style>
 <script>
 async function update(loadExample = false) {
     const form = document.querySelector('form');
@@ -401,8 +367,15 @@ async function update(loadExample = false) {
     params.set('ajax', '1');
     if (loadExample) params.set('load', '1');
 
+    // The server answers with JSON on failure too; anything else is shown as-is.
     const response = await fetch('?' + params.toString());
-    const data = await response.json();
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        document.querySelector('.output').textContent = 'Request failed (' + response.status + ')';
+        return;
+    }
 
     if (loadExample) {
         document.querySelector('textarea[name="code"]').value = data.code;
@@ -410,10 +383,7 @@ async function update(loadExample = false) {
 
     const output = document.querySelector('.output');
     output.innerHTML = data.display;
-    output.style.background = data.theme.background;
-    output.style.color = data.theme.foreground;
-
-    document.getElementById('theme-css').textContent = data.theme.css;
+    document.getElementById('theme-css').textContent = data.css;
     document.querySelector('.raw-output').textContent = data.emitted;
     document.querySelector('.panel:first-child .panel-head span:last-child').textContent = data.lang;
     const rendererSelect = document.getElementById('renderer');
@@ -501,7 +471,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="field">
         <label for="theme">Theme</label>
         <select id="theme" name="theme">
-          <?php foreach (array_keys($themes) as $name): ?>
+          <?php foreach (Themes::names() as $name): ?>
             <option value="<?= e($name) ?>"<?= $name === $themeName ? ' selected' : '' ?>><?= e($name) ?></option>
           <?php endforeach ?>
         </select>

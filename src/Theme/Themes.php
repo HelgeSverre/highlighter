@@ -40,7 +40,7 @@ final class Themes
         ]);
     }
 
-    public static function light(): Theme
+    public static function githubLight(): Theme
     {
         return self::build('github-light', '#ffffff', '#24292e', [
             TokenKind::Keyword->value => ['#d73a49'],
@@ -93,12 +93,13 @@ final class Themes
     /**
      * Combine two themes into one whose stylesheet carries both palettes — light by
      * default, dark activated per {@see DarkMode} (OS preference, or a `.hl-dark`
-     * class). The light palette is the active one for the ANSI/font renderers.
+     * class). The light palette is the active one for the ANSI/font renderers, and
+     * the light theme's class prefix is the one used.
      */
-    public static function dual(Theme $light, Theme $dark, DarkMode $mode = DarkMode::Media): Theme
+    public static function dual(Theme $light, Theme $dark, DarkMode $mode = DarkMode::Media, ?string $name = null): Theme
     {
         return new Theme(
-            name: $light->name . '+' . $dark->name,
+            name: $name ?? $light->name . '+' . $dark->name,
             styles: $light->styles,
             background: $light->background,
             foreground: $light->foreground,
@@ -111,17 +112,35 @@ final class Themes
     /** @return array<string, Theme> name => theme */
     public static function all(): array
     {
-        return [
-            'github-dark' => self::githubDark(),
-            'github-light' => self::light(),
-            'classic' => self::classic(),
-            'auto' => self::dual(self::light(), self::githubDark()),
-        ];
+        $all = [];
+        foreach (self::names() as $name) {
+            $all[$name] = self::byName($name) ?? self::default();
+        }
+
+        return $all;
+    }
+
+    /** @return list<string> */
+    public static function names(): array
+    {
+        return ['github-dark', 'github-light', 'classic', 'auto'];
     }
 
     public static function byName(string $name): ?Theme
     {
-        return self::all()[$name] ?? null;
+        return match ($name) {
+            'github-dark' => self::githubDark(),
+            'github-light' => self::githubLight(),
+            'classic' => self::classic(),
+            'auto' => self::auto(),
+            default => null,
+        };
+    }
+
+    /** GitHub light, switching to GitHub dark with the OS preference. */
+    public static function auto(): Theme
+    {
+        return self::dual(self::githubLight(), self::githubDark(), name: 'auto');
     }
 
     /**

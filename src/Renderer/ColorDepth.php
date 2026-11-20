@@ -17,28 +17,45 @@ enum ColorDepth
     case NoColor; // plain text, no escapes
 
     /**
-     * Detect the terminal's capability from the environment, honoring NO_COLOR,
-     * COLORTERM and TERM (the de-facto convention shared by most CLI tools).
+     * Detect the terminal's capability from the environment, following the shared
+     * conventions: a non-empty NO_COLOR disables color; COLORTERM and TERM pick the
+     * tier; FORCE_COLOR (non-empty, not "0") guarantees at least 16 colors.
      */
     public static function fromEnvironment(): self
     {
-        if (getenv('NO_COLOR') !== false) {
+        if ((string) getenv('NO_COLOR') !== '') {
             return self::NoColor;
         }
 
-        $colorterm = (string) getenv('COLORTERM');
-        if (str_contains($colorterm, 'truecolor') || str_contains($colorterm, '24bit')) {
-            return self::TrueColor;
-        }
+        $colorterm = strtolower((string) getenv('COLORTERM'));
+        $term = strtolower((string) getenv('TERM'));
 
-        $term = (string) getenv('TERM');
-        if ($term === '' || $term === 'dumb') {
-            return self::NoColor;
-        }
-        if (str_contains($term, '256color')) {
-            return self::Color256;
-        }
+        $depth = match (true) {
+            $term === '' || $term === 'dumb' => self::NoColor,
+            str_contains($colorterm, 'truecolor'), str_contains($colorterm, '24bit'), str_contains($term, '-direct'), str_contains($term, 'kitty') => self::TrueColor,
+            str_contains($term, '256color') => self::Color256,
+            default => self::Color16,
+        };
 
-        return self::Color16;
+        return $depth === self::NoColor && self::forced() ? self::Color16 : $depth;
+    }
+
+    /**
+     * The depth to use when writing to $stream: no color unless it is an interactive
+     * terminal (so piping to a file or another program yields plain text), with
+     * FORCE_COLOR as the override.
+     *
+     * @param resource $stream
+     */
+    public static function forStream(mixed $stream): self
+    {
+        return stream_isatty($stream) || self::forced() ? self::fromEnvironment() : self::NoColor;
+    }
+
+    private static function forced(): bool
+    {
+        $force = (string) getenv('FORCE_COLOR');
+
+        return $force !== '' && $force !== '0' && (string) getenv('NO_COLOR') === '';
     }
 }

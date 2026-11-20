@@ -42,7 +42,10 @@ final class PhpLexer implements Grammar
 
     public function tokenize(string $code, Renderer $out): void
     {
-        $prepended = ! str_contains($code, '<?');
+        // Snippet mode unless the text contains a full open tag. A bare "<?" does not
+        // count (`array<?int>`, '<?xml'), though with short_open_tag on the engine
+        // still treats one as a tag once in a file that has a full one.
+        $prepended = preg_match('/<\?(?:php\b|=)/i', $code) !== 1;
         $source = $prepended ? '<?php ' . $code : $code;
 
         // token_get_all can warn on malformed input; swallow it without the @ operator.
@@ -62,6 +65,9 @@ final class PhpLexer implements Grammar
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
+                if ($token[1] === '') {
+                    continue; // the engine emits an empty string token inside "$a[ 1]"
+                }
                 $out->write($this->classifyToken($token[0], $token[1], $tokens, $i), $token[1]);
             } else {
                 $out->write($this->classifyLiteral($token), $token);
@@ -78,14 +84,15 @@ final class PhpLexer implements Grammar
             T_WHITESPACE, T_INLINE_HTML => TokenKind::Plain,
             T_COMMENT => TokenKind::Comment,
             T_DOC_COMMENT => TokenKind::DocComment,
-            T_VARIABLE => TokenKind::Variable,
-            T_LNUMBER, T_DNUMBER => TokenKind::Number,
-            T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE => TokenKind::String,
+            T_VARIABLE, T_STRING_VARNAME => TokenKind::Variable, // incl. the name in "${name}"
+            T_LNUMBER, T_DNUMBER, T_NUM_STRING => TokenKind::Number, // incl. the 0 in "$a[0]"
+            T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_START_HEREDOC, T_END_HEREDOC => TokenKind::String,
+            T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_NS_SEPARATOR => TokenKind::Punctuation,
             T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO, T_CLOSE_TAG, T_ATTRIBUTE => TokenKind::Annotation,
             T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE => $this->classifyName($text, $tokens, $index),
             // Every other named token is either a reserved word or a symbolic operator;
             // the first byte tells them apart (`function`/`instanceof` vs `->`/`=>`/`&&`).
-            default => ctype_alpha($text[0] ?? '') || ($text[0] ?? '') === '_'
+            default => strspn($text, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_', 0, 1) === 1
                 ? TokenKind::Keyword
                 : TokenKind::Operator,
         };
@@ -99,10 +106,27 @@ final class PhpLexer implements Grammar
         $last = str_contains($text, '\\') ? substr(strrchr($text, '\\') ?: $text, 1) : $text;
         $lower = strtolower($last);
 
+        $called = $this->nextSignificantChar($tokens, $index) === '(';
+
+        // What the name follows decides more than how it is spelled: `->string()` is a
+        // method, `new Foo()` and `#[Route()]` name a class even though a paren follows.
+        $before = $this->previousSignificantId($tokens, $index);
+        if ($before === T_OBJECT_OPERATOR || $before === T_NULLSAFE_OBJECT_OPERATOR || $before === T_DOUBLE_COLON || $before === T_FUNCTION) {
+            if ($called) {
+                return TokenKind::Function;
+            }
+
+            // Foo::BAR, Suit::Hearts — a constant or enum case reads as a type-level name.
+            return $before === T_DOUBLE_COLON && $last !== '' && $last[0] >= 'A' && $last[0] <= 'Z' ? TokenKind::Type : TokenKind::Plain;
+        }
+        if ($before === T_NEW || $before === T_ATTRIBUTE || $before === T_INSTANCEOF || $before === T_EXTENDS || $before === T_IMPLEMENTS) {
+            return TokenKind::Type;
+        }
+
         if (array_key_exists($lower, self::TYPE_NAMES)) {
             return in_array($lower, ['true', 'false', 'null'], true) ? TokenKind::Constant : TokenKind::Type;
         }
-        if ($this->nextSignificantChar($tokens, $index) === '(') {
+        if ($called) {
             return TokenKind::Function;
         }
         if ($last !== '' && $last[0] >= 'A' && $last[0] <= 'Z') {
@@ -115,11 +139,30 @@ final class PhpLexer implements Grammar
     private function classifyLiteral(string $text): TokenKind
     {
         return match (true) {
-            $text === '"', $text === "'", $text === '`' => TokenKind::String, // string boundaries
-            $text === '\\' => TokenKind::Punctuation, // namespace separator
+            $text === '"', $text === '`' => TokenKind::String, // string boundaries
             str_contains('(){}[];,', $text) => TokenKind::Punctuation,
             default => TokenKind::Operator, // + - * / = . ! < > etc.
         };
+    }
+
+    /**
+     * The id of the previous non-trivia token (0 for a single-character token or none).
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function previousSignificantId(array $tokens, int $index): int
+    {
+        for ($j = $index - 1; $j >= 0; $j--) {
+            $token = $tokens[$j];
+            if (! is_array($token)) {
+                return 0;
+            }
+            if ($token[0] !== T_WHITESPACE && $token[0] !== T_COMMENT && $token[0] !== T_DOC_COMMENT) {
+                return $token[0];
+            }
+        }
+
+        return 0;
     }
 
     /**

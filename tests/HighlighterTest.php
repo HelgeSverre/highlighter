@@ -7,96 +7,172 @@ use HelgeSverre\Highlighter\Grammar\Grammar;
 use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
+use HelgeSverre\Highlighter\Renderer\ColorDepth;
+use HelgeSverre\Highlighter\Renderer\JsonRenderer;
 use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\Renderer\RenderOptions;
+use HelgeSverre\Highlighter\Renderer\SpanRenderer;
+use HelgeSverre\Highlighter\Theme\Style;
 use HelgeSverre\Highlighter\Theme\Themes;
+use HelgeSverre\Highlighter\Token;
 use HelgeSverre\Highlighter\TokenKind;
 
-test('highlight() returns span HTML by default', function () {
-    $out = new Highlighter()->highlight('<?php echo $x;', 'php');
-
-    expect($out)->toContain('<span class="hl-keyword">echo</span>')->and($out)->toContain('<span class="hl-variable">$x</span>');
+test('highlight() returns span HTML matching the highlighter theme', function () {
+    expect(new Highlighter()->highlight('<?php echo $x + 1;', 'php'))
+        ->toBe(
+            '<span class="hl-annotation">&lt;?php </span><span class="hl-keyword">echo</span> <span class="hl-variable">$x</span> <span class="hl-operator">+</span> <span class="hl-number">1</span>;',
+        );
 });
 
-test('every built-in language highlights without error', function () {
-    $hl = new Highlighter();
-    foreach ($hl->languages()->ids() as $id) {
-        expect($hl->highlight('x = 1', $id))->toBeString();
+test('the theme decides the markup: its prefix, and which kinds need a span', function () {
+    $theme = Themes::classic()->withClassPrefix('c-')->withStyle(TokenKind::Punctuation, new Style('#999'));
+
+    // classic leaves operators plain; this theme colors punctuation.
+    expect(new Highlighter(theme: $theme)->highlight('$x + 1;', 'php'))
+        ->toBe('<span class="c-variable">$x</span> + <span class="c-number">1</span><span class="c-punctuation">;</span>');
+});
+
+test('input is normalized: CRLF and CR become LF, trailing whitespace is trimmed', function () {
+    $highlighter = new Highlighter();
+
+    expect($highlighter->highlight("a\r\nb\rc \n\n", 'js'))
+        ->toBe("a\nb\nc")
+        ->and($highlighter->tokens("a\r\n", 'js'))
+        ->toEqual([new Token(TokenKind::Plain, 'a')]);
+});
+
+test('an unknown language throws UnknownLanguageException from every entry point', function (Closure $call) {
+    expect($call)->toThrow(UnknownLanguageException::class);
+})->with([
+    fn () => new Highlighter()->highlight('x', 'cobol'),
+    fn () => new Highlighter()->block('x', 'cobol'),
+    fn () => new Highlighter()->tokens('x', 'cobol'),
+]);
+
+test('tokens() returns the stream as Token objects', function () {
+    expect(new Highlighter()->tokens('$x = 1;', 'php'))->toEqual([
+        new Token(TokenKind::Variable, '$x'),
+        new Token(TokenKind::Plain, ' '),
+        new Token(TokenKind::Operator, '='),
+        new Token(TokenKind::Plain, ' '),
+        new Token(TokenKind::Number, '1'),
+        new Token(TokenKind::Punctuation, ';'),
+    ]);
+});
+
+test('block() wraps the output in a styled, labelled pre/code', function () {
+    expect(new Highlighter()->block('$x;', 'PHP'))->toBe('<pre class="hl-code" data-lang="php"><code><span class="hl-variable">$x</span>;</code></pre>');
+});
+
+test('block() with options renders line mode', function () {
+    expect(new Highlighter()->block("a\n\nb", 'js', new RenderOptions(lineNumbers: true, highlight: [3])))
+        ->toBe(
+            '<pre class="hl-code" data-lang="js"><code><span class="hl-line" data-line="1">a</span>'
+            . "\n"
+            . '<span class="hl-line" data-line="2"></span>'
+            . "\n"
+            . '<span class="hl-line hl-highlight" data-line="3">b</span></code></pre>',
+        );
+});
+
+test('block() always renders HTML, even on a terminal highlighter', function () {
+    expect(Highlighter::forTerminal()->block('$x;', 'php'))->toBe('<pre class="hl-code" data-lang="php"><code><span class="hl-variable">$x</span>;</code></pre>');
+});
+
+test('css() is the theme stylesheet and styleTag() wraps it', function () {
+    $highlighter = new Highlighter(theme: Themes::classic());
+
+    expect($highlighter->css())
+        ->toBe(Themes::classic()->css)
+        ->toContain('.hl-code{background:#fffdf7;color:#000000}')
+        ->and($highlighter->styleTag())
+        ->toBe("<style>\n" . Themes::classic()->css . "\n</style>");
+});
+
+test('a per-call renderer overrides the default renderer', function () {
+    $highlighter = new Highlighter(defaultRenderer: new JsonRenderer(0));
+
+    expect($highlighter->highlight('1', 'json'))
+        ->toBe('[{"kind":"number","text":"1"}]')
+        ->and($highlighter->highlight('1', 'json', new SpanRenderer()))
+        ->toBe('<span class="hl-number">1</span>');
+});
+
+test('forTerminal() renders ANSI in the given theme at the detected depth', function () {
+    $saved = [getenv('NO_COLOR'), getenv('COLORTERM'), getenv('TERM'), getenv('FORCE_COLOR')];
+
+    try {
+        putenv('NO_COLOR');
+        putenv('FORCE_COLOR');
+        putenv('COLORTERM=truecolor');
+        putenv('TERM=xterm');
+        // classic keywords are bold #0000ff.
+        expect(Highlighter::forTerminal(Themes::classic())->highlight('<?php echo 1;', 'php'))->toContain("\e[38;2;0;0;255;1mecho\e[0m");
+
+        putenv('NO_COLOR=1');
+        expect(Highlighter::forTerminal()->highlight('<?php echo 1;', 'php'))->toBe('<?php echo 1;');
+    } finally {
+        foreach (['NO_COLOR', 'COLORTERM', 'TERM', 'FORCE_COLOR'] as $i => $name) {
+            putenv($saved[$i] === false ? $name : "{$name}={$saved[$i]}");
+        }
     }
 });
 
-test('input newlines are normalized (CRLF and CR become LF)', function () {
-    $out = new Highlighter()->highlight("a\r\nb\rc", 'js');
-
-    expect($out)->toBe("a\nb\nc");
-});
-
-test('an unknown language throws UnknownLanguageException', function () {
-    (void) new Highlighter()->highlight('x', 'cobol');
-})->throws(UnknownLanguageException::class);
-
-test('tryGet returns null for an unknown language and a grammar for a known one', function () {
-    $registry = new Highlighter()->languages();
-
-    expect($registry->tryGet('cobol'))->toBeNull()->and($registry->tryGet('php'))->toBeInstanceOf(Grammar::class);
-});
-
-test('named constructors: default() and forTerminal()', function () {
-    expect(Highlighter::default()->highlight('<?php $x;', 'php'))->toContain('<span class="hl-variable">');
-
-    // forTerminal defaults the renderer to ANSI, so output carries escape codes.
-    $ansi = Highlighter::forTerminal()->highlight('<?php $x;', 'php');
-    expect($ansi)
-        ->toContain("\e[")
-        // ...and an explicit renderer still overrides the per-instance default.
-        ->and(Highlighter::forTerminal()->highlight('<?php $x;', 'php', new AnsiRenderer(Themes::classic())))
-        ->toContain("\e[");
-});
-
-test('tokens() returns the stream as Token objects', function () {
-    $tokens = new Highlighter()->tokens('<?php $x = 1;', 'php');
-
-    expect($tokens)
-        ->toBeArray()
-        ->and($tokens[0])
-        ->toBeInstanceOf(HelgeSverre\Highlighter\Token::class)
-        ->and(array_filter($tokens, fn ($t) => $t->kind === TokenKind::Variable && $t->text === '$x'))
-        ->not->toBeEmpty();
-});
-
-test('the registry is extensible at runtime', function () {
+test('a grammar that throws leaves a shared renderer clean for the next call', function () {
     $registry = new LanguageRegistry();
-    $registry->register(
-        'toy',
-        new class implements Grammar {
-            public function tokenize(string $code, Renderer $out): void
-            {
-                $out->write(TokenKind::Keyword, $code);
-            }
-        },
-        aliases: ['t'],
-        extensions: ['toy'],
-    );
+    $registry->register('boom', new class implements Grammar {
+        public function tokenize(string $code, Renderer $out): void
+        {
+            $out->write(TokenKind::Keyword, 'secret');
+            $out->write(TokenKind::Plain, "\n");
 
-    $hl = new Highlighter($registry);
+            throw new RuntimeException('boom');
+        }
+    });
+    $renderer = new SpanRenderer(null, new RenderOptions());
+    $highlighter = new Highlighter($registry, defaultRenderer: $renderer);
 
-    expect($hl->highlight('hello', 'toy'))
-        ->toBe('<span class="hl-keyword">hello</span>')
-        ->and($hl->highlight('hello', 't'))
-        ->toBe('<span class="hl-keyword">hello</span>')
-        ->and($registry->forFilename('game.toy'))
-        ->not->toBeNull();
+    expect(fn () => $highlighter->highlight('x', 'boom'))
+        ->toThrow(RuntimeException::class, 'boom')
+        ->and($renderer->flush())
+        ->toBe('')
+        ->and($highlighter->highlight('1', 'json'))
+        ->toBe('<span class="hl-line"><span class="hl-number">1</span></span>');
 });
 
-test('languages resolve by alias and by file extension', function () {
-    $registry = new LanguageRegistry();
+test('markdown nests other grammars into the same renderer, with continuous line numbers', function () {
+    $html = new Highlighter()->highlight("# T\n```json\n[1]\n```", 'markdown', new AnsiRenderer(Themes::githubDark(), ColorDepth::NoColor));
 
-    expect($registry->has('javascript'))
-        ->toBeTrue()
-        ->and($registry->get('f#'))
-        ->toBeInstanceOf(Grammar::class)
-        ->and($registry->forFilename('notes.fsx'))
-        ->not
-        ->toBeNull()
-        ->and($registry->forFilename('archive.unknownext'))
-        ->toBeNull();
+    expect($html)
+        ->toBe("# T\n```json\n[1]\n```")
+        ->and(new Highlighter()->block("# T\n```json\n[1]\n```", 'markdown', new RenderOptions(lineNumbers: true)))
+        ->toContain('<span class="hl-line" data-line="3">[<span class="hl-number">1</span>]</span>');
+});
+
+test('forTerminal() keeps the given theme for css() and block()', function () {
+    $highlighter = Highlighter::forTerminal(Themes::classic()->withClassPrefix('t-'));
+
+    expect($highlighter->theme()->name)
+        ->toBe('classic')
+        ->and($highlighter->css())
+        ->toContain('.t-code{background:#fffdf7')
+        ->and($highlighter->block('1', 'json'))
+        ->toBe('<pre class="t-code" data-lang="json"><code><span class="t-number">1</span></code></pre>');
+});
+
+test('block() uses the theme renderer even when the default renderer is another span renderer', function () {
+    $theme = Themes::classic()->withClassPrefix('c-');
+    $highlighter = new Highlighter(theme: $theme, defaultRenderer: new SpanRenderer(null, new RenderOptions(lineNumbers: true)));
+
+    expect($highlighter->block('[1]', 'json'))
+        ->toBe('<pre class="c-code" data-lang="json"><code>[<span class="c-number">1</span>]</code></pre>')
+        ->and($highlighter->highlight('1', 'json'))
+        ->toBe('<span class="hl-line" data-line="1"><span class="hl-number">1</span></span>');
+});
+
+test('block() escapes the language name it puts in data-lang', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('a"<b', new HelgeSverre\Highlighter\Grammar\JsonLexer());
+
+    expect(new Highlighter($registry)->block('1', 'A"<b'))->toStartWith('<pre class="hl-code" data-lang="a&quot;&lt;b"><code>');
 });

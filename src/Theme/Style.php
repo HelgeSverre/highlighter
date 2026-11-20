@@ -4,26 +4,44 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Theme;
 
+use HelgeSverre\Highlighter\Exception\InvalidThemeException;
 use NoDiscard;
 
 /**
  * How one {@see \HelgeSverre\Highlighter\TokenKind} should look: a foreground
  * color plus optional weight/slant. Immutable — the `with*` methods return a
- * modified copy via PHP 8.5 `clone with`.
+ * modified copy.
+ *
+ * The color is a hex color (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`). It is written
+ * into CSS, HTML attributes and ANSI escapes, so anything else is rejected here.
  */
 final readonly class Style
 {
+    public string $color;
+
     public function __construct(
-        public string $color,
+        string $color,
         public bool $bold = false,
         public bool $italic = false,
-    ) {}
+    ) {
+        $this->color = self::hex($color);
+    }
+
+    /** Validate and normalize a hex color (trimmed, lowercased, leading `#`). */
+    public static function hex(string $color): string
+    {
+        $hex = strtolower(ltrim(trim($color), '#'));
+        if (! in_array(strlen($hex), [3, 4, 6, 8], true) || strspn($hex, '0123456789abcdef') !== strlen($hex)) {
+            throw InvalidThemeException::color($color);
+        }
+
+        return '#' . $hex;
+    }
 
     #[NoDiscard('the returned copy is the modified style; the original is unchanged')]
     public function withColor(string $color): self
     {
-        // PHP 8.5 "clone with": rewrites a readonly property during the clone.
-        return clone($this, ['color' => $color]);
+        return new self($color, $this->bold, $this->italic);
     }
 
     #[NoDiscard]
@@ -38,40 +56,21 @@ final readonly class Style
         return clone($this, ['italic' => $italic]);
     }
 
-    /** The CSS declarations for this style, e.g. `color:#569cd6;font-style:italic`. */
-    public function toCssDeclarations(): string
+    /** Same color, weight and slant. */
+    public function equals(self $other): bool
     {
-        $out = "color:{$this->color}";
-        if ($this->bold) {
-            $out .= ';font-weight:bold';
-        }
-        if ($this->italic) {
-            $out .= ';font-style:italic';
-        }
-
-        return $out;
+        return $this->color === $other->color && $this->bold === $other->bold && $this->italic === $other->italic;
     }
 
-    /** The ANSI SGR parameters for this style (24-bit truecolor), e.g. `38;2;86;156;214;1`. */
-    public function toAnsiParameters(): string
-    {
-        [$r, $g, $b] = $this->rgb();
-        $params = "38;2;{$r};{$g};{$b}";
-        if ($this->bold) {
-            $params .= ';1';
-        }
-        if ($this->italic) {
-            $params .= ';3';
-        }
-
-        return $params;
-    }
-
-    /** @return array{int,int,int} */
+    /**
+     * Red, green and blue as 0–255 (an alpha channel, if present, is ignored).
+     *
+     * @return array{int,int,int}
+     */
     public function rgb(): array
     {
-        $hex = ltrim($this->color, '#');
-        if (strlen($hex) === 3) {
+        $hex = substr($this->color, 1);
+        if (strlen($hex) < 6) {
             $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
         }
 

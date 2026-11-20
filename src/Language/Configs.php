@@ -17,6 +17,7 @@ use HelgeSverre\Highlighter\Grammar\GrammarConfig;
  */
 final class Configs
 {
+    /** @return list<string> */
     private static function words(string $list): array
     {
         return preg_split('/\s+/', trim($list), -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -37,7 +38,9 @@ final class Configs
             '),
             constants: self::words('true false null undefined NaN Infinity globalThis'),
             capitalizedTypes: true,
-            stringDelimiters: ['"', "'", '`'],
+            stringDelimiters: ['"', "'"],
+            multilineStrings: ['`'],
+            regexLiterals: true,
         );
     }
 
@@ -60,11 +63,13 @@ final class Configs
             '),
             constants: self::words('true false null undefined NaN Infinity globalThis'),
             capitalizedTypes: true,
-            stringDelimiters: ['"', "'", '`'],
+            stringDelimiters: ['"', "'"],
+            multilineStrings: ['`'],
+            regexLiterals: true,
         );
     }
 
-    /** JSX shares JavaScript's tokens; embedded markup is approximated, not parsed. */
+    /** JSX/TSX use the TypeScript tokens; embedded markup is approximated, not parsed. */
     public static function jsx(): GrammarConfig
     {
         return self::typescript();
@@ -113,6 +118,8 @@ final class Configs
             operatorChars: '>+~*=/%',
             punctuationChars: '(){}:;,.#&',
             extraIdentifierChars: '-@!',
+            // units and percentages belong to the number: 8px, 1fr, 90deg, 50%
+            numberSuffixes: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%',
             functionCalls: true,
         );
     }
@@ -138,6 +145,7 @@ final class Configs
             blockComments: [['/*', '*/']],
             docComment: ['/**', '*/'],
             stringDelimiters: ['"', "'"],
+            multilineStrings: ["'''", '"""'],
             capitalizedTypes: true,
         );
     }

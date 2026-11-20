@@ -10,9 +10,10 @@ use HelgeSverre\Highlighter\TokenKind;
  * Emits the token stream as JSON: `[{"kind":"keyword","text":"function"}, …]`.
  *
  * Proves the renderer seam is fully decoupled from HTML — feed this to an editor,
- * a diff tool, or a test. It's the natural home for any other output format you
- * need. (Unlike the streaming HTML/ANSI renderers this one keeps a small array,
- * since structured output is its whole point.)
+ * a diff tool, or a test. (Unlike the streaming HTML/ANSI renderers this one keeps
+ * a small array, since structured output is its whole point.)
+ *
+ * Bytes that are not valid UTF-8 are replaced with U+FFFD, so encoding never fails.
  */
 final class JsonRenderer implements Renderer
 {
@@ -30,14 +31,17 @@ final class JsonRenderer implements Renderer
 
     public function write(TokenKind $kind, string $text): void
     {
+        if ($text === '') {
+            return;
+        }
         $this->tokens[] = ['kind' => $kind->value, 'text' => $text];
     }
 
     public function flush(): string
     {
-        $out = json_encode($this->tokens, $this->flags) ?: '[]';
+        $tokens = $this->tokens;
         $this->tokens = [];
 
-        return $out;
+        return json_encode($tokens, ($this->flags & ~JSON_INVALID_UTF8_IGNORE) | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 }

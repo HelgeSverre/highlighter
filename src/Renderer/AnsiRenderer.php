@@ -14,18 +14,34 @@ use HelgeSverre\Highlighter\TokenKind;
  * truecolor, the xterm 256 cube, the basic 16 colors, or no color at all, so a
  * theme's hex palette renders correctly on any terminal.
  *
- * Plain runs pass through untouched; styled runs are wrapped in `\e[…m … \e[0m`.
+ * Plain runs pass through; styled runs are wrapped in `\e[…m … \e[0m`. Control
+ * bytes in the source (ESC, BEL, …) are shown as visible symbols, never sent raw.
  */
 final class AnsiRenderer implements Renderer
 {
     private const string RESET = "\e[0m";
 
+    /** Bytes a terminal would act on: C0 controls (except tab and newline) and DEL. */
+    private const string CONTROLS = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f";
+
+    /** @var array<string, string> kind value => opening escape, or '' for uncolored kinds */
+    private readonly array $openers;
+
     private string $buffer = '';
 
     public function __construct(
-        private readonly Theme $theme,
-        private readonly ColorDepth $depth = ColorDepth::TrueColor,
-    ) {}
+        Theme $theme,
+        ColorDepth $depth = ColorDepth::TrueColor,
+    ) {
+        $openers = [];
+        foreach (TokenKind::cases() as $kind) {
+            // Kinds the theme styles like plain text stay uncolored, like plain text does.
+            $openers[$kind->value] = $depth === ColorDepth::NoColor || $theme->style($kind)->equals($theme->plain())
+                ? ''
+                : "\e[" . self::sgr($theme->style($kind), $depth) . 'm';
+        }
+        $this->openers = $openers;
+    }
 
     /** Build a renderer whose color tier matches the current terminal. */
     public static function fromEnvironment(Theme $theme): self
@@ -40,14 +56,27 @@ final class AnsiRenderer implements Renderer
 
     public function write(TokenKind $kind, string $text): void
     {
-        if ($kind === TokenKind::Plain || $this->depth === ColorDepth::NoColor) {
+        if ($text === '') {
+            return;
+        }
+        if (strcspn($text, self::CONTROLS) !== strlen($text)) {
+            $text = self::neutralize($text);
+        }
+        if (str_contains($text, "\xC2")) {
+            // C1 controls (U+0080–U+009F, e.g. the one-character CSI) are escapes too.
+            $text = (string) preg_replace('/\xC2[\x80-\x9F]/', "\u{FFFD}", $text);
+        }
+
+        $opener = $this->openers[$kind->value];
+        if ($opener === '') {
             $this->buffer .= $text;
 
             return;
         }
 
-        $style = $this->theme->style($kind);
-        $this->buffer .= "\e[" . $this->sgr($style) . 'm' . $text . self::RESET;
+        // Close and reopen the color around each newline, so a pager or a prompt that
+        // prints between lines never inherits it.
+        $this->buffer .= $opener . str_replace("\n", self::RESET . "\n" . $opener, $text) . self::RESET;
     }
 
     public function flush(): string
@@ -58,47 +87,69 @@ final class AnsiRenderer implements Renderer
         return $out;
     }
 
-    /** The SGR parameters for a style at this renderer's color depth. */
-    private function sgr(Style $style): string
+    /**
+     * Replace control bytes with their visible Unicode "control picture" (ESC → ␛),
+     * so highlighted source can never drive the terminal.
+     */
+    private static function neutralize(string $text): string
+    {
+        static $map = null;
+        if ($map === null) {
+            $map = ["\x7f" => "\u{2421}"];
+            for ($byte = 0; $byte < 0x20; $byte++) {
+                if (! ($byte !== 0x09 && $byte !== 0x0a)) {
+                    continue;
+                }
+
+                $map[chr($byte)] = mb_chr(0x2400 + $byte, 'UTF-8');
+            }
+        }
+
+        return strtr($text, $map);
+    }
+
+    /** The SGR parameters for a style at a color depth. */
+    private static function sgr(Style $style, ColorDepth $depth): string
     {
         [$r, $g, $b] = $style->rgb();
 
-        $color = match ($this->depth) {
+        $params = match ($depth) {
             ColorDepth::TrueColor => "38;2;{$r};{$g};{$b}",
             ColorDepth::Color256 => '38;5;' . self::toAnsi256($r, $g, $b),
-            ColorDepth::Color16 => (string) self::toAnsi16($r, $g, $b),
-            ColorDepth::NoColor => '', // unreachable; handled in write()
+            ColorDepth::Color16, ColorDepth::NoColor => (string) self::toAnsi16($r, $g, $b),
         };
 
         if ($style->bold) {
-            $color .= ';1';
+            $params .= ';1';
         }
         if ($style->italic) {
-            $color .= ';3';
+            $params .= ';3';
         }
 
-        return $color;
+        return $params;
     }
 
     /** Map an RGB color to the nearest xterm-256 index (6×6×6 cube + grayscale ramp). */
     private static function toAnsi256(int $r, int $g, int $b): int
     {
-        // Near-gray colors land on the 24-step grayscale ramp (indices 232–255).
+        // Near-gray colors land on the 24-step grayscale ramp (232–255: 8, 18, … 238),
+        // unless pure black or white from the cube is closer.
         if (abs($r - $g) < 8 && abs($g - $b) < 8) {
-            if ($r < 8) {
+            if ($r < 4) {
                 return 16;
             }
-            if ($r > 248) {
+            if ($r > 246) {
                 return 231;
             }
 
-            return (int) round((($r - 8) / 247) * 24) + 232;
+            return 232 + max(0, min(23, (int) round(($r - 8) / 10)));
         }
 
+        // Cube levels are 0, 95, 135, 175, 215, 255.
         $cube = static fn (int $v): int => match (true) {
             $v < 48 => 0,
             $v < 115 => 1,
-            default => min(5, (int) round(($v - 35) / 40)),
+            default => (int) round(($v - 55) / 40),
         };
 
         return 16 + (36 * $cube($r)) + (6 * $cube($g)) + $cube($b);

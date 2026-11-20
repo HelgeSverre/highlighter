@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+use HelgeSverre\Highlighter\Highlighter;
+use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
+use HelgeSverre\Highlighter\Renderer\ColorDepth;
+use HelgeSverre\Highlighter\Support\Source;
+use HelgeSverre\Highlighter\Token;
+
+/*
+ * The invariant every grammar must hold for every input: each byte is emitted
+ * exactly once, in order, with no warnings and in bounded time. These properties
+ * caught lost characters, duplicated escapes and infinite loops that per-token
+ * assertions passed straight over.
+ */
+
+/** Inputs chosen to sit on the edges of every lexer, fed to every language. */
+function hostile_inputs(): array
+{
+    return [
+        '',
+        ' ',
+        "\n\n",
+        'x',
+        "日本語 café \xFF\xFE",
+        "a\fb\vc\x00d\xA0e",
+        '\\',
+        '"',
+        "'",
+        '`',
+        '"abc\\',
+        "'\\",
+        '/',
+        '//',
+        '/*',
+        '/**',
+        '(*',
+        '(*)',
+        '<',
+        '<a',
+        '</',
+        '<!',
+        '<!--',
+        '<?',
+        '&',
+        '&amp',
+        '[',
+        '[a](',
+        '](',
+        '```',
+        "```x\n",
+        '~~~',
+        '#',
+        '$"',
+        '$"""',
+        '@"',
+        '[<',
+        "'a",
+        "'\\''",
+        '{"a":"\\u00e9\\',
+        "[1,\f2]",
+        '1e',
+        '1.',
+        '0x',
+        '-',
+        '.5',
+        '-.',
+        '8px',
+        '#fff',
+        'a_b_c *x* **y',
+        '\\*a\\*',
+        '<script>a<b',
+        '<style>',
+        "x = 'open\nnext",
+        '`multi' . "\n" . 'line',
+        '/re/g.test(x)',
+        'a =>/* c',
+        'url(img/*.png)',
+        '<?php $a = "x {$b[0]} ${c}"; <<<EOT' . "\nx\nEOT;",
+        '<?xml?>',
+        str_repeat('(', 300) . str_repeat('"', 301),
+        str_repeat("```md\n", 200),
+        str_repeat('&', 500),
+        str_repeat('[', 500),
+        str_repeat('<', 500),
+        str_repeat('*_', 300),
+    ];
+}
+
+test('every language is lossless on every sample and hostile input', function () {
+    set_error_handler(static fn (int $no, string $message, string $file, int $line) => throw new ErrorException($message, 0, $no, $file, $line));
+
+    try {
+        $highlighter = new Highlighter();
+        $inputs = [...array_values(samples()), ...hostile_inputs()];
+        // Every prefix of a mixed document: each construct cut off at every byte.
+        $mixed = "<?php /** d */ \$a = \"x \$b\"; // c\n<p class='a' b=c>&amp; 1 < 2</p><script>`t`</script>\n# H\n```json\n{\"k\": [1.5e3, \"\\u00e9\\n\"]}\n```\n(* n (* m *) *) 'a' \$\"\"\"s\"\"\" @\"v\" [<A>] *e* [l](u)";
+        for ($length = 1; $length <= strlen($mixed); $length++) {
+            $inputs[] = substr($mixed, 0, $length);
+        }
+
+        $checked = 0;
+        foreach ($highlighter->languages()->ids() as $language) {
+            foreach ($inputs as $input) {
+                // Straight from the grammar: nothing may be filtered between it and this check.
+                $normalized = Source::normalize($input);
+                $text = '';
+                foreach (runs($language, $normalized) as $run) {
+                    $run = substr($run, strpos($run, ':') + 1);
+                    if ($run === '') {
+                        $this->fail("{$language} emitted an empty run on: " . json_encode($input, JSON_INVALID_UTF8_SUBSTITUTE));
+                    }
+                    $text .= $run;
+                }
+                if ($text !== $normalized) {
+                    $this->fail("{$language} is lossy on: " . json_encode($input, JSON_INVALID_UTF8_SUBSTITUTE));
+                }
+                $checked++;
+            }
+        }
+
+        expect($checked)->toBeGreaterThan(2500);
+    } finally {
+        restore_error_handler();
+    }
+});
+
+test('every built-in language has a sample that produces highlighted tokens', function (string $language, string $sample) {
+    $kinds = array_unique(array_map(static fn (Token $run) => $run->kind->value, new Highlighter()->tokens($sample, $language)));
+
+    expect(count($kinds))->toBeGreaterThanOrEqual(5);
+})->with(static fn () => array_map(static fn (string $id, string $sample) => [$id, $sample], array_keys(samples()), samples()));
+
+test('the built-in languages are exactly the documented set', function () {
+    expect(new Highlighter()->languages()->ids())->toBe(array_keys(samples()));
+});
+
+test('rendering is lossless too: uncolored ANSI output equals the input', function (string $language, string $sample) {
+    $theme = new Highlighter()->theme();
+
+    expect(new Highlighter()->highlight($sample, $language, new AnsiRenderer($theme, ColorDepth::NoColor)))->toBe(Source::normalize($sample));
+})->with(static fn () => array_map(static fn (string $id, string $sample) => [$id, $sample], array_keys(samples()), samples()));
+
+test('normalization keeps leading whitespace and inner blank lines, and trims only the end', function () {
+    expect(Source::normalize("  \n\tx \r\n\r\n y\r \n\t "))->toBe("  \n\tx \n\n y");
+});
+
+test('adversarial input scales linearly', function (string $language, string $unit) {
+    $highlighter = new Highlighter();
+    // Best of three, so a busy machine does not turn into a false alarm.
+    $time = static function (string $input) use ($highlighter, $language): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $start = hrtime(true);
+            (void) $highlighter->tokens($input, $language);
+            $best = min($best, (hrtime(true) - $start) / 1e6);
+        }
+
+        return $best;
+    };
+
+    // 4x the input: linear work takes ~4x the time, quadratic ~16x. The sizes are
+    // small enough that even a quadratic regression fails in seconds instead of hanging.
+    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan(max(1.0, $small * 10), "{$language}: {$small} ms at 8 KB, {$large} ms at 32 KB");
+})->with([
+    'html: bare ampersands' => ['html', '&'],
+    'html: bare less-thans' => ['html', '< '],
+    'html: unterminated processing instructions' => ['html', '<?x>'],
+    'markdown: nested fences' => ['markdown', "```md\n"],
+    'markdown: emphasis openers without a closer' => ['markdown', '*a '],
+    'markdown: underscore openers' => ['markdown', '_private '],
+    'markdown: a line of asterisks' => ['markdown', '***'],
+    'markdown: unclosed links' => ['markdown', '[ '],
+    'markdown: unclosed link targets' => ['markdown', '[a]('],
+    'markdown: angle brackets' => ['markdown', '<a '],
+    'markdown: unclosed code spans' => ['markdown', '` ``'],
+    'js: operator runs in a file without comments' => ['js', "a == b && c !== d\n"],
+    'jsx: dense slashes' => ['jsx', "<li><a href={u}>{t}</a></li>\n"],
+    'js: one long operator run' => ['js', '/*/'],
+    'js: unclosed regex attempts on one line' => ['js', 'x = /a['],
+    'js: unclosed template strings' => ['js', '`${'],
+    'css: one long operator run' => ['css', '/*/'],
+    'fsharp: unclosed comments' => ['fsharp', '(* '],
+    'fsharp: quote forms' => ['fsharp', "'\\"],
+    'json: unclosed strings' => ['json', "\"a\n"],
+    'php: heredoc openers' => ['php', "<<<A\n"],
+]);
