@@ -1,0 +1,171 @@
+# Code cleanup record
+
+Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
+
+## Scope
+
+- **Baseline:** `2500485` (clean tree). No release tags; the public API is treated as unreleased.
+- **Included:** `src/`, `tests/`, `bin/highlight`, `public/index.php`, `README.md`, `docs/`, `website/` (code snippets and one style rule only).
+- **Excluded:** `original/`, `examples/` content, `bench/` (unchanged; it uses only `Highlighter::highlight()`), `justfile`, CI configuration.
+- **Runtime:** PHP 8.5.12 CLI (Herd `php85`), macOS, no OPcache/JIT. `composer.lock` is git-ignored, so the dev tools resolved fresh: Pest 3, mago 1.60.2.
+
+### Validation gates
+
+| Gate | Command | Baseline | Final |
+| ---- | ------- | -------- | ----- |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 308 passed |
+| Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
+| Lint | `php85 vendor/bin/mago lint` (scope per `mago.toml`: `src`, `tests`, `examples`) | 1 warning (`examples/sample.php` file name), 1 note | the same 1 warning |
+| Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
+| Reviewer fuzzers | scratch harnesses, not kept in the repository: Discover round (3 seeds × 600 inputs × 11 languages); Verify round (2 seeds × 380,000 checks over 11 languages and 8 custom configs; 600,000 random-config checks; ~200 repeated-unit timing cases at 50/100/200 KB) | failures in json, markdown, fsharp | 0 failures, 0 timing suspects |
+| Browser | Chrome, scratch harness and the demo page | 2 line-mode defects | fixed, measured |
+
+`bin/highlight` and `public/index.php` are outside the lint scope; linting them explicitly reports 14 style findings (2 are the `@` operator on `file_get_contents`, present at baseline).
+
+Not run: PHP 8.4 (unsupported by `composer.json`), Linux, Firefox/Safari, CI (no workflow in the repository).
+
+## Review rounds
+
+Reduced from the skill's six three-reviewer rounds to two (Discover, Verify), each with three independent reviewers, covering both sweeps at once. Reason: a synchronous, single-process library has few state machines. The fixes made after the Verify round were checked by re-running that round's own fuzz and timing harnesses, the test suite and a browser check — not by a third reviewer round. That is weaker independence than the skill asks for and is recorded as such.
+
+| Round | Snapshot | Lenses | Outcome |
+| ----- | -------- | ------ | ------- |
+| Discover | `2500485` | grammars; renderers and themes; consumers, module depth and tests | findings A1–A24, B1–B12 |
+| Verify | working tree after the first fix batch | grammars; renderers, API, CLI and demo; test strength, evidence audit and leftovers | findings V1–V14 below; losslessness, termination and no-warnings held over ~8 million fuzz checks; layout, copy-text and dark-mode claims observed in Chrome |
+| Post-verify check | final working tree | coordinator, using the Verify harnesses | fuzzers and timing suite clean; 308 tests pass |
+
+## State machines
+
+| ID | Machine | Owner | States | Invariant |
+| -- | ------- | ----- | ------ | --------- |
+| M1 | Renderer buffer | each `Renderer` | idle → open → written → flushed (= idle) | `flush()` returns exactly the runs since `open()`; a renderer is reusable |
+| M2 | Span line state | `SpanRenderer` | pending run; current line; finished lines; line number | every source line yields one line element; text content equals the input |
+| M3 | Scanner position | each `Grammar` | byte offset; lexer context (JSON key/value stack, tag attribute state, fence depth) | the offset strictly advances; every byte is emitted exactly once |
+| M4 | Registry | `LanguageRegistry` | id → grammar or factory; name → id; extension → id | an alias always resolves to its id's current grammar |
+
+### Transitions that were wrong
+
+| Machine | Event | Before | After | Test |
+| ------- | ----- | ------ | ----- | ---- |
+| M1 | grammar throws mid-render | partial document stayed in a shared renderer and prefixed the next output | `Highlighter::highlight()` resets the renderer and rethrows | `HighlighterTest` "a grammar that throws…" |
+| M1 | `JsonRenderer::flush()` on invalid UTF-8 | returned `[]` | invalid UTF-8 is substituted, so encoding cannot fail on content | `OtherRenderersTest` json; reset covered by "every renderer is empty again after flush" |
+| M2 | blank line, no line numbers | zero-height row | inline line elements separated by real newlines | `SpanRendererTest` line mode; browser check |
+| M3 | JSON: `\f`, `\v`, `0xA0` between tokens | position never advanced (infinite loop) | whitespace test and advance use the same byte set | `JsonLexerTest` terminates |
+| M3 | F#: non-ASCII byte under a UTF-8 locale | `ctype_alpha` accepted a byte the scan mask rejected (infinite loop) | ASCII-only byte tests; fallback consumes a run | `LosslessTest`, `FSharpLexerTest` |
+| M3 | Markdown: backslash escape | position advanced one byte too far (character lost) | escape is exactly two bytes, ASCII punctuation only | `MarkdownLexerTest` |
+| M3 | JSON: `\uXXXX`, trailing backslash | `\u` emitted twice; backslash dropped | one segment per escape | `JsonLexerTest`, `LosslessTest` |
+| M4 | re-register an id | aliases kept the old grammar; an alias promoted to an id was missing from `ids()` | names map to ids, ids map to grammars | `LanguageRegistryTest` |
+
+## Sweep A — correctness findings
+
+Status is **fixed** with a regression test unless stated. Exceptions: A23 (demo) was checked by hand over HTTP and in Chrome, and A24 is documentation; neither has an automated test.
+
+| ID | Impact | Finding |
+| -- | ------ | ------- |
+| A1 | hang | JSON lexer loops forever on form feed / vertical tab |
+| A2 | hang | F# lexer loops forever on non-ASCII input (locale-dependent) |
+| A3 | crash | Markdown fence in an unregistered language throws; the CLI died on this repository's README |
+| A4 | lost text | Markdown escape drops the following character |
+| A5 | duplicated / lost text | JSON `\u` escapes duplicated; trailing backslash dropped; empty runs emitted |
+| A6 | quadratic | nested unclosed Markdown fences recursed with a copy per level (depth capped at 3); `&` in markup scanned to end of input per occurrence |
+| A7 | runaway miscolouring | F# `(*)`, `$"""…"""`, `'\''`, operator runs swallowing `//` and `@"` |
+| A8 | runaway miscolouring | markup: bare `<` opened a tag; `<script>`/`<style>` bodies parsed as markup; unquoted attribute values split at `/` |
+| A9 | runaway miscolouring | JS/TS: multi-line template strings, regex literals, operator runs swallowing comment openers; Dart triple-quoted strings |
+| A10 | runaway miscolouring | Markdown: ```` ```inline``` ```` taken as a fence; `snake_case` and `2 * 3 * 4` taken as emphasis; `#hashtag` as a heading |
+| A11 | wrong class | PHP: `new Foo()` and `#[Attr()]` as functions; heredoc labels as keywords; `->string()` as a type; snippet mode keyed on any `<?` (now keyed on a full open tag; see Unresolved) |
+| A12 | wrong class | keyword lookup applied to members (`map.get`); CSS units split from numbers; negative CSS numbers plain |
+| A13 | layout | line mode: blank lines collapsed; newlines missing from text content; flex row plus inner wrapper per line |
+| A14 | wrong output | theme class prefix and renderer class prefix were independent; a custom prefix produced unstyled output |
+| A15 | wrong output | dual themes: bold/italic leaked into the dark palette; no background or base colour in the stylesheet |
+| A16 | wrong output | `Style` accepted any string as a colour: garbage ANSI colours, and markup/CSS injection through theme values |
+| A17 | wrong output | `JsonRenderer` returned `[]` for input with invalid UTF-8 |
+| A18 | wrong output | 256-colour mapping one step off at exact cube and grey levels |
+| A19 | wrong output | colour detection: empty `NO_COLOR` disabled colour; `FORCE_COLOR`, `-direct`, kitty and upper-case `TERM` ignored; nothing called the detection |
+| A20 | unsafe output | ANSI renderer passed ESC/BEL from the source to the terminal |
+| A21 | validation | `GrammarConfig` let malformed configs through to fail in the scanner, or failed with `TypeError`/`JsonException` |
+| A22 | CLI | unknown options accepted; `--lang js` misparsed; always truecolour even when piped; directory argument printed an empty line; one exit code for everything |
+| A23 | demo | fatal errors returned as HTTP 200; array query parameters crashed; dual theme lost its dark background after an AJAX update |
+| A24 | docs | lexer skeleton in the guide never advanced on a space; website hero called `new AnsiRenderer()` without its required theme |
+
+### Found by the Verify round, in the first fix batch
+
+All fixed with tests unless stated.
+
+| ID | Impact | Finding |
+| -- | ------ | ------- |
+| V1 | quadratic (new) | operator runs searched the whole file for a comment opener (JSX 400 KB: 165 ms at baseline, 13 s) and rescanned long runs; now a bounded window and a 32-byte run cap |
+| V2 | quadratic (new) | Markdown emphasis re-walked every later marker per opener; failed closer searches are now remembered per line. The same memo covers code spans and links, and autolinks no longer search past a space, which also removes the pre-existing `[` / `<` case |
+| V3 | quadratic (new) | `<?` without `?>` searched to the end of input per occurrence; searched once now |
+| V4 | quadratic (new) | failed regex-literal attempts rescanned the line; the failure offset is remembered |
+| V5 | wrong class (new) | a keyword after any token ending in `.` (a comment such as `// Done.`, a spread) was demoted; only a name directly after a single dot is a member |
+| V6 | wrong class (new) | regex heuristic: JSX text (`{a} / {b}`), division after `++`, `--` or a postfix `!`, a regex glued to an operator (`!/re/`), a regex crossing a line |
+| V7 | regression | backslash-newline no longer continued a single-line string; `Foo::BAR` lost its type colour |
+| V8 | empty run | PHP `"$a[ 1]"` (pre-existing); a line-comment token containing a line break (now rejected) |
+| V9 | layout | a blank line with a highlight/diff tint had no height without line numbers |
+| V10 | wrong output | token rules did not reset bold/italic inherited from bold or italic plain text |
+| V11 | wrong output | `block()` reused a caller's `SpanRenderer`, whose prefix could differ from the theme's |
+| V12 | validation / output | class prefix accepted a trailing newline; alpha hex colours went verbatim into `<font color>`; C1 control characters passed through the ANSI renderer |
+| V13 | CLI | help example passed `--color` to `less`; non-regular files (`/dev/stdin`, process substitution) were refused |
+| V14 | tests | the scaling test could flake and could not fail for fast cases; the empty-run assertion could not fail; plain-token expectations passed vacuously; 101 of 223 mutants survived. The scaling test now compares 8 KB with 32 KB, best of three; grammars are checked through an unfiltered collector; about 75 tests were added for the surviving mutants. Mutation testing was not repeated afterwards |
+
+### Unresolved
+
+| Item | Impact | Why left |
+| ---- | ------ | -------- |
+| CSS unquoted `url(a/*.png)` opens a comment | rest of file coloured as a comment | needs a CSS-specific rule; rare input |
+| CSS hex colours (`#1e90ff`) are punctuation + number or plain | cosmetic | needs a hex-colour rule in the config grammar |
+| CSS words listed as both property and constant (`flex`, `left`) take the property colour everywhere | cosmetic | needs position-aware classification |
+| F#: a string delimiter inside a `(* *)` comment is not skipped | a `*)` inside a quoted string within a comment ends it early | rare |
+| 16-colour mapping is nearest-RGB, so salmon keywords map to grey | weak contrast on 16-colour terminals | needs a hue-aware mapping; a design choice |
+| JSX markup is tokenized as TypeScript | approximate colours | documented approximation |
+| `website/` links to `/demo` | dead link unless the host routes it | deployment detail |
+| PHP snippet mode still depends on `short_open_tag` once a file has a full open tag, and `echo "<?php";` as a bare snippet is read as inline HTML | wrong colours on unusual snippets | needs tokenizing both ways and choosing |
+| JS/TS regex detection is a heuristic: a contextual keyword used as a name before `/` (`from / of / type`) reads as a regex | wrong colour to the next slash on that line | needs a parser, not a scanner |
+| Line-mode gutter is `min-width: 2.5em`: code shifts right from line 10,000 | cosmetic | needs the digit count known up front |
+| `SpanRenderer` fed directly: a trailing newline yields no final empty line; `RenderOptions` accepts `firstLine` ≤ 0 and coerces non-numeric line values to 0 | cosmetic; not reachable through `Highlighter` for the newline case | input validation choice |
+| `LanguageRegistry::register()` with an alias equal to another language's id re-points it; the shadowed id stays in `ids()` | that id becomes unreachable by name | needs a policy: reject, or drop the shadowed id |
+| Demo page is GET-only; the built-in server drops requests above roughly 64 KB of code (pre-existing) | stale output on very large input | needs a POST endpoint |
+| `Highlighter::forTerminal()` colours output even when redirected; `ColorDepth::forStream()` is the terminal-aware path | escapes in piped output | documented on the method |
+| `justfile` calls plain `php` | fails where the default `php` is older than 8.5 | environment choice |
+
+## Sweep B — module depth
+
+| ID | Module | Caller knowledge before | Decision | Removed / changed surface |
+| -- | ------ | ----------------------- | -------- | ------------------------- |
+| B1 | Stylesheet | concatenate `Theme::$css`, `RenderOptions::css()` and hand-written container CSS; repeat the prefix in each | **merged** into `Theme::$css`; `Highlighter::css()` / `styleTag()` | `RenderOptions::css()` removed |
+| B2 | CSS class prefix | pass the same prefix to `Theme`, `SpanRenderer`, `RenderOptions::css()` | **one owner**: `Theme`; `SpanRenderer` reads it (a theme-less `SpanRenderer` falls back to `hl-`) | `SpanRenderer($prefix, $options)` → `SpanRenderer(?Theme, ?RenderOptions)`; `TokenKind::cssClass()` removed |
+| B3 | `Highlighter` | theme was decorative; CLI and demo drove grammar + renderer by hand | **deepened**: default renderer is built from the theme; `block()` owns the `<pre><code>` wrapper and line mode | `Highlighter::default()` removed (identical to `new Highlighter()`) |
+| B4 | ANSI colour conversion | two implementations (`Style::toAnsiParameters()`, `AnsiRenderer::sgr()`) | **one owner**: `AnsiRenderer`, precomputed per kind | `Style::toAnsiParameters()`, `Style::toCssDeclarations()` removed |
+| B5 | `LanguageRegistry` | `forFilename()` returned a grammar, unusable with `Highlighter::highlight()` | **deepened**: `detect()` returns the id; grammars may be factories | `forFilename()` → `detect()` |
+| B6 | `GrammarConfig::$stopChars` | public hook with one reader that cached it | **moved** into `KeywordGrammar` | property removed |
+| B7 | `TokenKind::label()` | no caller | **deleted** | method removed |
+| B8 | `Themes` | `light()` named `github-light`; `auto` existed only in `all()` | **renamed / added** | `light()` → `githubLight()`; `auto()`, `names()` added |
+| B9 | `RenderOptions` | strict-typed int lists scanned with `in_array` per line | **kept** as data; lists become lookup sets and accept numeric strings | list properties are private |
+| B10 | Test helpers | three collectors and three file-local render helpers | **merged** into `tokens()`, `runs()`, `render()`, `cli()`, `samples()` in `tests/Pest.php`; two file-local helpers remain (`grammar_of()`, `hostile_inputs()`) | — |
+| B11 | `Renderer`, `Grammar`, `Token`, `Source`, `DarkMode`, `ColorDepth`, `FontRenderer`, exceptions | — | **kept**; `InvalidThemeException` added | — |
+| B12 | Number scanning in three lexers | near copies | **kept** separate: suffix and radix rules differ per language | — |
+
+New surface introduced in this task (unreleased, no compatibility shell): `Highlighter::block()`, `css()`, `styleTag()`; `Theme::styleTag()`, `plain()`, `unstyledKinds()`; `Style::equals()`, `hex()`; `ColorDepth::forStream()`; `Themes::dual()` `$name` parameter; `GrammarConfig` options `multilineStrings`, `numberSuffixes`, `regexLiterals`; `MarkupLexer(?LanguageRegistry)`; CLI `--color`.
+
+## Test suite
+
+Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
+
+After: 14 test files, 308 tests (dataset rows counted).
+
+- Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
+- `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
+- Renderer and theme tests assert exact output; one test checks that every class in rendered HTML has a CSS rule under three themes and prefixes.
+- `CliTest` runs `bin/highlight` as a process: renderers, colour modes, exit codes, error messages.
+- Removed without replacement: the reflection test that `highlight()` carries `#[\NoDiscard]`.
+
+Known gaps: no test loads `public/index.php`; terminal detection (`stream_isatty`) needs a pty and is untested; a Verify-round mutation run killed 122 of 223 mutants before the added tests and was not repeated after them.
+
+## Performance
+
+Figures and method are in the README "Benchmarks" section. Changes that produced them:
+
+- `SpanRenderer` drops spans for kinds the theme styles like plain text and merges adjacent same-kind runs: 14–60% fewer spans across the 11 samples, most between a third and a half.
+- Line mode uses inline line elements and real newlines instead of a flex row and an inner wrapper per line: 41% fewer nodes, about 23% less parse + style + layout time.
+- Grammars are built on first use: constructing a `Highlighter` went from 0.074 ms to 0.013 ms.
+- Renderers precompute per-kind tags and escapes; the keyword scanner dispatches on the first byte before trying comments and strings; the Markdown lexer skips its block regexes by first byte.

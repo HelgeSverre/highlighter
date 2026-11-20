@@ -18,7 +18,7 @@ This context-dependency cannot be expressed with the declarative `GrammarConfig`
 | `src/Grammar/JsonLexer.php`         | New file: Custom lexer for JSON        |
 | `src/Language/LanguageRegistry.php` | Added import and registration for JSON |
 | `examples/sample.json`              | New file: Sample JSON for testing      |
-| `tests/JsonLexerTest.php`           | New file: Tests for JSON lexer         |
+| `tests/Grammar/JsonLexerTest.php`           | New file: Tests for JSON lexer         |
 
 ## Implementation Details
 
@@ -40,12 +40,12 @@ final class JsonLexer implements Grammar
 
 The key challenge in JSON is distinguishing between property keys and string values. The lexer uses two pieces of state:
 
-1. **`$stack`**: An array tracking nesting context (`'object'` or `'array'`)
+1. **`$stack`**: An array tracking nesting context (`true` for an object, `false` for an array)
 2. **`$expectKey`**: A boolean flag indicating whether we're expecting a property key
 
 ```php
 $expectKey = false;  // Are we expecting a property key?
-$stack = [];         // Track nesting: 'object' or 'array'
+$stack = [];         // Track nesting: true = object, false = array
 ```
 
 ### State Transitions
@@ -54,10 +54,10 @@ The lexer updates its state as it encounters different tokens:
 
 | Token   | Current Context      | Action                                                     |
 | ------- | -------------------- | ---------------------------------------------------------- |
-| `{`     | Any                  | Push `'object'` to stack, set `$expectKey = true`          |
-| `}`     | In object            | Pop from stack, set `$expectKey` based on new top of stack |
-| `[`     | Any                  | Push `'array'` to stack, set `$expectKey = false`          |
-| `]`     | In array             | Pop from stack, set `$expectKey` based on new top of stack |
+| `{`     | Any                  | Push `true` to stack, set `$expectKey = true`              |
+| `}`     | In object            | Pop from stack, set `$expectKey = false` (a `,` sets it)   |
+| `[`     | Any                  | Push `false` to stack, set `$expectKey = false`            |
+| `]`     | In array             | Pop from stack, set `$expectKey = false` (a `,` sets it)   |
 | `,`     | In object            | Set `$expectKey = true`                                    |
 | `,`     | In array             | Set `$expectKey = false`                                   |
 | `:`     | Any                  | Set `$expectKey = false` (expecting a value)               |
@@ -94,58 +94,7 @@ JSON only allows double-quoted strings. The `consumeString()` method:
    - Simple escapes (`\"`, `\\`, etc.) → emit as `StringEscape`
    - Unicode escapes (`\uXXXX`) → emit as `StringEscape`
 
-```php
-private function consumeString(
-    string $code,
-    int $pos,
-    int $len,
-    Renderer $out,
-    TokenKind $kind
-): int {
-    $i = $pos + 1;
-    while ($i < $len) {
-        $char = $code[$i];
-
-        if ($char === '\\') {
-            // Handle escape sequences
-            if ($i + 1 < $len && $code[$i + 1] === 'u') {
-                // Unicode escape \uXXXX
-                $hexStart = $i + 2;
-                if ($hexStart + 4 <= $len) {
-                    $hex = substr($code, $hexStart, 4);
-                    if (ctype_xdigit($hex)) {
-                        $out->write($kind, substr($code, $pos, $hexStart - $pos));
-                        $out->write(TokenKind::StringEscape, '\\u' . $hex);
-                        $i = $hexStart + 4;
-                        continue;
-                    }
-                }
-            }
-            // Simple escape
-            $esc = substr($code, $i, 2);
-            $out->write($kind, substr($code, $pos, $i - $pos));
-            $out->write(TokenKind::StringEscape, $esc);
-            $i += 2;
-            continue;
-        }
-
-        if ($char === '"') {
-            $i++;
-            break;
-        }
-
-        if ($char === "\n" || $char === "\r") {
-            // Unterminated string
-            break;
-        }
-
-        $i++;
-    }
-
-    $out->write($kind, substr($code, $pos, $i - $pos));
-    return $i;
-}
-```
+See `JsonLexer::consumeString()` in `src/Grammar/JsonLexer.php` for the current code. It jumps between quotes, backslashes and line breaks with `strcspn`, and writes one run per string segment and one per escape.
 
 ### Number Handling
 
@@ -157,76 +106,14 @@ JSON supports several number formats:
 
 The `scanNumber()` method handles all these cases:
 
-```php
-private function scanNumber(string $code, int $pos, int $len): int
-{
-    $i = $pos;
-    $first = $code[$i];
-
-    // Handle optional negative sign
-    if ($first === '-') {
-        $i++;
-        $first = $code[$i] ?? '';
-    }
-
-    // Integer part (including leading zero)
-    if ($first === '0') {
-        $i++;
-        // Check for fractional part
-        if ($i < $len && $code[$i] === '.') {
-            $i++;
-            if ($i < $len && ctype_digit($code[$i])) {
-                $i += strspn($code, '0123456789', $i);
-            } else {
-                return 0; // Invalid: "0." without digits
-            }
-        }
-    } elseif (ctype_digit($first)) {
-        $i += strspn($code, '0123456789', $i);
-        // Check for fractional part
-        if ($i < $len && $code[$i] === '.') {
-            $i++;
-            if ($i < $len && ctype_digit($code[$i])) {
-                $i += strspn($code, '0123456789', $i);
-            } else {
-                return 0; // Invalid: digit followed by "." but no more digits
-            }
-        }
-    } elseif ($first === '.') {
-        // Leading decimal point
-        $i++;
-        if ($i < $len && ctype_digit($code[$i])) {
-            $i += strspn($code, '0123456789', $i);
-        } else {
-            return 0; // Invalid: just "."
-        }
-    } else {
-        return 0; // Not a number
-    }
-
-    // Exponent part
-    if ($i < $len && ($code[$i] === 'e' || $code[$i] === 'E')) {
-        $i++;
-        if ($i < $len && ($code[$i] === '+' || $code[$i] === '-')) {
-            $i++;
-        }
-        if ($i < $len && ctype_digit($code[$i])) {
-            $i += strspn($code, '0123456789', $i);
-        } else {
-            return 0; // Invalid: 'e' without digits
-        }
-    }
-
-    return $i - $pos;
-}
-```
+See `JsonLexer::scanNumber()` in `src/Grammar/JsonLexer.php`. It is lenient: a dangling `.` or `e` is left out of the number (`1.` is the number `1` followed by plain text), so no input makes it fail.
 
 ### Performance Considerations
 
 The JSON lexer follows the same performance principles as the rest of the highlighter:
 
 1. **Single pass**: The entire code is scanned once
-2. **C-level functions**: Uses `strcspn`, `strspn`, `substr_compare`, `strpos`
+2. **C-level functions**: Uses `strspn`, `strcspn` and `substr_compare` to consume whole runs
 3. **Streaming**: Tokens are written to the renderer immediately, no buffering
 4. **Minimal allocations**: Only creates strings for actual tokens
 
@@ -237,7 +124,7 @@ The JSON language is registered in `LanguageRegistry::__construct()`:
 ```php
 $this->register(
     'json',           // Canonical ID
-    new JsonLexer(),  // Grammar implementation
+    static fn () => new JsonLexer(),  // Grammar factory, built on first use
     [],               // No aliases
     ['json']          // File extension
 );
@@ -246,11 +133,11 @@ $this->register(
 This allows JSON to be highlighted by:
 
 - Language ID: `$highlighter->highlight($code, 'json')`
-- File extension: `$highlighter->languages()->forFilename('data.json')`
+- File extension: `$highlighter->languages()->detect('data.json')` returns `'json'`
 
 ## Testing
 
-The test file `tests/JsonLexerTest.php` covers:
+The test file `tests/Grammar/JsonLexerTest.php` covers:
 
 - Object keys highlighted as properties
 - String values highlighted as strings

@@ -210,10 +210,10 @@
 
       .sidebar-note {
         background: var(--panel);
-        border-left: 4px solid var(--accent);
+        border: 1px solid var(--line, rgba(127, 127, 127, 0.3));
         padding: 1.25rem 1.75rem;
         margin: 3rem 0;
-        border-radius: 0 0.75rem 0.75rem 0;
+        border-radius: 0.75rem;
         font-size: 0.9375rem;
       }
 
@@ -459,8 +459,10 @@
                     class="hl-variable">$code</span>, <span class="hl-type">Renderer</span> <span class="hl-variable">$out</span>): <span
                     class="hl-type">void</span>
     {
-        <span class="hl-comment">// Skip whitespace efficiently</span>
-        <span class="hl-variable">$ws</span> = <span class="hl-function">strcspn</span>(<span
+        <span class="hl-variable">$pos</span> = <span class="hl-number">0</span>;
+
+        <span class="hl-comment">// A whole run of whitespace in one call</span>
+        <span class="hl-variable">$ws</span> = <span class="hl-function">strspn</span>(<span
                     class="hl-variable">$code</span>, <span class="hl-string">" \t\r\n"</span>, <span
                     class="hl-variable">$pos</span>);
         <span class="hl-keyword">if</span> (<span class="hl-variable">$ws</span> &gt; <span class="hl-number">0</span>) {
@@ -511,7 +513,7 @@
                     class="hl-type">void</span>
     {
         <span class="hl-variable">$this</span>-><span class="hl-variable">tokens</span>[] = [
-            <span class="hl-string">'kind'</span> => <span class="hl-variable">$kind</span>-><span class="hl-variable">name</span>,
+            <span class="hl-string">'kind'</span> => <span class="hl-variable">$kind</span>-><span class="hl-variable">value</span>,
             <span class="hl-string">'text'</span> => <span class="hl-variable">$text</span>
         ];
     }
@@ -543,8 +545,8 @@
                     class="hl-string">'mts'</span>]
 );
 
-<span class="hl-comment">// Resolve by filename</span>
-<span class="hl-variable">$grammar</span> = <span class="hl-variable">$registry</span>-><span class="hl-function">forFilename</span>(<span
+<span class="hl-comment">// Resolve the language id by filename</span>
+<span class="hl-variable">$language</span> = <span class="hl-variable">$registry</span>-><span class="hl-function">detect</span>(<span
                     class="hl-string">'main.ts'</span>);</code></pre>
 
         <h2>GrammarConfig Reference</h2>
@@ -669,7 +671,7 @@
       </article>
 
       <footer>
-        <p>&copy; 2024 Helge Sverre. MIT Licensed.</p>
+        <p>&copy; 2026 Helge Sverre. MIT Licensed.</p>
       </footer>
     </div>
   </body>

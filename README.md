@@ -4,7 +4,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 
 - **Swappable renderers** — the same token stream renders to HTML `<span>` + CSS, retro inline `<font>`, ANSI for the terminal, or JSON for tooling. Implement one interface for anything else.
 - **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
-- **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. No per-character work, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
+- **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
 
 Ships out of the box with **php, js, ts, jsx, html, css, xml, dart, fsharp, markdown, json**.
 
@@ -23,12 +23,18 @@ use HelgeSverre\Highlighter\Highlighter;
 
 $highlighter = new Highlighter();
 
-// HTML <span> + CSS (default renderer)
-echo $highlighter->highlight($code, 'php');
-
-// Pair it with the active theme's stylesheet:
-echo "<style>{$highlighter->theme()->css}</style>";
+echo $highlighter->styleTag();            // <style>…</style> — once per page
+echo $highlighter->block($code, 'php');   // <pre class="hl-code" data-lang="php"><code>…</code></pre>
 ```
+
+Need the pieces instead?
+
+```php
+$highlighter->highlight($code, 'php');    // just the inner HTML, for your own <pre><code>
+$highlighter->css();                      // the raw stylesheet, for your asset pipeline
+```
+
+The stylesheet is complete: token colors, the `.hl-code` container (background and text color), line-mode rules, and the dark palette of a dual theme. Markup and stylesheet come from the same theme, so they cannot drift apart.
 
 ```php
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
@@ -37,9 +43,9 @@ use HelgeSverre\Highlighter\Theme\Themes;
 // Same engine, terminal output:
 echo $highlighter->highlight($code, 'fsharp', new AnsiRenderer(Themes::classic()));
 
-// Intent-revealing constructors for common setups:
-echo Highlighter::default()->highlight($code, 'php');        // span + CSS
-echo Highlighter::forTerminal()->highlight($code, 'php');    // ANSI by default
+// A highlighter wired for the terminal: ANSI at the depth the environment supports
+// (NO_COLOR, FORCE_COLOR, COLORTERM, TERM):
+echo Highlighter::forTerminal()->highlight($code, 'php');
 ```
 
 ## Renderers
@@ -50,7 +56,7 @@ Every renderer implements `Renderer` (`open()` / `write(TokenKind, string)` / `f
 | -------------- | ------------------------------------------------------ | ------------------------------------ |
 | `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)          | Web pages, paired with `Theme::$css` |
 | `FontRenderer` | Inline `<font color="…">` from the theme               | Self-contained HTML, no stylesheet   |
-| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16, auto-detected | CLIs and terminal output             |
+| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16 / none         | CLIs and terminal output             |
 | `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`                   | Editors, tests, your own exporter    |
 
 Writing your own is the whole point of the seam:
@@ -70,21 +76,30 @@ final class MarkdownRenderer implements Renderer
 
 ### Line numbers, highlighting & diffs
 
-Pass `RenderOptions` to `SpanRenderer` to switch it into line mode — each line is wrapped so it can carry a gutter number and decoration classes. Diff/focus are expressed as plain line-number lists; the renderer turns them into CSS classes (the engine never learns about presentation). Multi-line tokens are split so every line is self-contained.
+Pass `RenderOptions` to `block()` for line mode — each line is wrapped so it can carry a gutter number and decoration classes. Diff/focus are expressed as plain line-number lists; the renderer turns them into CSS classes (the engine never learns about presentation). Multi-line tokens are split so every line is self-contained.
 
 ```php
-use HelgeSverre\Highlighter\Renderer\{SpanRenderer, RenderOptions};
+use HelgeSverre\Highlighter\Renderer\RenderOptions;
 
-$options = new RenderOptions(
+echo $highlighter->block($code, 'php', new RenderOptions(
     lineNumbers: true,
     highlight: [3],          // emphasized lines
     add: [5], remove: [6],   // diff + / -
     focus: [3, 4],           // keep sharp; all other lines get `hl-dim`
-);
-
-echo $highlighter->highlight($code, 'php', new SpanRenderer('hl-', $options));
-echo "<style>{$highlighter->theme()->css}\n" . RenderOptions::css() . "</style>";
+));
 // => <span class="hl-line hl-highlight hl-focus" data-line="3">…</span>
+```
+
+Lines are separated by real newlines and gutter numbers are CSS-generated, so copying the code gives back the source exactly. For inner HTML only, use `new SpanRenderer($theme, $options)`.
+
+### Small markup, fast pages
+
+A browser pays for every element, so `SpanRenderer` emits as few as it can: plain text is bare, adjacent runs of the same kind share a span, and — given a theme — kinds that theme styles exactly like plain text (punctuation, in the built-in themes) get no span at all. Across the bundled samples that is 15–60% fewer elements than one span per token (most land between a third and a half). `new SpanRenderer()` without a theme keeps a span for every kind, for when you write the CSS yourself.
+
+For pages with many or very long code blocks, let the browser skip off-screen ones:
+
+```css
+.hl-code { content-visibility: auto; contain-intrinsic-size: auto 20em; }
 ```
 
 ### ANSI color depth
@@ -95,8 +110,11 @@ echo "<style>{$highlighter->theme()->css}\n" . RenderOptions::css() . "</style>"
 use HelgeSverre\Highlighter\Renderer\{AnsiRenderer, ColorDepth};
 
 new AnsiRenderer($theme, ColorDepth::Color256);   // explicit tier
-AnsiRenderer::fromEnvironment($theme);             // reads COLORTERM / TERM / NO_COLOR
+AnsiRenderer::fromEnvironment($theme);             // NO_COLOR / FORCE_COLOR / COLORTERM / TERM
+ColorDepth::forStream(STDOUT);                     // …and no color when the stream is not a terminal
 ```
+
+Control bytes in the source (ESC, BEL, …) are printed as visible symbols, so highlighted input can never drive the terminal.
 
 ## Languages
 
@@ -106,14 +124,19 @@ Two strategies co-exist behind one `Grammar` interface. The choice per language 
 | ---------------------- | ---------------------------- | -------------------------------------------------------- |
 | js, ts, jsx, css, dart | `KeywordGrammar` + config    | Declarative data is enough                               |
 | php                    | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                   |
-| html, xml              | `MarkupLexer`                | Meaning depends on tag/attribute structure               |
+| html, xml              | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css |
+| json                   | `JsonLexer`                  | Keys and string values differ only by position           |
 | fsharp                 | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)            |
 | markdown               | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
 ` ```php ` — is handed to that language's grammar and streamed into the same
-renderer, so embedded code is highlighted as itself. That's the whole architecture in
-miniature: one renderer, many grammars.
+renderer, so embedded code is highlighted as itself (an unknown language is left as
+a plain string). That's the whole architecture in miniature: one renderer, many grammars.
+
+**Every grammar is lossless and lenient.** Each input byte is emitted exactly once,
+whatever the input — broken, truncated or not the claimed language at all — so
+`highlight()` never throws on content and never drops text.
 
 **Why F# needs a real lexer.** In F#, `'a'` is a char literal but `'a` / `'T` is a _generic type variable_. A naive "a quote opens a string" scanner treats `'a` as an unterminated string and miscolors the rest of the file. F# also has nestable `(* (* *) *)` comments and `|>`/`<|`/`->`/`::` operators. The config grammar genuinely can't do this; `FSharpLexer` does — that's the demonstration that the architecture supports both ends of the spectrum.
 
@@ -131,11 +154,15 @@ $rust = new KeywordGrammar(GrammarConfig::fromArray([
 
 $highlighter->languages()->register('rust', $rust, aliases: ['rs'], extensions: ['rs']);
 echo $highlighter->highlight($rustCode, 'rust');
+
+$highlighter->languages()->detect('src/main.rs'); // 'rust'
 ```
+
+Grammars may also be registered as a factory (`fn () => new MyLexer()`), built on first use; the built-ins are, so a new `Highlighter` costs nothing for languages a request never touches.
 
 ## Themes
 
-A `Theme` maps each `TokenKind` to a `Style` (color + optional bold/italic). Built-ins: `Themes::githubDark()` (default), `Themes::light()`, `Themes::classic()`.
+A `Theme` maps each `TokenKind` to a `Style` (a hex color + optional bold/italic) and owns the CSS: the class prefix and the stylesheet. Built-ins: `Themes::githubDark()` (default), `Themes::githubLight()`, `Themes::classic()` and `Themes::auto()` (GitHub light, dark by OS preference).
 
 ```php
 use HelgeSverre\Highlighter\Theme\{Themes, Style};
@@ -144,37 +171,42 @@ use HelgeSverre\Highlighter\TokenKind;
 $theme = Themes::githubDark()
     ->withStyle(TokenKind::Comment, new Style('#7a7a7a', italic: true));
 
-echo $theme->css; // ready-to-use stylesheet (generated by a property hook)
+$highlighter = new Highlighter(theme: $theme->withClassPrefix('code-'));
+echo $highlighter->styleTag();   // .code-keyword{…} — and the markup uses code-* too
+echo $highlighter->theme()->css; // the same stylesheet, straight from the theme (a property hook)
 ```
 
-Themes are immutable; `withStyle()` returns a modified copy.
+Themes are immutable; `withStyle()` returns a modified copy. Colors and the class prefix are validated (`InvalidThemeException`), since they end up inside HTML, CSS and ANSI escapes.
 
 ### Dual light/dark themes
 
-Combine two themes into one whose stylesheet carries both palettes. The dark palette activates by OS preference (`@media (prefers-color-scheme: dark)`) or under a `.hl-dark` class — no second render, no JavaScript. (The light palette is the active one for the ANSI/font renderers.)
+Combine two themes into one whose stylesheet carries both palettes — token colors and the `.hl-code` background alike. The dark palette activates by OS preference (`@media (prefers-color-scheme: dark)`) or under a `.hl-dark` class (on any ancestor, or on the block itself) — no second render, no JavaScript. (The light palette is the active one for the ANSI/font renderers.)
 
 ```php
 use HelgeSverre\Highlighter\Theme\{Themes, DarkMode};
 
-$theme = Themes::dual(Themes::light(), Themes::githubDark());          // OS preference
-$theme = Themes::dual(Themes::light(), Themes::githubDark(), DarkMode::CssClass); // manual toggle
+$theme = Themes::dual(Themes::githubLight(), Themes::githubDark());          // OS preference
+$theme = Themes::dual(Themes::githubLight(), Themes::githubDark(), DarkMode::CssClass); // manual toggle
 
-echo $theme->css; // base rules + a dark override block
+echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override block
 ```
 
 ## Errors
 
-Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all. Concrete types (`UnknownLanguageException`, `InvalidGrammarConfigException`) extend `InvalidArgumentException`, so existing catches keep working. `GrammarConfig::fromArray()` validates at the boundary — an unknown key or malformed shape fails loudly there, not deep in the scanner.
+Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all. Concrete types (`UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`) extend `InvalidArgumentException`. They are all configuration errors — an unknown language id, a malformed grammar config, an unsafe color — raised where the mistake is made; the content being highlighted never causes one.
 
 ## CLI
 
 ```sh
-highlight src/App.php                       # auto-detected language, ANSI output
+highlight src/App.php                       # language from the extension, ANSI output
 highlight notes.fsx --theme=classic
-highlight style.css --renderer=span > out.html
-cat data.json | highlight - --lang=js
+highlight style.css --renderer=span > out.html   # <style> + <pre>, viewable as is
+cat data.json | highlight - --lang=json
+highlight app.js --color=always | less -R
 highlight --list                            # languages, renderers, themes
 ```
+
+Color is on only when writing to a terminal (`--color=auto`), honoring `NO_COLOR` and `FORCE_COLOR`. Exit status: `0` success, `1` the input could not be read or highlighted, `2` invalid command line.
 
 ## Web demo
 
@@ -192,13 +224,16 @@ foreach ($highlighter->tokens($code, 'php') as $token) {
 }
 ```
 
+Concatenating the token texts gives back the input (with line endings normalized to `\n` and trailing whitespace trimmed).
+
 ## How it stays fast
 
 The hot path borrows its shape from the single-pass rewrite in [tempestphp/markdown #3](https://github.com/tempestphp/markdown/pull/3):
 
 - **Scan in runs, not characters.** `strcspn`/`strspn`/`substr_compare` consume a whole keyword, comment, string, or stretch of plain text in one C-level call.
 - **Stream straight to a buffer.** Each run is one `Renderer::write()` call that appends to a string. There's no array-of-tokens built up and walked — recursion and rendering never copy the token graph.
-- **`O(1)` keyword lookup.** Words are matched with `isset($map[$word])`, not a regex pass per keyword.
+- **`O(1)` keyword lookup.** Words are matched with one hashmap lookup, not a regex pass per keyword.
+- **Pay only for what you use.** Grammars are built on first use; opening tags and ANSI escapes are precomputed per token kind.
 
 The one deliberate cost is a single virtual call per _run_ (not per character) to keep renderers swappable — runs are far fewer than characters, and the run-scanning more than pays for it.
 
@@ -207,26 +242,42 @@ The one deliberate cost is a single virtual call per _run_ (not per character) t
 | Feature                    | Where                                              | Why it fits                                   |
 | -------------------------- | -------------------------------------------------- | --------------------------------------------- |
 | `clone with` (8.5)         | `Style`, `Theme` withers                           | Immutable value objects with ergonomic copies |
+| `array_last()` (8.5)       | `JsonLexer` nesting stack                          | Read the top without mutating                 |
 | `#[\NoDiscard]` (8.5)      | `Highlighter::highlight()`, every `with*()`        | Discarding the result is always a bug         |
 | Pipe operator `\|>` (8.5)  | `Support\Source::normalize()`                      | The transform reads in the order it runs      |
 | `array_first()` (8.5)      | CLI argument handling                              | Intent-revealing, non-mutating                |
-| Property hooks (8.4)       | `Theme::$css`, `GrammarConfig::$stopChars`         | Computed, read as data                        |
+| Property hooks (8.4)       | `Theme::$css`                                      | Computed, read as data                        |
 | `new` without parens (8.4) | call sites throughout                              | Less noise                                    |
 | Enums (8.1)                | `TokenKind`, `ColorDepth`, `DarkMode`              | Closed sets of options                        |
 | `readonly` classes (8.2)   | `Style`, `GrammarConfig`, `RenderOptions`, `Token` | Immutability by construction                  |
 
 ## Benchmarks
 
-`composer bench` (PHP 8.5, OPcache+JIT):
+`composer bench` (PHP 8.5.12 CLI, no OPcache/JIT, Apple Silicon):
 
 | Benchmark                     | Input  | Time     | Throughput |
 | ----------------------------- | ------ | -------- | ---------- |
-| Config grammar (JS)           | 29 KB  | ~4.9 ms  | ~5.9 MB/s  |
-| PHP lexer (`token_get_all`)   | 0.6 KB | ~0.07 ms | —          |
-| F# lexer                      | 1 KB   | ~0.10 ms | —          |
+| Config grammar (JS)           | 29 KB  | ~3.8 ms  | ~7.7 MB/s  |
+| PHP lexer (`token_get_all`)   | 0.6 KB | ~0.08 ms | —          |
+| F# lexer                      | 1 KB   | ~0.11 ms | —          |
 | Markdown (with embedded code) | 0.6 KB | ~0.05 ms | —          |
 
-Single pass, run-scanning, and O(1) keyword lookup keep throughput roughly constant per byte across strategies.
+Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the same machine, ~30 KB of each `examples/` sample (best of several runs; the two libraries tokenize to different granularity, so treat this as an order of magnitude, not a ranking):
+
+| Language | This library | tempest/highlight | Output: spans (this / tempest) |
+| -------- | ------------ | ----------------- | ------------------------------ |
+| php      | 3.5 ms       | 16.0 ms           | 3,290 / 2,538                  |
+| js       | 3.9 ms       | 6.0 ms            | 2,756 / 2,028                  |
+| ts       | 4.7 ms       | 8.5 ms            | 3,936 / 3,408                  |
+| html     | 2.5 ms       | 3.4 ms            | 3,619 / 2,079                  |
+| css      | 3.9 ms       | 3.9 ms            | 2,550 / 1,650                  |
+| json     | 3.2 ms       | 4.7 ms            | 4,368 / 2,821                  |
+| xml      | 1.5 ms       | 2.5 ms            | 2,025 / 1,500                  |
+| markdown | 2.0 ms       | 1.8 ms            | 1,219 / 1,060                  |
+
+A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.09 ms (tempest: ~0.43 ms).
+
+In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout): 26 ms flat and 50 ms with line numbers, against 21 ms and 38 ms for tempest's output, which carries fewer token classes. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
 
 ## Testing
 

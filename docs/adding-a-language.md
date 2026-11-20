@@ -77,8 +77,7 @@ test('yourlanguage highlights correctly', function () {
     $code = 'function example() { return 42; }';
     $result = $hl->highlight($code, 'yourlanguage');
 
-    expect($result)->toContain('hl-keyword');
-    expect($result)->toContain('hl-function');
+    expect($result)->toBe('<span class="hl-keyword">function</span> <span class="hl-function">example</span>() { <span class="hl-keyword">return</span> <span class="hl-number">42</span>; }');
 });
 ```
 
@@ -104,6 +103,7 @@ public static function css(): GrammarConfig
         operatorChars: '>+~*=/%',
         punctuationChars: '(){}:;,.#&',
         extraIdentifierChars: '-@!',
+        numberSuffixes: 'abc…xyzABC…XYZ%',   // units belong to the number: 8px, 50%
         functionCalls: true,
     );
 }
@@ -116,7 +116,7 @@ Some languages require a custom lexer because their token structure cannot be ex
 - **JSON**: Object keys and string values are syntactically identical (both are double-quoted strings), but must be highlighted differently
 - **HTML/XML**: Tag names, attribute names, and attribute values have different semantics
 - **PHP**: Uses PHP's own `token_get_all()` lexer for accuracy
-- **F#**: Has complex token rules like `'a` (character) vs `'a` (type variable)
+- **F#**: Has complex token rules like `'a'` (character) vs `'a` (type variable)
 
 ### Step 1: Create a Lexer Class
 
@@ -143,17 +143,18 @@ final class YourLanguageLexer implements Grammar
             // Your tokenization logic here
             // Use $out->write(TokenKind::SomeKind, $text) to emit tokens
 
-            // Example: skip whitespace
-            $ws = strcspn($code, " \t\r\n", $pos);
+            // Example: a whole run of whitespace in one call (strspn, not strcspn)
+            $ws = strspn($code, " \t\r\n", $pos);
             if ($ws > 0) {
                 $out->write(TokenKind::Plain, substr($code, $pos, $ws));
                 $pos += $ws;
                 continue;
             }
 
-            // Example: handle identifiers
-            if (ctype_alpha($code[$pos] ?? '')) {
-                $identLen = strspn($code, 'abcdefghijklmnopqrstuvwxyz...', $pos);
+            // Example: identifiers. Compare bytes yourself — the ctype_* functions
+            // follow the process locale and can accept bytes your strspn mask does not.
+            $identLen = strspn($code, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_', $pos);
+            if ($identLen > 0) {
                 $word = substr($code, $pos, $identLen);
                 $out->write($this->classify($word), $word);
                 $pos += $identLen;
@@ -161,6 +162,11 @@ final class YourLanguageLexer implements Grammar
             }
 
             // ... handle other token types
+
+            // Always end with a fallback that consumes at least one byte, so the loop
+            // advances on any input and every byte is emitted exactly once.
+            $out->write(TokenKind::Plain, $code[$pos]);
+            $pos++;
         }
     }
 
@@ -221,7 +227,7 @@ final class JsonLexer implements Grammar
         $len = strlen($code);
         $pos = 0;
         $expectKey = false;  // Are we expecting a property key?
-        $stack = [];         // Track nesting: 'object' or 'array'
+        $stack = [];         // Track nesting: true = object, false = array
 
         while ($pos < $len) {
             $char = $code[$pos];
@@ -255,14 +261,17 @@ The `GrammarConfig` constructor accepts these parameters:
 | `blockComments`        | `list<array{string,string}>` | Block comment pairs                | `[['/*', '*/']]`    |
 | `docComment`           | `array{string,string}\|null` | Doc comment pair                   | `['/**', '*/']`     |
 | `stringDelimiters`     | `list<string>`               | String quote chars                 | `['"', "'"]`        |
+| `multilineStrings`     | `list<string>`               | Delimiters of strings spanning lines | `[]`              |
 | `escape`               | `string`                     | Escape character                   | `\\`                |
 | `operatorChars`        | `string`                     | Operator characters                | `+-*/%=<>!&\|^~?:@` |
 | `punctuationChars`     | `string`                     | Punctuation characters             | `(){}[];,.`         |
 | `extraIdentifierChars` | `string`                     | Extra valid identifier chars       | `''`                |
+| `numberSuffixes`       | `string`                     | Bytes that may trail a number      | `fFdDlLn`           |
 | `caseSensitive`        | `bool`                       | Are keywords case-sensitive?       | `true`              |
 | `numbers`              | `bool`                       | Recognize numbers?                 | `true`              |
 | `functionCalls`        | `bool`                       | Detect function calls?             | `true`              |
 | `capitalizedTypes`     | `bool`                       | Capitalized identifiers are types? | `false`             |
+| `regexLiterals`        | `bool`                       | Recognize `/…/flags` in value position? | `false`        |
 
 ## TokenKind Reference
 
@@ -270,7 +279,7 @@ These are the semantic token types the highlighter recognizes:
 
 | TokenKind        | Description                 | CSS Class          |
 | ---------------- | --------------------------- | ------------------ |
-| `Plain`          | Regular text/whitespace     | `hl-plain`         |
+| `Plain`          | Regular text/whitespace     | none (emitted bare) |
 | `Keyword`        | Reserved keywords           | `hl-keyword`       |
 | `Type`           | Type names                  | `hl-type`          |
 | `Function`       | Function names              | `hl-function`      |
@@ -293,11 +302,11 @@ These are the semantic token types the highlighter recognizes:
 
 1. **Start simple**: Test with basic code first, then add complexity.
 
-2. **Use the existing helpers**: The test suite provides `collect()`, `has_token()`, and `significant()` functions.
+2. **Use the existing helper**: `tokens('yourlanguage', $code)` (in `tests/Pest.php`) returns the whole non-plain token stream as one `kind:text | kind:text` string. Assert it with `toBe()` so every classification is pinned.
 
 3. **Test edge cases**: Empty strings, unterminated strings, nested structures, etc.
 
-4. **Check the HighlighterTest**: The test `every built-in language highlights without error` will automatically test your new language once registered.
+4. **Add a sample**: add `examples/sample.<ext>` and list it in `samples()` in `tests/Pest.php`. `tests/Grammar/LosslessTest.php` then checks your grammar against every sample and a set of hostile inputs: it must emit every input byte exactly once, emit no empty runs, raise no warnings, and terminate.
 
 ## File Extensions and Aliases
 
@@ -310,7 +319,7 @@ This allows highlighting by:
 
 - Language ID: `$highlighter->highlight($code, 'js')`
 - Alias: `$highlighter->highlight($code, 'javascript')`
-- File extension: `$highlighter->languages()->forFilename('script.js')`
+- File extension: `$highlighter->languages()->detect('script.js')` returns `'js'`
 
 ## Performance Considerations
 
@@ -318,11 +327,11 @@ This allows highlighting by:
 
 2. **Stream tokens**: Write tokens to the renderer as you find them; don't buffer.
 
-3. **Use computed properties**: Like `GrammarConfig::$stopChars` which is computed once and cached.
+3. **Precompute per-grammar tables in the constructor**: `KeywordGrammar` builds its stop-byte mask and first-byte lookup once, not per call.
 
 4. **Minimize object creation**: The lexer should create minimal temporary objects.
 
 ## See Also
 
 - [JSON Implementation](json-implementation.md) — Detailed walkthrough of the JSON lexer
-- [README](../../README.md) — Main library documentation
+- [README](../README.md) — Main library documentation

@@ -12,5 +12,5 @@ This directory contains guides and reference documentation for the PHP Syntax Hi
 
 ## See Also
 
-- [Main README](../../README.md) — Library overview and quick start
-- [Examples](../../examples/) — Sample code in various languages
+- [Main README](../README.md) — Library overview and quick start
+- [Examples](../examples/) — Sample code in various languages
