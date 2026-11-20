@@ -104,6 +104,12 @@ final class LanguageRegistry
         return $grammar;
     }
 
+    /** The canonical id behind an id or alias (`'javascript'` → `'js'`), or null if unknown. */
+    public function idOf(string $idOrAlias): ?string
+    {
+        return $this->ids[strtolower($idOrAlias)] ?? null;
+    }
+
     public function has(string $idOrAlias): bool
     {
         return array_key_exists(strtolower($idOrAlias), $this->ids);

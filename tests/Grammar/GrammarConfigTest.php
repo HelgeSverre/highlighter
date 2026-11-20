@@ -47,6 +47,17 @@ test('the constructor validates too, so both entry points are covered', function
     new GrammarConfig(blockComments: [['/*']]);
 })->throws(InvalidGrammarConfigException::class, 'blockComments');
 
+test('fromJson names the problem: malformed JSON, or JSON that is not an object', function () {
+    expect(fn () => GrammarConfig::fromJson('{nope'))
+        ->toThrow(InvalidGrammarConfigException::class, 'GrammarConfig JSON is malformed')
+        ->and(fn () => GrammarConfig::fromJson('[["a"]]'))
+        ->toThrow(InvalidGrammarConfigException::class, 'GrammarConfig JSON must be an object.')
+        ->and(GrammarConfig::fromJson('{}')->lineComments)
+        ->toBe(['//'])
+        ->and(GrammarConfig::fromJson('[]')->lineComments)
+        ->toBe(['//']);
+});
+
 test('fromJson rejects invalid JSON and non-objects with the package exception', function (string $json) {
     expect(fn () => GrammarConfig::fromJson($json))->toThrow(InvalidGrammarConfigException::class);
 })->with(['{nope', '1', '"x"', 'null', '["keywords"]', '[[]]']);

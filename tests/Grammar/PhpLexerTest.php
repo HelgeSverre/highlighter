@@ -46,5 +46,10 @@ test('php tokenizes', function (string $code, string $expected) {
         '<?php "$a[0]"; Foo::string(); $a?->int; \\App\\int $x; namespace\\Foo::A;',
         'annotation:<?php  | string:" | variable:$a | punctuation:[ | number:0 | punctuation:] | string:" | punctuation:; | type:Foo | operator::: | function:string | punctuation:( | punctuation:) | punctuation:; | variable:$a | operator:?-> | punctuation:; | type:\\App\\int | variable:$x | punctuation:; | type:namespace\\Foo | operator::: | type:A | punctuation:;',
     ],
+    'an open tag inside a string or comment does not end snippet mode' => [
+        'echo "<?php"; // <?= x',
+        'keyword:echo | string:"<?php" | punctuation:; | comment:// <?= x',
+    ],
+    'a template that starts with markup is not a snippet' => ['<h1>Hi</h1> <?php echo $x ?>', 'annotation:<?php  | keyword:echo | variable:$x | annotation:?>'],
     'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
 ]);

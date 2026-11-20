@@ -56,4 +56,4 @@ jobs:
         run: vendor/bin/mago fmt --check
 
       - name: Lint
-        run: vendor/bin/mago lint --minimum-fail-level=error
+        run: vendor/bin/mago lint

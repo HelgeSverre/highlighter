@@ -103,7 +103,7 @@ test('forTerminal() renders ANSI in the given theme at the detected depth', func
 
     try {
         putenv('NO_COLOR');
-        putenv('FORCE_COLOR');
+        putenv('FORCE_COLOR=1'); // the test's stdout may or may not be a terminal
         putenv('COLORTERM=truecolor');
         putenv('TERM=xterm');
         // classic keywords are bold #0000ff.
@@ -168,6 +168,26 @@ test('block() uses the theme renderer even when the default renderer is another 
         ->toBe('<pre class="c-code" data-lang="json"><code>[<span class="c-number">1</span>]</code></pre>')
         ->and($highlighter->highlight('1', 'json'))
         ->toBe('<span class="hl-line" data-line="1"><span class="hl-number">1</span></span>');
+});
+
+test('block() labels the block with the canonical language id, whatever alias was used', function () {
+    expect(new Highlighter()->block('1', 'JavaScript'))->toStartWith('<pre class="hl-code" data-lang="js"><code>');
+});
+
+test('block() widens the gutter once line numbers pass three digits', function () {
+    $code = str_repeat("x\n", 1200);
+    $highlighter = new Highlighter();
+
+    expect($highlighter->block($code, 'json', new RenderOptions(lineNumbers: true)))
+        ->toStartWith('<pre class="hl-code" data-lang="json" style="--hl-gutter:4ch"><code>')
+        ->and($highlighter->block("x\ny", 'json', new RenderOptions(lineNumbers: true, firstLine: 99_999)))
+        ->toStartWith('<pre class="hl-code" data-lang="json" style="--hl-gutter:6ch"><code>')
+        ->and($highlighter->block($code, 'json', new RenderOptions()))
+        ->toStartWith('<pre class="hl-code" data-lang="json"><code>')
+        ->and($highlighter->block('x', 'json', new RenderOptions(lineNumbers: true)))
+        ->toStartWith('<pre class="hl-code" data-lang="json"><code>')
+        ->and($highlighter->css())
+        ->toContain('min-width:var(--hl-gutter,3ch)');
 });
 
 test('block() escapes the language name it puts in data-lang', function () {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Renderer;
 
+use HelgeSverre\Highlighter\Exception\InvalidRenderOptionsException;
+
 /**
  * Per-render presentation options for line-aware renderers (e.g. {@see SpanRenderer}).
  * Passing this to a renderer switches it into line mode: each source line is wrapped
@@ -42,10 +44,13 @@ final readonly class RenderOptions
         iterable $remove = [],
         iterable $focus = [],
     ) {
-        $this->highlight = self::set($highlight);
-        $this->add = self::set($add);
-        $this->remove = self::set($remove);
-        $this->focus = self::set($focus);
+        if ($firstLine < 1) {
+            throw InvalidRenderOptionsException::firstLine($firstLine);
+        }
+        $this->highlight = self::set('highlight', $highlight);
+        $this->add = self::set('add', $add);
+        $this->remove = self::set('remove', $remove);
+        $this->focus = self::set('focus', $focus);
     }
 
     /** The full `class` attribute value for a given line number. */
@@ -77,11 +82,19 @@ final readonly class RenderOptions
      * @param iterable<int|string> $lines
      * @return array<int, true>
      */
-    private static function set(iterable $lines): array
+    private static function set(string $option, iterable $lines): array
     {
         $set = [];
         foreach ($lines as $line) {
-            $set[(int) $line] = true;
+            $number = match (true) {
+                is_int($line) => $line,
+                is_string($line) && $line !== '' && strspn($line, '0123456789') === strlen($line) => (int) $line,
+                default => 0,
+            };
+            if ($number < 1) {
+                throw InvalidRenderOptionsException::lineNumber($option, $line);
+            }
+            $set[$number] = true;
         }
 
         return $set;

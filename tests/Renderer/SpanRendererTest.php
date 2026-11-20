@@ -111,3 +111,17 @@ test('line mode merges adjacent runs within a line, and open() discards a pendin
             "<span class=\"hl-line\"><span class=\"hl-string\">&#039;a&#039;&#039;b&#039;</span></span>\n<span class=\"hl-line\"><span class=\"hl-string\">&#039;c&#039;</span></span>",
         );
 });
+
+test('render options reject line numbers that cannot exist', function (Closure $build, string $message) {
+    expect($build)->toThrow(HelgeSverre\Highlighter\Exception\InvalidRenderOptionsException::class, $message);
+})->with([
+    'first line zero' => [fn () => new RenderOptions(firstLine: 0), 'firstLine must be 1 or greater, got 0.'],
+    'negative entry' => [fn () => new RenderOptions(highlight: [-1]), "'highlight' takes line numbers"],
+    'non-numeric entry' => [fn () => new RenderOptions(add: ['x']), "'add' takes line numbers (positive whole numbers), got string 'x'."],
+    'fractional entry' => [fn () => new RenderOptions(remove: ['2.7']), "'remove' takes line numbers"],
+    'null entry' => [fn () => new RenderOptions(focus: [null]), "'focus' takes line numbers (positive whole numbers), got null."],
+]);
+
+test('a trailing newline fed straight to a line-mode renderer adds no empty last line', function () {
+    expect(render(new SpanRenderer(null, new RenderOptions()), [[K::Plain, "a\n"]]))->toBe('<span class="hl-line">a</span>');
+});

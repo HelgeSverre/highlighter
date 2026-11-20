@@ -14,8 +14,17 @@ require __DIR__ . '/../vendor/autoload.php';
 
 /** Language id => the example file extension under examples/. */
 const EXAMPLE_EXT = [
-    'php' => 'php', 'js' => 'js', 'ts' => 'ts', 'jsx' => 'jsx', 'html' => 'html',
-    'xml' => 'xml', 'css' => 'css', 'dart' => 'dart', 'fsharp' => 'fsx', 'markdown' => 'md', 'json' => 'json',
+    'php' => 'php',
+    'js' => 'js',
+    'ts' => 'ts',
+    'jsx' => 'jsx',
+    'html' => 'html',
+    'xml' => 'xml',
+    'css' => 'css',
+    'dart' => 'dart',
+    'fsharp' => 'fsx',
+    'markdown' => 'md',
+    'json' => 'json',
 ];
 
 const RENDERERS = [
@@ -25,24 +34,28 @@ const RENDERERS = [
     'json' => 'JSON token stream',
 ];
 
-$themeName = pick($_GET['theme'] ?? null, Themes::names(), 'github-dark');
+// The page loads with GET; live updates POST, so large inputs are not cut off by URL limits.
+$input = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? $_POST : $_GET;
+
+$themeName = pick($input['theme'] ?? null, Themes::names(), 'github-dark');
 $theme = Themes::byName($themeName) ?? Themes::default();
 $highlighter = new Highlighter(theme: $theme);
 $languageIds = $highlighter->languages()->ids();
 
-$lang = pick($_GET['lang'] ?? null, $languageIds, 'php');
-$rendererName = pick($_GET['renderer'] ?? null, array_keys(RENDERERS), 'span');
-$lineNumbers = isset($_GET['lines']); // line mode applies to the <span> renderer
+$lang = pick($input['lang'] ?? null, $languageIds, 'php');
+$rendererName = pick($input['renderer'] ?? null, array_keys(RENDERERS), 'span');
+$lineNumbers = array_key_exists('lines', $input); // line mode applies to the <span> renderer
 
-$code = is_string($_GET['code'] ?? null) ? $_GET['code'] : '';
-if (isset($_GET['load']) || trim($code) === '') {
-    $code = loadExample($lang);
+$code = is_string($input['code'] ?? null) ? $input['code'] : '';
+if (array_key_exists('load', $input) || trim($code) === '') {
+    $code = load_example($lang);
 }
 if (strlen($code) > 200_000) {
     $code = substr($code, 0, 200_000); // demo guardrail
 }
 
 // Run the engine once; keep both the raw emitted bytes and a browser-displayable form.
+$failure = null;
 try {
     $emitted = match ($rendererName) {
         'font' => $highlighter->highlight($code, $lang, new FontRenderer($theme)),
@@ -56,11 +69,11 @@ try {
     $failure = 'Highlighting failed: ' . $e->getMessage();
 }
 
-[$display, $rawLabel] = isset($failure)
+[$display, $rawLabel] = $failure !== null
     ? ['<pre class="output-code">' . e($failure) . '</pre>', 'Error']
     : present($rendererName, $emitted, $theme);
 
-if (isset($_GET['ajax'])) {
+if (array_key_exists('ajax', $input)) {
     header('Content-Type: application/json');
     echo json_encode([
         'code' => $code,
@@ -70,7 +83,7 @@ if (isset($_GET['ajax'])) {
         'emitted' => $rendererName === 'ansi' ? str_replace("\e", '␛', $emitted) : $emitted,
         'css' => $highlighter->css(),
     ], JSON_INVALID_UTF8_SUBSTITUTE);
-    exit;
+    exit();
 }
 
 /** Render the emitted output into something the browser can show for each renderer. */
@@ -83,21 +96,21 @@ function present(string $rendererName, string $emitted, Theme $theme): array
 
     return match ($rendererName) {
         'font' => [$inline . $emitted . '</pre>', 'Emitted HTML'],
-        'ansi' => [$inline . ansiToHtml($emitted) . '</pre>', 'Emitted ANSI (escapes shown as ␛)'],
+        'ansi' => [$inline . ansi_to_html($emitted) . '</pre>', 'Emitted ANSI (escapes shown as ␛)'],
         'json' => [$inline . e($emitted) . '</pre>', 'Emitted JSON'],
         default => [$emitted, 'Emitted HTML'],
     };
 }
 
 /** Convert the ANSI renderer's SGR escapes into inline-styled spans for preview. */
-function ansiToHtml(string $ansi): string
+function ansi_to_html(string $ansi): string
 {
     $style = '';
     $html = '';
     $parts = preg_split('/\e\[([0-9;]*)m/', $ansi, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
     foreach ($parts as $i => $part) {
-        if ($i % 2 === 1) {
-            $style = sgrToCss($part);
+        if (($i % 2) === 1) {
+            $style = sgr_to_css($part);
 
             continue;
         }
@@ -111,7 +124,7 @@ function ansiToHtml(string $ansi): string
     return $html;
 }
 
-function sgrToCss(string $params): string
+function sgr_to_css(string $params): string
 {
     if ($params === '' || $params === '0') {
         return '';
@@ -135,14 +148,16 @@ function sgrToCss(string $params): string
     return $css;
 }
 
-function loadExample(string $lang): string
+function load_example(string $lang): string
 {
     $ext = EXAMPLE_EXT[$lang] ?? null;
     if ($ext === null) {
         return '';
     }
 
-    return (string) @file_get_contents(__DIR__ . "/../examples/sample.{$ext}");
+    $file = __DIR__ . "/../examples/sample.{$ext}";
+
+    return is_readable($file) ? (string) file_get_contents($file) : '';
 }
 
 /** @param list<string> $allowed */
@@ -367,13 +382,14 @@ async function update(loadExample = false) {
     params.set('ajax', '1');
     if (loadExample) params.set('load', '1');
 
-    // The server answers with JSON on failure too; anything else is shown as-is.
-    const response = await fetch('?' + params.toString());
+    // POST, so large inputs are not limited by URL length. The server answers with
+    // JSON on failure too; a dropped connection or anything else is reported in place.
     let data;
     try {
+        const response = await fetch(location.pathname, { method: 'POST', body: params });
         data = await response.json();
-    } catch {
-        document.querySelector('.output').textContent = 'Request failed (' + response.status + ')';
+    } catch (error) {
+        document.querySelector('.output').textContent = 'Request failed: ' + error.message;
         return;
     }
 

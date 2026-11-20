@@ -24,7 +24,7 @@ final class HighlightBench
 
     private string $fsharp = '';
 
-    private string $bigJs = '';        // config-grammar path, scaled up
+    private string $bigJs = ''; // config-grammar path, scaled up
 
     private string $markdown = '';
 

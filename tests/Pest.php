@@ -6,6 +6,12 @@ use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
+// A grammar that stops advancing must fail its test, not hang the run. The limit is
+// CPU time per test; the whole suite takes a few seconds.
+uses()->beforeEach(function (): void {
+    set_time_limit(20);
+})->in(__DIR__);
+
 /**
  * The non-plain tokens of $code as "kind:text" joined by " | " — the whole stream
  * in one comparable string, so a test pins every classification at once.

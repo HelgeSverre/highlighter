@@ -40,7 +40,7 @@ final class Theme
                 ...$this->tokenRules($this, null, $skip, ''),
                 // An empty line still needs a box, or its highlight/diff tint has no height.
                 ".{$p}line:empty::after{content:\"\\200b\"}",
-                ".{$p}line[data-line]::before{content:attr(data-line);display:inline-block;min-width:2.5em;margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}",
+                ".{$p}line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--{$p}gutter,3ch);margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}",
                 ".{$p}highlight,.{$p}add,.{$p}del{display:inline-block;min-width:100%}",
                 ".{$p}highlight{background:rgba(127,127,127,.18)}",
                 ".{$p}add{background:rgba(46,160,67,.18)}",

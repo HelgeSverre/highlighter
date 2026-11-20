@@ -4,7 +4,7 @@
 php-version = "8.5.0"
 
 [source]
-paths = ["src", "tests", "examples"]
+paths = ["src", "tests", "examples", "bench", "public", "bin/highlight"]
 
 [formatter]
 # Formatting style mirrors Tempest's own mago.toml.
@@ -46,6 +46,9 @@ strict-behavior = { allow-loose-behavior = true }
 # Auto-import global symbols instead of leaving them fully-qualified (\strlen, \PHP_EOL, ...).
 # These are off by default; `mago lint --fix` rewrites \foo() -> `use function foo;` + foo().
 # Only acts on namespaced files (global symbols in non-namespaced files have a resolution fallback).
+# The examples are sample input, not project classes: their file names follow the language, not the class.
+file-name = { exclude = ["examples/"] }
+
 no-fully-qualified-global-function = { enabled = true }
 no-fully-qualified-global-constant = { enabled = true }
 no-fully-qualified-global-class-like = { enabled = true }

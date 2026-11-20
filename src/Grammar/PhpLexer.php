@@ -42,19 +42,8 @@ final class PhpLexer implements Grammar
 
     public function tokenize(string $code, Renderer $out): void
     {
-        // Snippet mode unless the text contains a full open tag. A bare "<?" does not
-        // count (`array<?int>`, '<?xml'), though with short_open_tag on the engine
-        // still treats one as a tag once in a file that has a full one.
-        $prepended = preg_match('/<\?(?:php\b|=)/i', $code) !== 1;
-        $source = $prepended ? '<?php ' . $code : $code;
-
-        // token_get_all can warn on malformed input; swallow it without the @ operator.
-        set_error_handler(static fn (): bool => true);
-        try {
-            $tokens = token_get_all($source);
-        } finally {
-            restore_error_handler();
-        }
+        $prepended = ! $this->hasOpenTag($code);
+        $tokens = $this->lex($prepended ? '<?php ' . $code : $code);
 
         // Drop the synthetic open tag we added for bare snippets.
         if ($prepended && array_key_exists(0, $tokens) && is_array($tokens[0]) && $tokens[0][0] === T_OPEN_TAG) {
@@ -72,6 +61,46 @@ final class PhpLexer implements Grammar
             } else {
                 $out->write($this->classifyLiteral($token), $token);
             }
+        }
+    }
+
+    /**
+     * Whether $code is a PHP file or template (it has a real open tag) rather than
+     * a bare snippet. `<?php` inside a string or comment of a snippet does not count:
+     * `echo "<?php";` is a snippet. A bare `<?` never counts (`array<?int>`, '<?xml').
+     */
+    private function hasOpenTag(string $code): bool
+    {
+        if (preg_match('/<\?(?:php\b|=)/i', $code, $match, PREG_OFFSET_CAPTURE) !== 1) {
+            return false;
+        }
+        if (trim(substr($code, 0, $match[0][1])) === '') {
+            return true; // the common case: the file starts with its open tag
+        }
+
+        // Read it as a snippet: if the tag text survives outside strings and comments,
+        // it was a real tag in a template; otherwise it was only quoted or commented.
+        $outside = '';
+        foreach ($this->lex('<?php ' . $code) as $token) {
+            if (! is_array($token)) {
+                $outside .= $token;
+            } elseif (! in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                $outside .= $token[1];
+            }
+        }
+
+        return preg_match('/<\?(?:php\b|=)/i', substr($outside, 6)) === 1;
+    }
+
+    /** @return array<int, array{int, string, int}|string> */
+    private function lex(string $source): array
+    {
+        // token_get_all can warn on malformed input; swallow it without the @ operator.
+        set_error_handler(static fn (): bool => true);
+        try {
+            return token_get_all($source);
+        } finally {
+            restore_error_handler();
         }
     }
 

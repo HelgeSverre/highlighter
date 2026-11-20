@@ -263,21 +263,44 @@ final class FSharpLexer implements Grammar
         return $pos + 1;
     }
 
+    /**
+     * A `(* … *)` comment, which nests. A string inside it is skipped as a string,
+     * as the F# lexer does, so a `*)` inside quotes does not end the comment.
+     */
     private function consumeNestedComment(string $code, int $pos, int $len, Renderer $out): int
     {
         $i = $pos + 2;
         $depth = 1;
+        $stringsCanClose = true; // false once a quote was found with no closing quote after it
         while ($i < $len && $depth > 0) {
-            if ($code[$i] === '(' && ($code[$i + 1] ?? '') === '*') {
+            $i += strcspn($code, '(*"', $i);
+            if ($i >= $len) {
+                break;
+            }
+            $char = $code[$i];
+            $next = $code[$i + 1] ?? '';
+            if ($char === '(' && $next === '*') {
                 $depth++;
                 $i += 2;
-            } elseif ($code[$i] === '*' && ($code[$i + 1] ?? '') === ')') {
+            } elseif ($char === '*' && $next === ')') {
                 $depth--;
                 $i += 2;
+            } elseif ($char === '"' && $stringsCanClose) {
+                $close = $i + 1;
+                while (($close = strpos($code, '"', $close)) !== false && $code[$close - 1] === '\\') {
+                    $close++;
+                }
+                if ($close === false) {
+                    $stringsCanClose = false;
+                    $i++;
+                } else {
+                    $i = $close + 1;
+                }
             } else {
                 $i++;
             }
         }
+        $i = min($i, $len);
         $out->write(TokenKind::Comment, substr($code, $pos, $i - $pos));
 
         return $i;

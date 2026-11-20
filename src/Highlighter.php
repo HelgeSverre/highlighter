@@ -6,6 +6,7 @@ namespace HelgeSverre\Highlighter;
 
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
+use HelgeSverre\Highlighter\Renderer\ColorDepth;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\Renderer\SpanRenderer;
@@ -53,14 +54,17 @@ final class Highlighter
     /**
      * A highlighter wired for the terminal: ANSI output in $theme (or the default),
      * at the color depth the environment supports (NO_COLOR, FORCE_COLOR, COLORTERM,
-     * TERM). It does not check that the output is a terminal — for that, build the
-     * renderer with {@see \HelgeSverre\Highlighter\Renderer\ColorDepth::forStream()}.
+     * TERM) — and no color at all when standard output is not a terminal, so piping
+     * to a file or another program yields plain text unless FORCE_COLOR is set.
      */
     public static function forTerminal(?Theme $theme = null): self
     {
         $theme ??= Themes::default();
 
-        return new self(theme: $theme, defaultRenderer: AnsiRenderer::fromEnvironment($theme));
+        // STDOUT exists only on the command line; elsewhere there is no stream to inspect.
+        $depth = defined('STDOUT') ? ColorDepth::forStream(STDOUT) : ColorDepth::fromEnvironment();
+
+        return new self(theme: $theme, defaultRenderer: new AnsiRenderer($theme, $depth));
     }
 
     /**
@@ -102,16 +106,19 @@ final class Highlighter
         // Always this theme's own span renderer, whatever the default renderer is, so
         // the block and the stylesheet agree.
         $renderer = $options === null ? $this->spanRenderer : new SpanRenderer($this->theme, $options);
+        $html = $this->highlight($code, $language, $renderer);
 
-        return (
-            '<pre class="'
-            . $this->theme->classPrefix
-            . 'code" data-lang="'
-            . htmlspecialchars(strtolower($language), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-            . '"><code>'
-            . $this->highlight($code, $language, $renderer)
-            . '</code></pre>'
-        );
+        $prefix = $this->theme->classPrefix;
+        $attributes = 'class="' . $prefix . 'code" data-lang="' . htmlspecialchars($this->languages->idOf($language) ?? $language, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
+        if ($options?->lineNumbers === true) {
+            // Size the gutter to the widest line number, so code stays aligned past line 999.
+            $digits = strlen((string) ($options->firstLine + substr_count($html, "\n")));
+            if ($digits > 3) {
+                $attributes .= ' style="--' . $prefix . 'gutter:' . $digits . 'ch"';
+            }
+        }
+
+        return '<pre ' . $attributes . '><code>' . $html . '</code></pre>';
     }
 
     /**

@@ -144,7 +144,7 @@ test('the stylesheet: container, grouped token rules, line rules', function () {
             '.hl-string-escape{color:#000080}',
             '.hl-comment,.hl-doc-comment{color:#008000;font-style:italic}',
             '.hl-line:empty::after{content:"\200b"}',
-            '.hl-line[data-line]::before{content:attr(data-line);display:inline-block;min-width:2.5em;margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}',
+            '.hl-line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--hl-gutter,3ch);margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}',
             '.hl-highlight,.hl-add,.hl-del{display:inline-block;min-width:100%}',
             '.hl-highlight{background:rgba(127,127,127,.18)}',
             '.hl-add{background:rgba(46,160,67,.18)}',

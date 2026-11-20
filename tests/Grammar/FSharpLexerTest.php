@@ -45,6 +45,10 @@ test('fsharp tokenizes', function (string $code, string $expected) {
         "#light\n#!x\nlet c = '\nlet d = 'a'",
         "annotation:#light | annotation:#!x | keyword:let | operator:= | punctuation:' | keyword:let | operator:= | string:'a'",
     ],
+    'a string inside a comment hides a comment closer; a quote around a line break is no char literal' => [
+        "(* a \"*)\" b *) let x = '\n'",
+        "comment:(* a \"*)\" b *) | keyword:let | operator:= | punctuation:' | punctuation:'",
+    ],
     'non-ASCII identifiers and backtick names are plain' => ['let café = ``a b``', 'keyword:let | operator:='],
 ]);
 

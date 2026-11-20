@@ -44,7 +44,7 @@ use HelgeSverre\Highlighter\Theme\Themes;
 echo $highlighter->highlight($code, 'fsharp', new AnsiRenderer(Themes::classic()));
 
 // A highlighter wired for the terminal: ANSI at the depth the environment supports
-// (NO_COLOR, FORCE_COLOR, COLORTERM, TERM):
+// (NO_COLOR, FORCE_COLOR, COLORTERM, TERM), and plain text when stdout is not a terminal:
 echo Highlighter::forTerminal()->highlight($code, 'php');
 ```
 
@@ -156,6 +156,7 @@ $highlighter->languages()->register('rust', $rust, aliases: ['rs'], extensions: 
 echo $highlighter->highlight($rustCode, 'rust');
 
 $highlighter->languages()->detect('src/main.rs'); // 'rust'
+$highlighter->languages()->idOf('rs');             // 'rust'
 ```
 
 Grammars may also be registered as a factory (`fn () => new MyLexer()`), built on first use; the built-ins are, so a new `Highlighter` costs nothing for languages a request never touches.
@@ -193,7 +194,7 @@ echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override
 
 ## Errors
 
-Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all. Concrete types (`UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`) extend `InvalidArgumentException`. They are all configuration errors — an unknown language id, a malformed grammar config, an unsafe color — raised where the mistake is made; the content being highlighted never causes one.
+Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all. Concrete types (`UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`, `InvalidRenderOptionsException`) extend `InvalidArgumentException`. They are all configuration errors — an unknown language id, a malformed grammar config, an unsafe color, a line number below 1 — raised where the mistake is made; the content being highlighted never causes one.
 
 ## CLI
 

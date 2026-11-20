@@ -26,6 +26,9 @@ final class KeywordGrammar implements Grammar
     /** A `/` after one of these bytes (or a keyword, or nothing) starts a regex literal, not a division. */
     private const string REGEX_PRECEDERS = '(,=:[!&|?{;+-*~^';
 
+    /** Keywords that are followed by a value, so a slash after one starts a regex (`return /re/`). */
+    private const array REGEX_KEYWORDS = ['return', 'typeof', 'instanceof', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'];
+
     /** Longest operator run emitted as one token; bounds the work per token on pathological input. */
     private const int MAX_OPERATOR_RUN = 32;
 
@@ -80,7 +83,7 @@ final class KeywordGrammar implements Grammar
         $len = strlen($code);
         $pos = 0;
 
-        // Where the most recent keyword ended: `return /re/` is a regex, `x /re/` is not.
+        // Where the most recent value-taking keyword ended: `return /re/` is a regex, `x /re/` is not.
         $keywordEnd = -1;
         // A failed regex attempt found no closing slash before this offset; don't rescan.
         $noRegexBefore = 0;
@@ -128,7 +131,7 @@ final class KeywordGrammar implements Grammar
                 $kind = $this->classify($word, $code, $pos + $wordLen, $isMember);
                 $out->write($kind, $word);
                 $pos += $wordLen;
-                if ($kind === TokenKind::Keyword) {
+                if ($kind === TokenKind::Keyword && $cfg->regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                     $keywordEnd = $pos;
                 }
                 if ($cfg->rawArguments !== [] && ($code[$pos] ?? '') === '(' && in_array(strtolower($word), $cfg->rawArguments, true)) {
@@ -310,12 +313,13 @@ final class KeywordGrammar implements Grammar
 
     /**
      * `#fed` is a color in a declaration and an id in a selector. It is a selector
-     * when it starts a statement or is directly followed by the rule's `{`.
+     * when it starts a statement, or when the next structural byte after it is the
+     * rule's `{` rather than the `;` or `}` that ends a declaration.
      */
     private function looksLikeSelector(string $code, int $start, int $end): bool
     {
-        $after = $end + strspn($code, " \t\n", $end);
-        if (($code[$after] ?? '') === '{') {
+        $next = $end + strcspn($code, '{};', $end, 200);
+        if (($code[$next] ?? '') === '{') {
             return true;
         }
 

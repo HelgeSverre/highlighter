@@ -35,6 +35,7 @@ test('json tokenizes', function (string $code, string $expected) {
         '{"a": [1}, "b": 2} {"k": 1 "v"}',
         'punctuation:{ | property:"a" | operator:: | punctuation:[ | number:1 | punctuation:} | punctuation:, | string:"b" | operator:: | number:2 | punctuation:} | punctuation:{ | property:"k" | operator:: | number:1 | string:"v" | punctuation:}',
     ],
+    'a second string without a colon between is a value, not another key' => ['{"k" "v"}', 'punctuation:{ | property:"k" | string:"v" | punctuation:}'],
     'text that is not JSON passes through as plain' => ['[1, é // note', 'punctuation:[ | number:1 | punctuation:,'],
 ]);
 

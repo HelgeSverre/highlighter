@@ -32,6 +32,8 @@ test('languages resolve by id, alias and file extension, case-insensitively', fu
         ->toBe($registry->get('js'))
         ->and($registry->get('f#'))
         ->toBe($registry->get('fsharp'))
+        ->and([$registry->idOf('JavaScript'), $registry->idOf('f#'), $registry->idOf('cobol')])
+        ->toBe(['js', 'fsharp', null])
         ->and($registry->has('TSX'))
         ->toBeTrue()
         ->and($registry->has('cobol'))

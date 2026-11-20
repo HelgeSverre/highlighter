@@ -42,8 +42,8 @@ test('config-driven languages tokenize', function (string $language, string $cod
     ],
     'ts: division after a value is never a regex' => [
         'ts',
-        'width! / 2 / scale; i++ / 2 / n; x = y /re/ z; (a) / 2 / b',
-        'operator:! | operator:/ | number:2 | operator:/ | punctuation:; | operator:++ | operator:/ | number:2 | operator:/ | punctuation:; | operator:= | operator:/ | operator:/ | punctuation:; | punctuation:( | punctuation:) | operator:/ | number:2 | operator:/',
+        'from / of / type; width! / 2 / scale; i++ / 2 / n; x = y /re/ z; (a) / 2 / b',
+        'keyword:from | operator:/ | keyword:of | operator:/ | keyword:type | punctuation:; | operator:! | operator:/ | number:2 | operator:/ | punctuation:; | operator:++ | operator:/ | number:2 | operator:/ | punctuation:; | operator:= | operator:/ | operator:/ | punctuation:; | punctuation:( | punctuation:) | operator:/ | number:2 | operator:/',
     ],
     'jsx: slashes in element text and closing tags are operators' => [
         'jsx',

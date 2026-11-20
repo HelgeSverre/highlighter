@@ -15,17 +15,21 @@ use HelgeSverre\Highlighter\Renderer\JsonRenderer;
 use HelgeSverre\Highlighter\Theme\Themes;
 
 foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
-    if (is_file($autoload)) {
-        require $autoload;
-        break;
+    if (! is_file($autoload)) {
+        continue;
     }
+
+    require $autoload;
+    break;
 }
 
 const RENDERERS = ['ansi', 'span', 'font', 'json'];
+
 const COLORS = ['auto', 'always', 'never'];
 
 // Exit codes: 0 success, 1 the input could not be highlighted, 2 the command line was wrong.
 const FAILURE = 1;
+
 const USAGE = 2;
 
 /**
@@ -71,13 +75,15 @@ exit((static function (array $argv): int {
 
     $registry = new LanguageRegistry();
 
-    if (isset($options['help']) || ($positionals === [] && ! isset($options['list']) && stream_isatty(STDIN))) {
+    $wants = static fn (string $name): bool => array_key_exists($name, $options);
+
+    if ($wants('help') || $positionals === [] && ! $wants('list') && stream_isatty(STDIN)) {
         fwrite(STDOUT, usage());
 
         return 0;
     }
 
-    if (isset($options['list'])) {
+    if ($wants('list')) {
         fwrite(STDOUT, "Languages:\n  " . implode(', ', $registry->ids()) . "\n");
         fwrite(STDOUT, "Renderers:\n  " . implode(', ', RENDERERS) . "\n");
         fwrite(STDOUT, "Themes:\n  " . implode(', ', Themes::names()) . "\n");
@@ -111,13 +117,13 @@ exit((static function (array $argv): int {
         $code = (string) stream_get_contents(STDIN);
     } else {
         // Anything readable that is not a directory: regular files, /dev/stdin, <(…).
-        $code = is_dir($file) ? false : @file_get_contents($file);
-        if ($code === false) {
+        if (is_dir($file) || ! is_readable($file)) {
             return $fail(FAILURE, "cannot read '{$file}'");
         }
+        $code = (string) file_get_contents($file);
     }
 
-    $language = isset($options['lang']) ? (string) $options['lang'] : $registry->detect($file);
+    $language = $wants('lang') ? (string) $options['lang'] : $registry->detect($file);
     if ($language === null) {
         return $fail(USAGE, $file === '-' ? 'reading from stdin needs --lang=<id>' : "cannot detect the language of '{$file}'; pass --lang=<id>");
     }

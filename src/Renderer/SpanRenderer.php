@@ -27,6 +27,7 @@ use HelgeSverre\Highlighter\TokenKind;
  * `<span class="hl-line …">…</span>` followed by a real newline, carrying an optional
  * gutter number and decoration classes. Tokens that straddle a newline are split so
  * every line is self-contained, and the text content stays identical to the source.
+ * (A trailing newline does not produce an empty last line.)
  */
 final class SpanRenderer implements Renderer
 {

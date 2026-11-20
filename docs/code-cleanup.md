@@ -13,14 +13,12 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 328 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 341 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
-| Lint | `php85 vendor/bin/mago lint` (scope per `mago.toml`: `src`, `tests`, `examples`) | 1 warning (`examples/sample.php` file name), 1 note | the same 1 warning |
+| Lint | `php85 vendor/bin/mago lint` (scope widened to include `bench`, `public`, `bin/highlight`) | 1 warning (`examples/sample.php` file name), 1 note, on the narrower scope | no issues |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
 | Reviewer fuzzers | scratch harnesses, not kept in the repository: Discover round (3 seeds × 600 inputs × 11 languages); Verify round (2 seeds × 380,000 checks over 11 languages and 8 custom configs; 600,000 random-config checks; ~200 repeated-unit timing cases at 50/100/200 KB) | failures in json, markdown, fsharp | 0 failures, 0 timing suspects |
 | Browser | Chrome, scratch harness and the demo page | 2 line-mode defects | fixed, measured |
-
-`bin/highlight` and `public/index.php` are outside the lint scope; linting them explicitly reports 14 style findings (2 are the `@` operator on `file_get_contents`, present at baseline).
 
 Not run: PHP 8.4 (unsupported by `composer.json`), Linux, Firefox/Safari. The CI workflow added in the follow-up batch has not run yet: nothing was pushed.
 
@@ -121,20 +119,33 @@ Fixed after the Verify round, each with tests; checked with the Verify fuzz and 
 | `justfile` called plain `php` | recipes use a `php` variable (`PHP=php85 just test`) |
 | No CI; tool versions drifted | `.github/workflows/ci.yml` runs pest, a CLI smoke test, `mago fmt --check` and `mago lint`; mago pinned to 1.60.2 |
 
+### Second follow-up batch
+
+Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
+
+| Item | Change |
+| ---- | ------ |
+| PHP: `echo "<?php";` as a bare snippet was read as inline HTML | an open tag that only appears inside a string or comment no longer ends snippet mode |
+| JS/TS: a contextual keyword before `/` started a regex | only value-taking keywords (`return`, `typeof`, `case`, …) do |
+| CSS: `div #add .x {` read `#add` as a colour | a `#` token followed by `{` before any `;` or `}` is a selector |
+| F#: a `*)` inside a string within a comment ended the comment | strings inside comments are skipped |
+| Gutter shifted code from line 10,000 | `block()` sets `--hl-gutter` to the digit count when it exceeds three |
+| `RenderOptions` accepted `firstLine` ≤ 0 and coerced junk to line 0 | rejected with `InvalidRenderOptionsException` |
+| `Highlighter::forTerminal()` coloured redirected output | no colour unless standard output is a terminal or `FORCE_COLOR` is set |
+| `data-lang` carried the alias as typed | canonical id, via `LanguageRegistry::idOf()` |
+| Demo page was GET-only and lost large input | live updates POST; a dropped request is reported in the output pane |
+| A grammar that stops advancing hung the test run | a 20-second CPU limit per test turns it into a failure |
+| `bin/highlight`, `public/` and `bench/` were outside lint | added to `mago.toml`; their findings fixed; lint reports no issues |
+
 ### Unresolved
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
 | CSS words listed as both property and constant (`flex`, `left`) take the property colour everywhere | cosmetic | needs position-aware classification |
-| F#: a string delimiter inside a `(* *)` comment is not skipped | a `*)` inside a quoted string within a comment ends it early | rare |
 | JSX markup is tokenized as TypeScript | approximate colours | documented approximation |
-| `website/` links to `/demo` | dead link unless the host routes it | deployment detail |
-| PHP snippet mode still depends on `short_open_tag` once a file has a full open tag, and `echo "<?php";` as a bare snippet is read as inline HTML | wrong colours on unusual snippets | needs tokenizing both ways and choosing |
-| JS/TS regex detection is a heuristic: a contextual keyword used as a name before `/` (`from / of / type`) reads as a regex | wrong colour to the next slash on that line | needs a parser, not a scanner |
-| Line-mode gutter is `min-width: 2.5em`: code shifts right from line 10,000 | cosmetic | needs the digit count known up front |
-| `SpanRenderer` fed directly: a trailing newline yields no final empty line; `RenderOptions` accepts `firstLine` ≤ 0 and coerces non-numeric line values to 0 | cosmetic; not reachable through `Highlighter` for the newline case | input validation choice |
-| Demo page is GET-only; the built-in server drops requests above roughly 64 KB of code (pre-existing) | stale output on very large input | needs a POST endpoint |
-| `Highlighter::forTerminal()` colours output even when redirected; `ColorDepth::forStream()` is the terminal-aware path | escapes in piped output | documented on the method |
+| PHP: in a file with a full open tag, a later bare `<?` is a tag only where `short_open_tag` is on | colours differ between machines for short-tag templates | the engine's tokenizer follows the ini setting, which cannot be changed at runtime |
+| `SpanRenderer` fed directly: a trailing newline yields no final empty line | not reachable through `Highlighter`, which trims | documented on the class |
+| `website/` links to `/demo` | dead link unless the site is hosted with the demo at that path | deployment decision |
 
 ## Sweep B — module depth
 
@@ -159,7 +170,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 328 tests (dataset rows counted).
+After: 14 test files, 341 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
@@ -177,7 +188,7 @@ Mutation testing, using the Verify reviewer's 223 single-line mutants:
 
 The 9 survivors: two need a pty (`stream_isatty` in the CLI and `ColorDepth::forStream()`); four are equivalent (order of Dart's `///` and `//` tokens, the `NO_COLOR` check inside `forced()`, the `(int)` cast on array keys, the empty-text filter in `Highlighter::tokens()`); three are untested edge cases (F# quote directly before a line break in the simple-literal branch, `GrammarConfig::fromJson()` on a non-empty JSON list of lists, JSON key expectation after a string with no colon).
 
-Known gaps: no test loads `public/index.php`; terminal detection needs a pty and is untested; a grammar that stops advancing hangs the suite until an outer timeout rather than failing.
+Known gaps: no test loads `public/index.php`; terminal detection needs a pty and is untested.
 
 ## Performance
 
