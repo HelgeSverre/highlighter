@@ -53,7 +53,8 @@ final class LanguageRegistry
 
     /**
      * Register (or replace) a language. Re-registering an id replaces its grammar
-     * for every alias; an alias or extension given here is re-pointed to this id.
+     * for every alias; an alias or extension given here is re-pointed to this id,
+     * and an alias that names an existing language replaces that language.
      *
      * @param Grammar|Closure(): Grammar $grammar    a grammar, or a factory called on first use
      * @param list<string>               $aliases
@@ -65,7 +66,15 @@ final class LanguageRegistry
         $this->grammars[$id] = $grammar;
         $this->ids[$id] = $id;
         foreach ($aliases as $alias) {
-            $this->ids[strtolower($alias)] = $id;
+            $alias = strtolower($alias);
+            if ($alias !== $id && array_key_exists($alias, $this->grammars)) {
+                // The alias takes over a name that was a language of its own: that
+                // language is replaced, along with everything that pointed at it.
+                unset($this->grammars[$alias]);
+                $this->ids = array_map(static fn (string $target): string => $target === $alias ? $id : $target, $this->ids);
+                $this->extensions = array_map(static fn (string $target): string => $target === $alias ? $id : $target, $this->extensions);
+            }
+            $this->ids[$alias] = $id;
         }
         foreach ($extensions as $extension) {
             $this->extensions[strtolower(ltrim($extension, '.'))] = $id;

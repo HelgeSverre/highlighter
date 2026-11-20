@@ -1,6 +1,9 @@
 # helgesverre/highlighter — Development Commands
 # https://just.systems/man/en/
 
+# The PHP binary to use; the project needs PHP >= 8.5 (e.g. `PHP=php85 just test`).
+php := env("PHP", "php")
+
 # Show available recipes
 default:
     @just --list
@@ -15,12 +18,12 @@ install:
 [doc('Run the test suite (Pest)')]
 [group('dev')]
 test *ARGS:
-    vendor/bin/pest {{ ARGS }}
+    "{{ php }}" vendor/bin/pest {{ ARGS }}
 
 [doc('Run the benchmarks (phpbench)')]
 [group('dev')]
 bench:
-    vendor/bin/phpbench run --report=aggregate
+    "{{ php }}" vendor/bin/phpbench run --report=aggregate
 
 [doc('Format code (mago)')]
 [group('dev')]
@@ -37,11 +40,11 @@ lint:
 [doc('Highlight a file, e.g. just highlight examples/sample.fsx --theme=classic')]
 [group('run')]
 highlight *ARGS:
-    php bin/highlight {{ ARGS }}
+    "{{ php }}" bin/highlight {{ ARGS }}
 
 # === Serve ===
 
 [doc('Serve the modern web demo (default port 8080)')]
 [group('serve')]
 demo port="8080":
-    php -S localhost:{{ port }} -t public
+    "{{ php }}" -S localhost:{{ port }} -t public

@@ -115,3 +115,20 @@ test('a grammar factory runs once, and only when the language is first used', fu
         ->and($calls)
         ->toBe(1);
 });
+
+test('an alias that names an existing language replaces it, with its aliases and extensions', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('typescript', grammar_of(TokenKind::Type), aliases: ['ts']);
+    $highlighter = new Highlighter($registry);
+
+    expect($registry->ids())
+        ->toContain('typescript')
+        ->not
+        ->toContain('ts')
+        ->and($highlighter->highlight('x', 'ts'))
+        ->toBe('<span class="hl-type">x</span>')
+        ->and($highlighter->highlight('x', 'TypeScript'))
+        ->toBe('<span class="hl-type">x</span>')
+        ->and($registry->detect('a.mts'))
+        ->toBe('typescript');
+});

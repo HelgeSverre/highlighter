@@ -42,7 +42,7 @@ test('ansi renderer: each depth emits its own escape form', function (ColorDepth
 })->with([
     'truecolor' => [ColorDepth::TrueColor, "\e[38;2;255;123;114mfn\e[0m x \e[38;2;139;148;158;3m#\e[0m"],
     '256: nearest cube color' => [ColorDepth::Color256, "\e[38;5;209mfn\e[0m x \e[38;5;103;3m#\e[0m"],
-    '16: nearest basic color' => [ColorDepth::Color16, "\e[90mfn\e[0m x \e[90;3m#\e[0m"],
+    '16: the basic color of the same hue' => [ColorDepth::Color16, "\e[91mfn\e[0m x \e[90;3m#\e[0m"],
     'none' => [ColorDepth::NoColor, 'fn x #'],
 ]);
 
@@ -156,7 +156,7 @@ test('ansi renderer: C1 controls and carriage returns are neutralized, also in a
         ->toBe("\e[38;2;165;214;255ma\u{FFFD}31m\u{240D}\e[0m\n\e[38;2;165;214;255m\u{241B}b\e[0m");
 });
 
-test('16-color mapping picks the nearest basic color across the palette', function (string $hex, int $code) {
+test('16-color mapping keeps the hue: pastel theme colors do not collapse to gray', function (string $hex, int $code) {
     $theme = Themes::githubDark()->withStyle(K::Keyword, new HelgeSverre\Highlighter\Theme\Style($hex));
 
     expect(render(new AnsiRenderer($theme, ColorDepth::Color16), [[K::Keyword, 'x']]))->toBe("\e[{$code}mx\e[0m");
@@ -165,7 +165,7 @@ test('16-color mapping picks the nearest basic color across the palette', functi
     ['#cc0000', 31],
     ['#00cc00', 32],
     ['#cccc00', 33],
-    ['#0000ee', 34],
+    ['#0000cc', 34],
     ['#cc00cc', 35],
     ['#00cccc', 36],
     ['#e5e5e5', 37],
@@ -175,6 +175,16 @@ test('16-color mapping picks the nearest basic color across the palette', functi
     ['#ff00ff', 95],
     ['#00ffff', 96],
     ['#ffffff', 97],
+    // the github-dark and classic palettes
+    ['#ff7b72', 91],
+    ['#ffa657', 93],
+    ['#d2a8ff', 95],
+    ['#79c0ff', 96],
+    ['#7ee787', 92],
+    ['#8b949e', 90],
+    ['#a52a2a', 31],
+    ['#808080', 90],
+    ['#333333', 30],
 ]);
 
 test('256-color mapping: a near-gray color uses the gray ramp, a tinted one the cube', function () {

@@ -131,6 +131,9 @@ final class KeywordGrammar implements Grammar
                 if ($kind === TokenKind::Keyword) {
                     $keywordEnd = $pos;
                 }
+                if ($cfg->rawArguments !== [] && ($code[$pos] ?? '') === '(' && in_array(strtolower($word), $cfg->rawArguments, true)) {
+                    $pos = $this->consumeRawArgument($code, $pos, $out);
+                }
                 continue;
             }
 
@@ -167,6 +170,20 @@ final class KeywordGrammar implements Grammar
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
                 $pos += $opLen;
                 continue;
+            }
+
+            // A hex color: '#' and exactly 3, 4, 6 or 8 hex digits, in value position.
+            if ($char === '#' && $cfg->hexColors) {
+                $digits = strspn($code, '0123456789abcdefABCDEF', $pos + 1);
+                if (
+                    ($digits === 3 || $digits === 4 || $digits === 6 || $digits === 8)
+                    && strspn($code, $ident, $pos + 1 + $digits, 1) === 0
+                    && ! $this->looksLikeSelector($code, $pos, $pos + 1 + $digits)
+                ) {
+                    $out->write(TokenKind::Number, substr($code, $pos, $digits + 1));
+                    $pos += $digits + 1;
+                    continue;
+                }
             }
 
             // A single punctuation byte — or a stray stop byte, emitted so we always advance.
@@ -267,6 +284,47 @@ final class KeywordGrammar implements Grammar
         }
 
         return true;
+    }
+
+    /**
+     * The argument of a raw function such as CSS `url(img/*.png)`: when it is not
+     * quoted, everything up to the closing paren on this line is one string, so
+     * nothing inside can open a comment. Returns the position after the argument.
+     */
+    private function consumeRawArgument(string $code, int $pos, Renderer $out): int
+    {
+        $out->write(TokenKind::Punctuation, '(');
+        $pos++;
+        $next = $code[$pos] ?? '';
+        if ($next === '' || in_array($next, $this->config->stringDelimiters, true)) {
+            return $pos;
+        }
+
+        $length = strcspn($code, ")\n", $pos);
+        if ($length > 0) {
+            $out->write(TokenKind::String, substr($code, $pos, $length));
+        }
+
+        return $pos + $length;
+    }
+
+    /**
+     * `#fed` is a color in a declaration and an id in a selector. It is a selector
+     * when it starts a statement or is directly followed by the rule's `{`.
+     */
+    private function looksLikeSelector(string $code, int $start, int $end): bool
+    {
+        $after = $end + strspn($code, " \t\n", $end);
+        if (($code[$after] ?? '') === '{') {
+            return true;
+        }
+
+        $before = $start - 1;
+        while ($before >= 0 && ($code[$before] === ' ' || $code[$before] === "\t" || $code[$before] === "\n")) {
+            $before--;
+        }
+
+        return $before < 0 || str_contains('{};', $code[$before]);
     }
 
     private function classify(string $word, string $code, int $after, bool $isMember): TokenKind

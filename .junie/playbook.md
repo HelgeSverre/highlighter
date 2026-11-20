@@ -4,7 +4,7 @@
 
 ### Variables
 - `PHP_VERSION`: >= 8.5 (Required for property hooks, clone with, etc.)
-- `COLORTERM`, `TERM`, `NO_COLOR`: Influences `AnsiRenderer` color depth detection.
+- `COLORTERM`, `TERM`, `NO_COLOR`, `FORCE_COLOR`: Influences `AnsiRenderer` color depth detection.
 
 ---
 
@@ -57,4 +57,4 @@ A clean, extensible, and fast syntax highlighter for PHP 8.5 with swappable rend
 
 ## Notes
 - The `bin/highlight` script is the main entry point for CLI usage.
-- Supported languages include php, js, ts, jsx, html, css, xml, dart, fsharp, and markdown.
+- Supported languages include php, js, ts, jsx, html, css, xml, dart, fsharp, json, and markdown.

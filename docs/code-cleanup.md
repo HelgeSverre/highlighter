@@ -13,7 +13,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 | Gate | Command | Baseline | Final |
 | ---- | ------- | -------- | ----- |
-| Tests | `php85 vendor/bin/pest` | 88 passed | 308 passed |
+| Tests | `php85 vendor/bin/pest` | 88 passed | 319 passed |
 | Format | `php85 vendor/bin/mago fmt --check` | 1 file needs formatting under mago 1.60.2 | clean |
 | Lint | `php85 vendor/bin/mago lint` (scope per `mago.toml`: `src`, `tests`, `examples`) | 1 warning (`examples/sample.php` file name), 1 note | the same 1 warning |
 | Benchmarks | `php85 vendor/bin/phpbench run --report=aggregate` | not recorded | runs; figures in README |
@@ -22,7 +22,7 @@ Bug hunt, API reshaping, test-suite rewrite and performance pass, November 2026.
 
 `bin/highlight` and `public/index.php` are outside the lint scope; linting them explicitly reports 14 style findings (2 are the `@` operator on `file_get_contents`, present at baseline).
 
-Not run: PHP 8.4 (unsupported by `composer.json`), Linux, Firefox/Safari, CI (no workflow in the repository).
+Not run: PHP 8.4 (unsupported by `composer.json`), Linux, Firefox/Safari. The CI workflow added in the follow-up batch has not run yet: nothing was pushed.
 
 ## Review rounds
 
@@ -32,7 +32,7 @@ Reduced from the skill's six three-reviewer rounds to two (Discover, Verify), ea
 | ----- | -------- | ------ | ------- |
 | Discover | `2500485` | grammars; renderers and themes; consumers, module depth and tests | findings A1–A24, B1–B12 |
 | Verify | working tree after the first fix batch | grammars; renderers, API, CLI and demo; test strength, evidence audit and leftovers | findings V1–V14 below; losslessness, termination and no-warnings held over ~8 million fuzz checks; layout, copy-text and dark-mode claims observed in Chrome |
-| Post-verify check | final working tree | coordinator, using the Verify harnesses | fuzzers and timing suite clean; 308 tests pass |
+| Post-verify check | final working tree | coordinator, using the Verify harnesses | fuzzers and timing suite clean; 319 tests pass |
 
 ## State machines
 
@@ -108,25 +108,33 @@ All fixed with tests unless stated.
 | V13 | CLI | help example passed `--color` to `less`; non-regular files (`/dev/stdin`, process substitution) were refused |
 | V14 | tests | the scaling test could flake and could not fail for fast cases; the empty-run assertion could not fail; plain-token expectations passed vacuously; 101 of 223 mutants survived. The scaling test now compares 8 KB with 32 KB, best of three; grammars are checked through an unfiltered collector; about 75 tests were added for the surviving mutants. Mutation testing was not repeated afterwards |
 
+### Follow-up batch
+
+Fixed after the Verify round, each with tests; checked with the Verify fuzz and timing harnesses.
+
+| Item | Change |
+| ---- | ------ |
+| CSS unquoted `url(a/*.png)` opened a comment | `GrammarConfig::$rawArguments`: the unquoted argument is one string |
+| CSS hex colours were split into fragments | `GrammarConfig::$hexColors`: `#` plus 3, 4, 6 or 8 hex digits is one number, except where it reads as an id selector (starts a statement, or is followed by `{`) |
+| 16-colour mapping turned pastel theme colours grey | mapping is by hue: salmon stays red, orange becomes yellow |
+| An alias equal to another language's id left that id listed but unreachable | the alias replaces that language, with its aliases and extensions |
+| `justfile` called plain `php` | recipes use a `php` variable (`PHP=php85 just test`) |
+| No CI; tool versions drifted | `.github/workflows/ci.yml` runs pest, a CLI smoke test, `mago fmt --check` and `mago lint`; mago pinned to 1.60.2 |
+
 ### Unresolved
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
-| CSS unquoted `url(a/*.png)` opens a comment | rest of file coloured as a comment | needs a CSS-specific rule; rare input |
-| CSS hex colours (`#1e90ff`) are punctuation + number or plain | cosmetic | needs a hex-colour rule in the config grammar |
 | CSS words listed as both property and constant (`flex`, `left`) take the property colour everywhere | cosmetic | needs position-aware classification |
 | F#: a string delimiter inside a `(* *)` comment is not skipped | a `*)` inside a quoted string within a comment ends it early | rare |
-| 16-colour mapping is nearest-RGB, so salmon keywords map to grey | weak contrast on 16-colour terminals | needs a hue-aware mapping; a design choice |
 | JSX markup is tokenized as TypeScript | approximate colours | documented approximation |
 | `website/` links to `/demo` | dead link unless the host routes it | deployment detail |
 | PHP snippet mode still depends on `short_open_tag` once a file has a full open tag, and `echo "<?php";` as a bare snippet is read as inline HTML | wrong colours on unusual snippets | needs tokenizing both ways and choosing |
 | JS/TS regex detection is a heuristic: a contextual keyword used as a name before `/` (`from / of / type`) reads as a regex | wrong colour to the next slash on that line | needs a parser, not a scanner |
 | Line-mode gutter is `min-width: 2.5em`: code shifts right from line 10,000 | cosmetic | needs the digit count known up front |
 | `SpanRenderer` fed directly: a trailing newline yields no final empty line; `RenderOptions` accepts `firstLine` ≤ 0 and coerces non-numeric line values to 0 | cosmetic; not reachable through `Highlighter` for the newline case | input validation choice |
-| `LanguageRegistry::register()` with an alias equal to another language's id re-points it; the shadowed id stays in `ids()` | that id becomes unreachable by name | needs a policy: reject, or drop the shadowed id |
 | Demo page is GET-only; the built-in server drops requests above roughly 64 KB of code (pre-existing) | stale output on very large input | needs a POST endpoint |
 | `Highlighter::forTerminal()` colours output even when redirected; `ColorDepth::forStream()` is the terminal-aware path | escapes in piped output | documented on the method |
-| `justfile` calls plain `php` | fails where the default `php` is older than 8.5 | environment choice |
 
 ## Sweep B — module depth
 
@@ -151,7 +159,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 14 test files, 308 tests (dataset rows counted).
+After: 14 test files, 319 tests (dataset rows counted).
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.

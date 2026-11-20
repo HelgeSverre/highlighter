@@ -104,6 +104,8 @@ public static function css(): GrammarConfig
         punctuationChars: '(){}:;,.#&',
         extraIdentifierChars: '-@!',
         numberSuffixes: 'abc…xyzABC…XYZ%',   // units belong to the number: 8px, 50%
+        hexColors: true,                     // #1e90ff is one number
+        rawArguments: ['url'],               // url(img/*.png) is one string
         functionCalls: true,
     );
 }
@@ -272,6 +274,8 @@ The `GrammarConfig` constructor accepts these parameters:
 | `functionCalls`        | `bool`                       | Detect function calls?             | `true`              |
 | `capitalizedTypes`     | `bool`                       | Capitalized identifiers are types? | `false`             |
 | `regexLiterals`        | `bool`                       | Recognize `/…/flags` in value position? | `false`        |
+| `hexColors`            | `bool`                       | `#` + 3/4/6/8 hex digits is a number? | `false`          |
+| `rawArguments`         | `list<string>`               | Functions whose unquoted argument is one string (`url`) | `[]` |
 
 ## TokenKind Reference
 

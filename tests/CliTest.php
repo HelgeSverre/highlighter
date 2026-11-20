@@ -21,7 +21,7 @@ test('cli: --color=always colors piped output, NO_COLOR and --color=never do not
         ->and(cli(['-', '--lang=json', '--color=always'], '[1]', ['NO_COLOR' => '1'])[1])
         ->toBe("[\e[38;2;121;192;255m1\e[0m]\n")
         ->and(cli(['-', '--lang=json'], '[1]', ['FORCE_COLOR' => '1', 'TERM' => 'xterm'])[1])
-        ->toBe("[\e[94m1\e[0m]\n")
+        ->toBe("[\e[96m1\e[0m]\n")
         ->and(cli(['-', '--lang=json'], '[1]', ['FORCE_COLOR' => '1', 'NO_COLOR' => '1', 'TERM' => 'xterm'])[1])
         ->toBe("[1]\n")
         ->and(cli(['-', '--lang=json', '--color=never'], '[1]', ['FORCE_COLOR' => '1', 'TERM' => 'xterm'])[1])

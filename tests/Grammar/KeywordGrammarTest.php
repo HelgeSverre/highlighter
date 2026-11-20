@@ -65,6 +65,11 @@ test('config-driven languages tokenize', function (string $language, string $cod
         "var s = \"\"\"a\nb\"\"\"; foo (1); /**/ 0b101 0x 1. ",
         "keyword:var | operator:= | string:\"\"\"a\nb\"\"\" | punctuation:; | function:foo | punctuation:( | number:1 | punctuation:) | punctuation:; | comment:/**/ | number:0b101 | number:0 | number:1 | punctuation:.",
     ],
+    'css: hex colors are one number, id selectors are not; an unquoted url() is one string' => [
+        'css',
+        'a { color: #1e90ff; border-color: #ABC; background: url(img/*.png) #0d1117; src: url("a.png"); } #fed, div #add { }',
+        'punctuation:{ | property:color | punctuation:: | number:#1e90ff | punctuation:; | property:border-color | punctuation:: | number:#ABC | punctuation:; | property:background | punctuation:: | function:url | punctuation:( | string:img/*.png | punctuation:) | number:#0d1117 | punctuation:; | punctuation:: | function:url | punctuation:( | string:"a.png" | punctuation:) | punctuation:; | punctuation:} | punctuation:# | punctuation:, | punctuation:# | punctuation:{ | punctuation:}',
+    ],
     'css: a negative number may start with a dot' => [
         'css',
         'a { margin: -.5em; }',

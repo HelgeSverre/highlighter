@@ -120,6 +120,8 @@ final class Configs
             extraIdentifierChars: '-@!',
             // units and percentages belong to the number: 8px, 1fr, 90deg, 50%
             numberSuffixes: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%',
+            hexColors: true,
+            rawArguments: ['url'],
             functionCalls: true,
         );
     }
