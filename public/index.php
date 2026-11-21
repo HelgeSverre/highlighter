@@ -15,16 +15,24 @@ require __DIR__ . '/../vendor/autoload.php';
 /** Language id => the example file extension under examples/. */
 const EXAMPLE_EXT = [
     'php' => 'php',
-    'js' => 'js',
-    'ts' => 'ts',
-    'jsx' => 'jsx',
+    'blade' => 'blade.php',
+    'twig' => 'twig',
     'html' => 'html',
     'xml' => 'xml',
     'css' => 'css',
+    'js' => 'js',
+    'ts' => 'ts',
+    'jsx' => 'jsx',
+    'json' => 'json',
+    'yaml' => 'yaml',
+    'markdown' => 'md',
+    'python' => 'py',
+    'go' => 'go',
+    'rust' => 'rs',
+    'sql' => 'sql',
+    'bash' => 'sh',
     'dart' => 'dart',
     'fsharp' => 'fsx',
-    'markdown' => 'md',
-    'json' => 'json',
     'sema' => 'sema',
 ];
 
@@ -34,6 +42,25 @@ const RENDERERS = [
     'ansi' => 'ANSI (terminal)',
     'json' => 'JSON token stream',
 ];
+
+// The demo's own static files, served through this script so the page works the same
+// at "/" (public/ as the document root) and at "/demo" (behind website/router.php).
+const ASSETS = [
+    'xterm.js' => ['assets/xterm/xterm.min.js', 'text/javascript; charset=utf-8'],
+    'xterm.css' => ['assets/xterm/xterm.min.css', 'text/css; charset=utf-8'],
+];
+
+if (array_key_exists('asset', $_GET)) {
+    $asset = is_string($_GET['asset']) ? ASSETS[$_GET['asset']] ?? null : null;
+    if ($asset === null) {
+        http_response_code(404);
+        exit();
+    }
+    header('Content-Type: ' . $asset[1]);
+    header('Cache-Control: public, max-age=604800');
+    readfile(__DIR__ . '/' . $asset[0]);
+    exit();
+}
 
 // The page loads with GET; live updates POST, so large inputs are not cut off by URL limits.
 $input = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? $_POST : $_GET;
@@ -398,8 +425,8 @@ function e(string $value): string
 <?php /* The complete stylesheet for the active theme: container, tokens, line rules, dark palette. */ ?>
 <style id="theme-css"><?= $highlighter->css() ?></style>
 <?php /* xterm.js renders the ANSI renderer's output in a real terminal emulator. */ ?>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
-<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js" defer></script>
+<link rel="stylesheet" href="?asset=xterm.css">
+<script src="?asset=xterm.js" defer></script>
 <script>
 // Replace each ANSI preview with a terminal showing the exact bytes the renderer emitted.
 function mountTerminals() {
