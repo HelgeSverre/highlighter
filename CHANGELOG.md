@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this package are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows [Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+First public version.
+
+### Languages
+
+- PHP, JavaScript, TypeScript, JSX/TSX, HTML, XML, CSS, Blade, Twig, Python, Go, Rust, SQL, Bash, YAML, JSON, Markdown, Dart, F# and Sema.
+- Templates highlight what they embed: PHP in Blade, JavaScript and CSS in HTML, fenced code in Markdown.
+- New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`.
+
+### Rendering
+
+- `Highlighter::block()` returns a complete `<pre><code>` block; `css()` and `styleTag()` return the theme's stylesheet.
+- Renderers: `SpanRenderer` (HTML + CSS classes), `FontRenderer` (inline colours), `AnsiRenderer` (truecolour, 256, 16 or no colour) and `JsonRenderer`.
+- Line numbers, highlighted lines, diff markers and dimmed lines through `RenderOptions`.
+- Themes: `github-dark`, `github-light`, `classic` and `auto` (light and dark by `prefers-color-scheme` or a class).
+
+### Command line
+
+- `bin/highlight <file>` with `--lang`, `--renderer`, `--theme`, `--color` and `--list`; reads standard input when given `-`.
