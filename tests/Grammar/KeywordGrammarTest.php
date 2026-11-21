@@ -130,6 +130,91 @@ test('config-driven languages tokenize', function (string $language, string $cod
         "/// doc\nvoid main() { var s = '''multi\nit's'''; final w = Widget(key: null); }",
         "comment:/// doc | keyword:void | function:main | punctuation:( | punctuation:) | punctuation:{ | keyword:var | operator:= | string:'''multi\nit's''' | punctuation:; | keyword:final | operator:= | type:Widget | punctuation:( | operator:: | constant:null | punctuation:) | punctuation:; | punctuation:}",
     ],
+    'python: decorators, docstrings, string prefixes, builtins and number forms' => [
+        'python',
+        "@cache\ndef area(r: float = 1e3) -> None:\n    \"\"\"Doc\n    string.\"\"\"\n    print(f\"{r}\", rb'\\d', len(xs), 0x1F, 1_000, 3j)  # c",
+        "operator:@ | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:\"{r}\" | punctuation:, | string:'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
+    ],
+    'python: an open string stops at the line break; a triple-quoted one runs on; a member is not a keyword' => [
+        'python',
+        "x = 'open\nm = re.match(p, s) is not None\ny = '''a\nb",
+        "operator:= | string:'open | operator:= | punctuation:. | function:match | punctuation:( | punctuation:, | punctuation:) | keyword:is | keyword:not | constant:None | operator:= | string:'''a\nb",
+    ],
+    'python: capitalized names are types, and keywords read case-sensitively' => [
+        'python',
+        "class Foo(Base): pass\\nraise ValueError(None) if True else none",
+        'keyword:class | type:Foo | punctuation:( | type:Base | punctuation:) | operator:: | keyword:pass | type:ValueError | punctuation:( | constant:None | punctuation:) | keyword:if | constant:True | keyword:else',
+    ],
+    'go: declarations, short assignment, runes, raw strings, imaginary numbers' => [
+        'go',
+        "func (s *Server) Run(n int) error {\n\tx := `raw\n\"str\"`\n\treturn fmt.Errorf(\"e %d\", len(x)+2i, 'a', nil) // c\n}",
+        "keyword:func | punctuation:( | operator:* | punctuation:) | function:Run | punctuation:( | type:int | punctuation:) | type:error | punctuation:{ | operator::= | string:`raw\n\"str\"` | keyword:return | punctuation:. | function:Errorf | punctuation:( | string:\"e %d\" | punctuation:, | function:len | punctuation:( | punctuation:) | operator:+ | number:2i | punctuation:, | string:'a' | punctuation:, | constant:nil | punctuation:) | comment:// c | punctuation:}",
+    ],
+    'go: a raw string has no escapes, so a trailing backslash does not hide its closing backtick' => [
+        'go',
+        'p := `C:\\`; q := "x\\"y"',
+        'operator::= | string:`C:\\` | punctuation:; | operator::= | string:"x\\"y"',
+    ],
+    'go: channels, generics and block comments' => [
+        'go',
+        "/* b */ type Box[T any] struct{ ch chan<- T }\ngo func() { defer close(done) }()",
+        'comment:/* b */ | keyword:type | punctuation:[ | type:any | punctuation:] | keyword:struct | punctuation:{ | keyword:chan | operator:<- | punctuation:} | keyword:go | keyword:func | punctuation:( | punctuation:) | punctuation:{ | keyword:defer | function:close | punctuation:( | punctuation:) | punctuation:} | punctuation:( | punctuation:)',
+    ],
+    'rust: lifetimes versus character literals' => [
+        'rust',
+        "fn f<'a>(x: &'a str) -> &'static str { let c = ['x', '\\n', '\\u{1F600}', 'é', '\\'']; 'outer: loop { break 'outer; } }",
+        "keyword:fn | operator:< | annotation:'a | operator:> | punctuation:( | operator:: | operator:& | annotation:'a | type:str | punctuation:) | operator:-> | operator:& | annotation:'static | type:str | punctuation:{ | keyword:let | operator:= | punctuation:[ | string:'x' | punctuation:, | string:'\\n' | punctuation:, | string:'\\u{1F600}' | punctuation:, | string:'é' | punctuation:, | string:'\\'' | punctuation:] | punctuation:; | annotation:'outer | operator:: | keyword:loop | punctuation:{ | keyword:break | annotation:'outer | punctuation:; | punctuation:} | punctuation:}",
+    ],
+    'rust: raw strings, macros, attributes, numeric suffixes and doc comments' => [
+        'rust',
+        "/// Doc\n#[derive(Debug)]\nlet s = r#\"a \"q\" b\"#; let t = r\"c\\\"; println!(\"{}\", vec![1u8, 2.5f64, 0xFF_u32]); x != y; /** d */ //! inner",
+        "comment:/// Doc | punctuation:# | punctuation:[ | function:derive | punctuation:( | type:Debug | punctuation:) | punctuation:] | keyword:let | operator:= | string:r#\"a \"q\" b\"# | punctuation:; | keyword:let | operator:= | string:r\"c\\\" | punctuation:; | function:println | operator:! | punctuation:( | string:\"{}\" | punctuation:, | function:vec | operator:! | punctuation:[ | number:1u8 | punctuation:, | number:2.5f64 | punctuation:, | number:0xFF_u32 | punctuation:] | punctuation:) | punctuation:; | operator:!= | punctuation:; | doc-comment:/** d */ | comment://! inner",
+    ],
+    'rust: a string spans lines; an open quote, raw string or label at the end of input' => [
+        'rust',
+        "let s = \"a\nb\"; br\"x\"; r##\"open\"# '",
+        "keyword:let | operator:= | string:\"a\nb\" | punctuation:; | string:\"x\" | punctuation:; | string:r##\"open\"# '",
+    ],
+    'sql: keywords in any case, quoted identifiers, escaped quotes, comments' => [
+        'sql',
+        "SELECT u.id, COUNT(*) AS n FROM `users` u left join \"Orders\" o ON o.uid = u.id WHERE name = 'it\\'s' AND x IS NOT NULL -- c\n/* b */",
+        "keyword:SELECT | punctuation:. | punctuation:, | function:COUNT | punctuation:( | operator:* | punctuation:) | keyword:AS | keyword:FROM | string:`users` | keyword:left | keyword:join | string:\"Orders\" | keyword:ON | punctuation:. | operator:= | punctuation:. | keyword:WHERE | operator:= | string:'it\\'s' | keyword:AND | keyword:IS | keyword:NOT | constant:NULL | comment:-- c | comment:/* b */",
+    ],
+    'sql: types and listed functions are highlighted; a table name before a parenthesis is not a call' => [
+        'sql',
+        "create table t (id BIGINT primary key, v varchar(20) default 'a'); select my_fn(1), coalesce(v, 1.5) from t limit 10",
+        "keyword:create | keyword:table | punctuation:( | type:BIGINT | keyword:primary | keyword:key | punctuation:, | type:varchar | punctuation:( | number:20 | punctuation:) | keyword:default | string:'a' | punctuation:) | punctuation:; | keyword:select | punctuation:( | number:1 | punctuation:) | punctuation:, | function:coalesce | punctuation:( | punctuation:, | number:1.5 | punctuation:) | keyword:from | keyword:limit | number:10",
+    ],
+    'jsx: a generic arrow function is not an element; an element with an extends attribute is' => [
+        'jsx',
+        'const a = <T,>(x: T) => x; const b = <T extends object>(x: T) => x; const c = <T = unknown>(x: T) => x; const d = <T extends>y</T>; const e = <Foo extends="a" />',
+        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | operator:= | type:unknown | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:T | attr-name:extends | punctuation:> | punctuation:</ | tag:T | punctuation:> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:extends | operator:= | attr-value:"a" | punctuation:/>',
+    ],
+    'rust: a raw string at the very start of the input' => [
+        'rust',
+        "r\"a\\\" + br#\"b\"#",
+        "string:r\"a\\\" | operator:+ | punctuation:# | string:\"b\" | punctuation:#",
+    ],
+    'css: hex colors have 3, 4, 6 or 8 digits; an id at the start of the input is a selector' => [
+        'css',
+        '#fed, a { color: #abcd; b: #abcdef12 #abcde #ab; }',
+        'punctuation:# | punctuation:, | punctuation:{ | property:color | punctuation:: | number:#abcd | punctuation:; | punctuation:: | number:#abcdef12 | punctuation:# | punctuation:# | punctuation:; | punctuation:}',
+    ],
+    'css: a quoted url is an ordinary string, and an open url( at the end of input is harmless' => [
+        'css',
+        'a{b:url("x/*.png")} url(',
+        'punctuation:{ | punctuation:: | function:url | punctuation:( | string:"x/*.png" | punctuation:) | punctuation:} | function:url | punctuation:(',
+    ],
+    'js: a slash with no closing slash on the line is a division, also at the end of input' => [
+        'js',
+        "a = /b\nc = 0 / 0",
+        'operator:= | operator:/ | operator:= | number:0 | operator:/ | number:0',
+    ],
+    'js: a zero, an exponent marker and a dot at the very end of the input' => [
+        'js',
+        'x = 1e',
+        'operator:= | number:1',
+    ],
 ]);
 
 test('a language can be added from plain data, with every option honored', function () {

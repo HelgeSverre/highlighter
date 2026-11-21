@@ -50,6 +50,10 @@ test('fsharp tokenizes', function (string $code, string $expected) {
         "comment:(* a \"*)\" b *) | keyword:let | operator:= | punctuation:' | punctuation:'",
     ],
     'non-ASCII identifiers and backtick names are plain' => ['let café = ``a b``', 'keyword:let | operator:='],
+    'a quote directly before a line break is punctuation, not an open literal' => [
+        "let c = '\nlet d = 'a",
+        "keyword:let | operator:= | punctuation:' | keyword:let | operator:= | type:'a",
+    ],
 ]);
 
 test('a backtick identifier is one plain run, spaces included', function () {

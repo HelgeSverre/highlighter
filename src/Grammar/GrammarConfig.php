@@ -31,6 +31,7 @@ final readonly class GrammarConfig
         'docComment' => ['/**', '*/'],
         'stringDelimiters' => ['"', "'"],
         'multilineStrings' => [],
+        'rawStrings' => [],
         'escape' => '\\',
         'operatorChars' => '+-*/%=<>!&|^~?:@',
         'punctuationChars' => '(){}[];,.',
@@ -44,6 +45,9 @@ final readonly class GrammarConfig
         'hexColors' => false,
         'rawArguments' => [],
         'jsx' => false,
+        'lifetimes' => false,
+        'rawStringPrefix' => '',
+        'macroBang' => false,
     ];
 
     /**
@@ -75,12 +79,16 @@ final readonly class GrammarConfig
      * @param array{string,string}|null  $docComment       open/close emitted as DocComment, e.g. ['/**', '*&#47;']
      * @param list<string>               $stringDelimiters single-byte delimiters of strings that end at the line break, e.g. ['"', "'"]
      * @param list<string>               $multilineStrings delimiters of strings that may span lines, e.g. ['`'] or ['"""']
+     * @param list<string>               $rawStrings       delimiters of strings that span lines and have no escapes, e.g. ['`'] (Go)
      * @param string                     $escape           the escape byte inside strings, or '' for none
      * @param string                     $numberSuffixes   bytes that may trail a number (`10n`, `1.5f`; for CSS, unit letters and `%`)
      * @param bool                       $regexLiterals    recognize `/…/flags` where a value is expected (JavaScript)
      * @param bool                       $hexColors        `#` plus 3, 4, 6 or 8 hex digits is one number (CSS colors)
      * @param list<string>               $rawArguments     functions whose unquoted argument is one string, e.g. ['url'] (CSS `url(a/*.png)`)
      * @param bool                       $jsx              recognize JSX elements where a value is expected: tags, attributes, text and `{…}` expressions
+     * @param bool                       $lifetimes        `'a` is a label (Rust lifetime) unless it closes as a character literal `'a'`
+     * @param bool                       $macroBang        a name directly followed by `!` and a bracket is a call (Rust `println!(…)`, `vec![…]`)
+     * @param string                     $rawStringPrefix  the letter before a raw string: with 'r', `r"…"` and `r#"…"#` (any number of `#`) have no escapes
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -93,6 +101,7 @@ final readonly class GrammarConfig
         public ?array $docComment = self::DEFAULTS['docComment'],
         public array $stringDelimiters = self::DEFAULTS['stringDelimiters'],
         public array $multilineStrings = self::DEFAULTS['multilineStrings'],
+        public array $rawStrings = self::DEFAULTS['rawStrings'],
         public string $escape = self::DEFAULTS['escape'],
         public string $operatorChars = self::DEFAULTS['operatorChars'],
         public string $punctuationChars = self::DEFAULTS['punctuationChars'],
@@ -106,6 +115,9 @@ final readonly class GrammarConfig
         public bool $hexColors = self::DEFAULTS['hexColors'],
         public array $rawArguments = self::DEFAULTS['rawArguments'],
         public bool $jsx = self::DEFAULTS['jsx'],
+        public bool $lifetimes = self::DEFAULTS['lifetimes'],
+        public string $rawStringPrefix = self::DEFAULTS['rawStringPrefix'],
+        public bool $macroBang = self::DEFAULTS['macroBang'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -125,8 +137,12 @@ final readonly class GrammarConfig
         }
         self::assertTokens('stringDelimiters', $stringDelimiters, singleByte: true);
         self::assertTokens('multilineStrings', $multilineStrings);
+        self::assertTokens('rawStrings', $rawStrings);
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
+        }
+        if ($rawStringPrefix !== '' && (strlen($rawStringPrefix) !== 1 || strspn($rawStringPrefix, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') !== 1)) {
+            throw InvalidGrammarConfigException::wrongType('rawStringPrefix', "a single letter or ''");
         }
 
         $fold = fn (string $word): string => $this->caseSensitive ? $word : strtolower($word);

@@ -37,6 +37,10 @@ test('json tokenizes', function (string $code, string $expected) {
     ],
     'a second string without a colon between is a value, not another key' => ['{"k" "v"}', 'punctuation:{ | property:"k" | string:"v" | punctuation:}'],
     'text that is not JSON passes through as plain' => ['[1, é // note', 'punctuation:[ | number:1 | punctuation:,'],
+    'a string where a colon was expected is a value, and the next string is a key again' => [
+        '{"a" "b": 1, "c"',
+        'punctuation:{ | property:"a" | string:"b" | operator:: | number:1 | punctuation:, | property:"c"',
+    ],
 ]);
 
 test('json terminates on whitespace-like bytes that are not JSON whitespace', function (string $byte) {

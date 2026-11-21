@@ -5,6 +5,8 @@ php-version = "8.5.0"
 
 [source]
 paths = ["src", "tests", "examples", "bench", "public", "bin/highlight", "website/router.php"]
+# A Blade template is not PHP source: the formatter must not rewrite the sample.
+excludes = ["examples/sample.blade.php"]
 
 [formatter]
 # Formatting style mirrors Tempest's own mago.toml.

@@ -264,6 +264,7 @@ The `GrammarConfig` constructor accepts these parameters:
 | `docComment`           | `array{string,string}\|null` | Doc comment pair                   | `['/**', '*/']`     |
 | `stringDelimiters`     | `list<string>`               | String quote chars                 | `['"', "'"]`        |
 | `multilineStrings`     | `list<string>`               | Delimiters of strings spanning lines | `[]`              |
+| `rawStrings`           | `list<string>`               | Delimiters of multi-line strings without escapes | `[]`  |
 | `escape`               | `string`                     | Escape character                   | `\\`                |
 | `operatorChars`        | `string`                     | Operator characters                | `+-*/%=<>!&\|^~?:@` |
 | `punctuationChars`     | `string`                     | Punctuation characters             | `(){}[];,.`         |
@@ -277,6 +278,9 @@ The `GrammarConfig` constructor accepts these parameters:
 | `hexColors`            | `bool`                       | `#` + 3/4/6/8 hex digits is a number? | `false`          |
 | `rawArguments`         | `list<string>`               | Functions whose unquoted argument is one string (`url`) | `[]` |
 | `jsx`                  | `bool`                       | Recognize JSX elements in value position? | `false`      |
+| `lifetimes`            | `bool`                       | `'a` is a label unless it closes as a character `'a'` (Rust)? | `false` |
+| `rawStringPrefix`      | `string`                     | Letter before a raw string: `r"…"`, `r#"…"#` | `''`      |
+| `macroBang`            | `bool`                       | A name followed by `!` and a bracket is a call (`vec![…]`)? | `false` |
 
 ## TokenKind Reference
 
@@ -325,6 +329,8 @@ This allows highlighting by:
 - Language ID: `$highlighter->highlight($code, 'js')`
 - Alias: `$highlighter->highlight($code, 'javascript')`
 - File extension: `$highlighter->languages()->detect('script.js')` returns `'js'`
+
+An extension may contain dots, and the longest registered one wins: `detect('view.blade.php')` returns `'blade'`, not `'php'`.
 
 ## Performance Considerations
 

@@ -50,7 +50,7 @@ test('cli: --list and --help name every language, renderer and theme', function 
         ->toBe([0, 0])
         ->and($list)
         ->toBe(
-            "Languages:\n  php, js, ts, jsx, html, xml, css, dart, fsharp, json, sema, markdown\nRenderers:\n  ansi, span, font, json\nThemes:\n  github-dark, github-light, classic, auto\n",
+            "Languages:\n  php, blade, twig, html, xml, css, js, ts, jsx, json, yaml, markdown, python, go, rust, sql, bash, dart, fsharp, sema\nRenderers:\n  ansi, span, font, json\nThemes:\n  github-dark, github-light, classic, auto\n",
         )
         ->and($help)
         ->toContain('github-dark, github-light, classic, auto', 'ansi, span, font, json', '--color=<when>')

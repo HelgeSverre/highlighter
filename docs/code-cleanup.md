@@ -146,12 +146,23 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 
 - **Sema** (`SemaLexer`, https://sema-lang.com): written against the language's own reader (`crates/sema-reader/src/lexer.rs`) and held to the same gates as the other grammars — exact token-stream tests, the lossless/hostile-input property test, scaling cases, and a 200,000-input random fuzz run with no failures.
 
+- **Sema, checked against the language repository**: every evaluator special form and prelude macro was already covered. Added from the reader and the tree-sitter grammar: nested `#| … |#` block comments, `do` loop bindings, `let-values` / `let*-values` / `define-values` bindings, and the imaginary units `+i` / `-i`.
+- **Python, Go, Rust, SQL** as `GrammarConfig`s. Rust needed three new config options: `lifetimes` (`'a` is a label unless it closes as a character literal), `rawStringPrefix` (`r"…"`, `r#"…"#`) and `macroBang` (`println!(…)`). Radix numbers now take suffixes (`0xFFn`, `0xFF_u32`).
+- **Bash** (`ShellLexer`), **YAML** (`YamlLexer`), **Blade** and **Twig** (`BladeLexer`, `TwigLexer` over a shared `RegionSplicer`, which hands the HTML lexer the source with template constructs masked and splices their tokens back in). Each has pinned token-stream tests, its own fuzz run (300,000–400,000 inputs, no failures) and entries in the shared lossless and scaling tests.
+- **`LanguageRegistry::detect()`** matches the longest registered extension, so `view.blade.php` is Blade.
+- **TSX generic arrow functions** (`<T,>(x) => …`, `<T extends U>(…)`, `<T = D>(…)`) are no longer read as elements.
+- **Demo**: xterm.js is served from `public/assets/` by the demo itself; `tests/DemoTest.php` runs the page as a request (routing, input guards, every language's example, renderers, assets).
+
 ### Unresolved
 
 | Item | Impact | Why left |
 | ---- | ------ | -------- |
-| `SpanRenderer` fed directly: a trailing newline yields no final empty line | not reachable through `Highlighter`, which trims | documented on the class |
-| TSX: a generic arrow function written `<T,>(x) => …` in value position reads as an element | wrong colours for that construct | telling it from an element needs a parser |
+| Rust block comments do not nest | a nested `/* /* */ */` ends at the first `*/` | no nesting in `KeywordGrammar` comments |
+| YAML multi-line plain scalars are read line by line | a continuation line that looks like a number or a key is coloured as one | needs the parser's indentation context |
+| Blade: an unknown `@name` in text is a directive | `@handle` in prose is coloured as a keyword | custom directives are indistinguishable from mentions |
+| Shell: only the leading literal run of a word is classified | the tail of `"$dir"/run` is plain | word assembly needs a second pass |
+
+Not a gap: `SpanRenderer` fed directly emits no empty last line for a trailing newline. That is the intended line model (a newline ends a line), pinned by a test.
 
 ## Sweep B — module depth
 
@@ -176,7 +187,7 @@ New surface introduced in this task (unreleased, no compatibility shell): `Highl
 
 Before: 13 test files, 88 tests, mostly "contains this token" assertions. Of 64 targeted single-line mutations a Discover reviewer applied, 61 survived (their count; the script was not kept).
 
-After: 15 test files, 378 tests (dataset rows counted).
+After the cleanup: 15 test files, 378 tests (dataset rows counted). After the later language additions: 21 test files, 603 tests.
 
 - Grammar tests pin the whole non-plain token stream of each input with `toBe()`; where plain or empty runs matter they use `runs()`, which reads the grammar unfiltered.
 - `LosslessTest` checks every language against every sample, 66 hostile inputs and every prefix of a mixed document: lossless, no empty runs, no warnings. A separate dataset of 21 repeated-unit inputs checks that time grows linearly.
@@ -194,7 +205,16 @@ Mutation testing, using the Verify reviewer's 223 single-line mutants:
 
 The 9 survivors at that point: two needed a pty (`stream_isatty` in the CLI and `ColorDepth::forStream()`; the CLI path has a pty test now); four are equivalent (order of Dart's `///` and `//` tokens, the `NO_COLOR` check inside `forced()`, the `(int)` cast on array keys, the empty-text filter in `Highlighter::tokens()`); three are untested edge cases (F# quote directly before a line break in the simple-literal branch, `GrammarConfig::fromJson()` on a non-empty JSON list of lists, JSON key expectation after a string with no colon).
 
-Known gap: no test loads `public/index.php` in a browser; its request handling was exercised from the command line.
+A second, automatic mutation run covers the code added after the cleanup (`SemaLexer`, `KeywordGrammar`, `PhpLexer`, `YamlLexer`, `ShellLexer`, `BladeLexer`, `TwigLexer`, `RegionSplicer`, `LanguageRegistry`): one mutant per comparison, boolean operator, arithmetic sign, integer literal and boolean literal, run in scratch copies against the grammar, registry and highlighter tests.
+
+| Run | Mutants | Killed | Survived |
+| --- | ------- | ------ | -------- |
+| First pass (without `ShellLexer`) | 1,847 | 1,472 (80%) | 375 |
+| After tests for the survivors that named a real gap | 2,366 | 1,916 (81%) | 450 |
+
+The survivors were sorted by kind, not triaged one by one. Most are integer literals raised by one (offsets into bounded look-aheads, caps) and comparison bounds at the end of input, where the changed code still emits every byte; about 50 are boolean-logic mutants, of which the ones on a reachable path got tests (PHP class-name positions, CSS hex colour lengths, YAML special floats, Sema binding lists, regex and string ends).
+
+`tests/DemoTest.php` runs `public/index.php` as a request in a child process. The page's JavaScript (live update, mounting the terminal) is checked by hand in Chrome, not by a test.
 
 ## Performance
 

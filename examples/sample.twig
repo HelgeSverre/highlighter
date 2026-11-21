@@ -1,0 +1,60 @@
+{# templates/order/index.html.twig
+   Lists the orders of the signed-in customer. #}
+{% extends 'base.html.twig' %}
+{% import 'macros/forms.html.twig' as forms %}
+{% from 'macros/money.html.twig' import price as money, badge %}
+
+{% set total = orders|map(o => o.amount)|reduce((sum, a) => sum + a, 0) %}
+{% set labels = {paid: 'Paid', late: "Late by #{days_late ~ ' days'}", open: 'Open'} %}
+
+{% block title %}{{ 'orders.title'|trans({'%count%': orders|length}) }} – {{ parent() }}{% endblock %}
+
+{% block stylesheets %}
+    <style>
+        @media (min-width: 768px) {
+            .orders { grid-template-columns: repeat({{ columns ?? 2 }}, 1fr); }
+        }
+        .order--late { color: {{ theme.danger }}; }
+    </style>
+{% endblock %}
+
+{% macro row(order, loop_index = 1) %}
+    <li class="order{{ order.late ? ' order--late' }}" data-id="{{ order.id }}">{{ loop_index }}. {{ order.title|u.truncate(40, '…') }}</li>
+{% endmacro %}
+
+{% block body %}
+    {% include 'partials/alert.html.twig' with {type: total > 0 ? 'info' : 'warning'} only %}
+    {% include 'partials/banner.html.twig' ignore missing %}
+
+    <form method="post" action="{{ path('order_search', {page: 1, sort: 'date'}) }}">
+        {{ forms.input('q', query|default(''), {placeholder: 'Search'}) }}
+        <button type="submit" {{ orders is empty ? 'disabled' }}>{{ 'orders.filter'|trans }}</button>
+    </form>
+
+    <ul class="orders">
+        {%- for order in orders if not order.cancelled -%}
+            {% if order.late and order.dueAt is not null %}
+                {{ _self.row(order, loop.index) }}
+            {% elseif order.amount is divisible by(100) or order.title starts with 'VIP' %}
+                <li>{{ money(order.amount * 1.25, currency)|raw }} {{ order.tags[0]|upper ~ '!' }}</li>
+            {% else %}
+                <li>{{ order.title|e('html') }} ({{ (order.amount / total * 100)|round(1) }} %)</li>
+            {% endif %}
+        {%- else -%}
+            <li>{{ 'orders.none'|trans }}</li>
+        {%- endfor -%}
+    </ul>
+
+    {% verbatim %}
+        <template id="row"><li>{{ item.title }} {% if item.late %}late{% endif %}</li></template>
+    {% endverbatim %}
+
+    {% for page in 1..pages %}<a href="?page={{ page }}"{% if page == current %} aria-current="page"{% endif %}>{{ page }}</a>{% endfor %}
+{% endblock %}
+
+{% block javascripts %}
+    <script>
+        const orders = {{ orders|column('id')|json_encode|raw }};
+        if (orders.length < {{ limit }}) { console.log("{{ 'orders.few'|trans|e('js') }}", true); }
+    </script>
+{% endblock %}

@@ -74,6 +74,10 @@ final class SemaLexer implements Grammar
         'let' => 'let', // (let ((a 1) (b 2)) …)
         'let*' => 'let',
         'letrec' => 'let',
+        'do' => 'let', // (do ((i 0 (+ i 1))) ((= i 5)) …)
+        'let-values' => 'values', // (let-values (((a b) expr)) …)
+        'let*-values' => 'values',
+        'define-values' => 'params', // (define-values (a b) expr)
         'parameterize' => 'let',
         'if-let' => 'pair', // (if-let (a expr) …)
         'when-let' => 'pair',
@@ -121,6 +125,7 @@ final class SemaLexer implements Grammar
         $naming = null; // 'function' | 'variable' after a definition form, until the name is seen
         $pending = null; // binding style of the next list, after lambda/let/defn name/…
         $definer = ''; // the definition form whose name is being read
+        $formals = false; // the next list is the name list of a let-values binding
 
         while ($pos < $len) {
             $ws = strspn($code, " \t\r\n", $pos);
@@ -136,6 +141,14 @@ final class SemaLexer implements Grammar
             // Comments: `;` to the end of the line, and a shebang on the first line.
             if ($char === ';' || $pos === 0 && $char === '#' && $next === '!') {
                 $end = $pos + strcspn($code, "\n", $pos);
+                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                $pos = $end;
+                continue;
+            }
+
+            // Block comment `#| … |#`, which nests.
+            if ($char === '#' && $next === '|') {
+                $end = self::blockCommentEnd($code, $pos, $len);
                 $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
                 $pos = $end;
                 continue;
@@ -168,6 +181,8 @@ final class SemaLexer implements Grammar
                 if ($pending !== null) {
                     $regions[] = [$depth, $pending];
                     $pending = null;
+                } elseif ($formals) {
+                    $regions[] = [$depth, 'params'];
                 } elseif ($naming === 'variable' && $opener === '(') {
                     // (define (name args) …): the head is the function's name, the rest its parameters.
                     $naming = 'function';
@@ -179,11 +194,12 @@ final class SemaLexer implements Grammar
                 [$regionDepth, $style] = array_last($regions) ?? [PHP_INT_MAX, ''];
                 $head = false;
                 $binds = false;
+                $formals = $dataAt === null && $style === 'values' && $depth === ($regionDepth + 1);
                 if ($dataAt !== null || $style === 'params') {
                     // data, or a parameter list: nothing in it is a call
                 } elseif ($style === 'pair' && $depth === $regionDepth || $style === 'let' && $depth === ($regionDepth + 1)) {
                     $binds = true;
-                } elseif ($style === 'let' && $depth === $regionDepth) {
+                } elseif (($style === 'let' || $style === 'values') && $depth === $regionDepth || $formals) {
                     // the list of bindings itself
                 } elseif ($isSubject || ! array_key_exists($depth - 1, $clauses)) {
                     $head = $callable; // a clause's own head is a pattern or a test, not a call
@@ -210,6 +226,7 @@ final class SemaLexer implements Grammar
                 $head = false;
                 $binds = false;
                 $quoted = false;
+                $formals = false;
                 $naming = null;
                 $pending = null;
                 continue;
@@ -230,6 +247,7 @@ final class SemaLexer implements Grammar
                 $clauses[$depth] = true;
             }
             $unquoted = false;
+            $formals = false;
 
             $wasHead = $head;
             $wasBinds = $binds;
@@ -308,13 +326,37 @@ final class SemaLexer implements Grammar
         return null;
     }
 
-    /** A digit, or a sign or dot directly followed by one: `42`, `-1`, `.5`, `1/3`, `2.5e3`. */
+    /** A digit, or a sign or dot directly followed by one: `42`, `-1`, `.5`, `1/3`, `2.5e3`, and the imaginary units `+i`, `-i`. */
     private static function isNumber(string $word): bool
     {
         $first = $word[0];
         $second = $word[1] ?? '';
 
-        return $first >= '0' && $first <= '9' || ($first === '-' || $first === '+' || $first === '.') && $second >= '0' && $second <= '9';
+        return $first >= '0' && $first <= '9' || ($first === '-' || $first === '+' || $first === '.') && $second >= '0' && $second <= '9' || $word === '+i' || $word === '-i';
+    }
+
+    /** The offset just past the `|#` that closes the block comment opened at $pos (they nest), or $len. */
+    private static function blockCommentEnd(string $code, int $pos, int $len): int
+    {
+        $level = 0;
+        $i = $pos;
+        while ($i < $len) {
+            $i += strcspn($code, '#|', $i);
+            $pair = substr($code, $i, 2);
+            if ($pair === '#|') {
+                $level++;
+                $i += 2;
+            } elseif ($pair === '|#') {
+                $i += 2;
+                if (--$level === 0) {
+                    return $i;
+                }
+            } else {
+                $i++;
+            }
+        }
+
+        return $len;
     }
 
     /**

@@ -6,6 +6,7 @@ namespace HelgeSverre\Highlighter\Language;
 
 use Closure;
 use HelgeSverre\Highlighter\Exception\UnknownLanguageException;
+use HelgeSverre\Highlighter\Grammar\BladeLexer;
 use HelgeSverre\Highlighter\Grammar\FSharpLexer;
 use HelgeSverre\Highlighter\Grammar\Grammar;
 use HelgeSverre\Highlighter\Grammar\JsonLexer;
@@ -14,6 +15,9 @@ use HelgeSverre\Highlighter\Grammar\MarkdownLexer;
 use HelgeSverre\Highlighter\Grammar\MarkupLexer;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
 use HelgeSverre\Highlighter\Grammar\SemaLexer;
+use HelgeSverre\Highlighter\Grammar\ShellLexer;
+use HelgeSverre\Highlighter\Grammar\TwigLexer;
+use HelgeSverre\Highlighter\Grammar\YamlLexer;
 
 /**
  * The extensible language catalog: maps an id (and its aliases / file extensions)
@@ -38,19 +42,27 @@ final class LanguageRegistry
     public function __construct()
     {
         $this->register('php', static fn () => new PhpLexer(), ['php8'], ['php', 'phtml']);
-        $this->register('js', static fn () => new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
-        $this->register('ts', static fn () => new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts', 'cts']);
-        $this->register('jsx', static fn () => new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
-        // Passing $this lets <script>/<style> bodies and fenced code blocks delegate
-        // to the language they contain.
+        // Passing $this lets templates, <script>/<style> bodies and fenced code blocks
+        // delegate to the language they contain.
+        $this->register('blade', fn () => new BladeLexer($this), [], ['blade.php']);
+        $this->register('twig', fn () => new TwigLexer($this), [], ['twig']);
         $this->register('html', fn () => new MarkupLexer($this), ['htm'], ['html', 'htm']);
         $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
         $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
+        $this->register('js', static fn () => new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
+        $this->register('ts', static fn () => new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts', 'cts']);
+        $this->register('jsx', static fn () => new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
+        $this->register('json', static fn () => new JsonLexer(), [], ['json']);
+        $this->register('yaml', static fn () => new YamlLexer(), ['yml'], ['yaml', 'yml']);
+        $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
+        $this->register('python', static fn () => new KeywordGrammar(Configs::python()), ['py'], ['py', 'pyi', 'pyw']);
+        $this->register('go', static fn () => new KeywordGrammar(Configs::go()), ['golang'], ['go']);
+        $this->register('rust', static fn () => new KeywordGrammar(Configs::rust()), ['rs'], ['rs']);
+        $this->register('sql', static fn () => new KeywordGrammar(Configs::sql()), ['mysql', 'pgsql', 'postgres', 'sqlite'], ['sql']);
+        $this->register('bash', static fn () => new ShellLexer(), ['sh', 'shell', 'zsh'], ['sh', 'bash', 'zsh']);
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
-        $this->register('json', static fn () => new JsonLexer(), [], ['json']);
         $this->register('sema', static fn () => new SemaLexer(), [], ['sema']);
-        $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
     }
 
     /**
@@ -123,7 +135,18 @@ final class LanguageRegistry
      */
     public function detect(string $filename): ?string
     {
-        return $this->extensions[strtolower(pathinfo($filename, PATHINFO_EXTENSION))] ?? null;
+        // The longest registered extension wins, so `view.blade.php` is Blade, not PHP.
+        $name = strtolower(basename($filename));
+        $dot = strpos($name, '.');
+        while ($dot !== false) {
+            $id = $this->extensions[substr($name, $dot + 1)] ?? null;
+            if ($id !== null) {
+                return $id;
+            }
+            $dot = strpos($name, '.', $dot + 1);
+        }
+
+        return null;
     }
 
     /** @return list<string> the canonical ids in registration order, for `--list` and pickers */

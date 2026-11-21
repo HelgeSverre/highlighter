@@ -23,6 +23,9 @@ final class KeywordGrammar implements Grammar
 
     private const string DIGITS = '0123456789';
 
+    /** UTF-8 continuation bytes. */
+    private const string CONTINUATION = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf";
+
     /** A `/` after one of these bytes (or a keyword, or nothing) starts a regex literal, not a division. */
     private const string REGEX_PRECEDERS = '(,=:[!&|?{;+-*~^';
 
@@ -67,8 +70,8 @@ final class KeywordGrammar implements Grammar
         }
         $this->commentOpeners = $openers;
 
-        $special = $config->regexLiterals ? '/' : '';
-        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings] as $token) {
+        $special = ($config->regexLiterals ? '/' : '') . ($config->lifetimes ? "'" : '');
+        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings, ...$config->rawStrings] as $token) {
             $special .= $token[0];
         }
         $this->special = $special;
@@ -124,6 +127,16 @@ final class KeywordGrammar implements Grammar
                 $next = $code[$pos + 1] ?? '';
                 if ($next >= '0' && $next <= '9' || $next === '.') {
                     $numberAt = $pos + 1;
+                }
+            }
+
+            // A raw string: the prefix letter, any number of `#`, a quote — `r"…"`, `r#"…"#`.
+            if ($char === $cfg->rawStringPrefix && ($pos === 0 || strspn($code, $ident, $pos - 1, 1) === 0)) {
+                $hashes = strspn($code, '#', $pos + 1);
+                if (($code[$pos + 1 + $hashes] ?? '') === '"') {
+                    $close = '"' . str_repeat('#', $hashes);
+                    $pos = $this->consumeDelimited($code, $pos, $len, $hashes + 2, $close, '', TokenKind::String, $out);
+                    continue;
                 }
             }
 
@@ -243,6 +256,12 @@ final class KeywordGrammar implements Grammar
             }
         }
 
+        foreach ($cfg->rawStrings as $delimiter) {
+            if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) === 0) {
+                return $this->consumeDelimited($code, $pos, $len, strlen($delimiter), $delimiter, '', TokenKind::String, $out);
+            }
+        }
+
         // Multi-line strings first, so `'''` wins over `'`.
         foreach ($cfg->multilineStrings as $delimiter) {
             if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) === 0) {
@@ -251,6 +270,9 @@ final class KeywordGrammar implements Grammar
         }
 
         $char = $code[$pos];
+        if ($char === "'" && $cfg->lifetimes) {
+            return $this->consumeQuoteOrLabel($code, $pos, $len, $out);
+        }
         if (in_array($char, $cfg->stringDelimiters, true)) {
             return $this->consumeString($code, $pos, $len, $char, $out);
         }
@@ -281,6 +303,21 @@ final class KeywordGrammar implements Grammar
         }
         if ($this->jsxDepth >= self::MAX_JSX_DEPTH) {
             return false;
+        }
+
+        // A generic arrow function, not an element: `<T,>(x) => …`, `<T = unknown>(…)`, `<T extends U>(…)`.
+        // No attribute can start with a comma or an equals sign, and `extends` as an attribute would need a value.
+        $after = $pos + 1 + strspn($code, self::LETTERS . self::DIGITS, $pos + 1);
+        $after += strspn($code, " \t\n", $after);
+        $follows = $code[$after] ?? '';
+        if ($follows === ',' || $follows === '=') {
+            return false;
+        }
+        if (substr_compare($code, 'extends', $after, 7) === 0 && strspn($code, " \t\n", $after + 7, 1) === 1) {
+            $value = $after + 7 + strspn($code, " \t\n", $after + 7);
+            if (! str_contains('=/>', $code[$value] ?? '=')) {
+                return false;
+            }
         }
 
         // `() => <div/>`: after an arrow.
@@ -532,6 +569,11 @@ final class KeywordGrammar implements Grammar
             return TokenKind::Type;
         }
 
+        // `println!(…)`, `vec![…]`: a name with a bang directly before a bracket is a macro call.
+        if ($cfg->macroBang && ($code[$after] ?? '') === '!' && str_contains('([{', $code[$after + 1] ?? ' ')) {
+            return TokenKind::Function;
+        }
+
         if ($cfg->functionCalls) {
             $next = $after + strspn($code, " \t", $after);
             if (($code[$next] ?? '') === '(') {
@@ -604,6 +646,35 @@ final class KeywordGrammar implements Grammar
     }
 
     /**
+     * A single quote where labels exist (Rust): `'a'`, `'\n'`, `'\u{1F600}'` and `'é'`
+     * are character literals; `'a` and `'static` with no closing quote are labels.
+     */
+    private function consumeQuoteOrLabel(string $code, int $pos, int $len, Renderer $out): int
+    {
+        $next = $code[$pos + 1] ?? '';
+        if ($next === '\\') {
+            // An escape: closes at the next quote on this line, a few bytes away at most.
+            $close = min($pos + 3, $len);
+            $close += strcspn($code, "'\n", $close, 12);
+            $end = ($code[$close] ?? '') === "'" ? $close + 1 : $pos + 1;
+        } else {
+            // One character — up to four bytes of UTF-8 — and the closing quote.
+            $width = $next >= "\x80" ? max(1, strspn($code, self::CONTINUATION, $pos + 2, 3) + 1) : 1;
+            $end = $next !== '' && $next !== "\n" && $next !== "'" && ($code[$pos + 1 + $width] ?? '') === "'" ? $pos + 2 + $width : $pos + 1;
+        }
+        if ($end > ($pos + 1)) {
+            $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+
+            return $end;
+        }
+
+        $name = strspn($code, $this->identChars, $pos + 1);
+        $out->write($name > 0 ? TokenKind::Annotation : TokenKind::Plain, substr($code, $pos, $name + 1));
+
+        return $pos + $name + 1;
+    }
+
+    /**
      * A regex literal `/…/flags` on one line, honoring `\/` and `[/]`. Returns the new
      * position, or minus the offset where the line ended without a closing slash.
      */
@@ -661,6 +732,7 @@ final class KeywordGrammar implements Grammar
             if ($radix !== null && strspn($code, $radix, $i + 2) !== 0) {
                 $i += 2;
                 $i += strspn($code, $radix, $i);
+                $i += strspn($code, $this->config->numberSuffixes, $i); // 0xFFn, 0xFF_u32
 
                 return $i - $pos;
             }

@@ -57,6 +57,38 @@ test('sema tokenizes', function (string $code, string $expected) {
         ')) (f f"a ${b',
         'punctuation:) | punctuation:) | punctuation:( | function:f | string:f"a  | string:${b',
     ],
+    'nested block comments' => [
+        '#| a #| b |# c |# (f) #| open (g)',
+        'comment:#| a #| b |# c |# | punctuation:( | function:f | punctuation:) | comment:#| open (g)',
+    ],
+    'do loops and multiple-value forms bind variables' => [
+        '(do ((i 0 (+ i 1))) ((= i 5)) (f i)) (let-values (((a b) (g 1)) ((c) (h))) (k a)) (define-values (q r) (div 7 2))',
+        'punctuation:( | keyword:do | punctuation:( | punctuation:( | variable:i | number:0 | punctuation:( | operator:+ | number:1 | punctuation:) | punctuation:) | punctuation:) | punctuation:( | punctuation:( | operator:= | number:5 | punctuation:) | punctuation:) | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | keyword:let-values | punctuation:( | punctuation:( | punctuation:( | variable:a | variable:b | punctuation:) | punctuation:( | function:g | number:1 | punctuation:) | punctuation:) | punctuation:( | punctuation:( | variable:c | punctuation:) | punctuation:( | function:h | punctuation:) | punctuation:) | punctuation:) | punctuation:( | function:k | punctuation:) | punctuation:) | punctuation:( | keyword:define-values | punctuation:( | variable:q | variable:r | punctuation:) | punctuation:( | function:div | number:7 | number:2 | punctuation:) | punctuation:)',
+    ],
+    'imaginary units are numbers' => [
+        '(* +i -i 3+4i)',
+        'punctuation:( | operator:* | number:+i | number:-i | number:3+4i | punctuation:)',
+    ],
+    'a definition whose target is not a name defines nothing; a bare symbol in a binding list is not a call' => [
+        '(def [a] 1) (let (x) (f)) (let-values (y) (g))',
+        'punctuation:( | keyword:def | punctuation:[ | punctuation:] | number:1 | punctuation:) | punctuation:( | keyword:let | punctuation:( | punctuation:) | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | keyword:let-values | punctuation:( | punctuation:) | punctuation:( | function:g | punctuation:) | punctuation:)',
+    ],
+    'only %, %N and %& are short-lambda arguments' => [
+        '#(list % %12 %& %x %1a)',
+        'punctuation:#( | function:list | variable:% | variable:%12 | variable:%& | punctuation:)',
+    ],
+    'a string or regex cut off after a backslash' => [
+        "(f \"a\\",
+        "punctuation:( | function:f | string:\"a\\",
+    ],
+    'a regex cut off after a backslash' => [
+        "#\"a\\",
+        "string:#\"a\\",
+    ],
+    'an interpolation cut off inside a nested string' => [
+        'f"${(g "x',
+        'string:f" | string:${(g "x',
+    ],
 ]);
 
 test('a file with the .sema extension is detected, and the bundled sample uses every token kind sema has', function () {

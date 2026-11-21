@@ -156,4 +156,123 @@ final class Configs
             capitalizedTypes: true,
         );
     }
+
+    public static function python(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                and as assert async await break case class continue def del elif else except
+                finally for from global if import in is lambda match nonlocal not or pass
+                raise return try while with yield
+            '),
+            types: self::words('
+                int float complex bool str bytes bytearray list tuple dict set frozenset
+                object type range slice memoryview
+            '),
+            constants: self::words('True False None NotImplemented Ellipsis __name__ __file__ __doc__'),
+            builtins: self::words('
+                abs all any ascii bin breakpoint callable chr classmethod compile delattr dir
+                divmod enumerate eval exec filter format getattr globals hasattr hash help hex
+                id input isinstance issubclass iter len locals map max min next oct open ord
+                pow print property repr reversed round setattr sorted staticmethod sum super
+                vars zip __import__
+            '),
+            lineComments: ['#'],
+            blockComments: [],
+            docComment: null,
+            stringDelimiters: ['"', "'"],
+            // Triple-quoted strings (and docstrings) span lines; a prefix such as f, r or b stays a plain word.
+            multilineStrings: ['"""', "'''"],
+            numberSuffixes: 'jJ',
+            capitalizedTypes: true,
+        );
+    }
+
+    public static function go(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                break case chan const continue default defer else fallthrough for func go goto
+                if import interface map package range return select struct switch type var
+            '),
+            types: self::words('
+                bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64
+                rune string uint uint8 uint16 uint32 uint64 uintptr any comparable
+            '),
+            constants: self::words('true false nil iota'),
+            builtins: self::words('
+                append cap clear close complex copy delete imag len make max min new panic
+                print println real recover
+            '),
+            docComment: null,
+            stringDelimiters: ['"', "'"],
+            // A raw string has no escapes: `C:\` ends at its backtick.
+            rawStrings: ['`'],
+            numberSuffixes: 'i',
+        );
+    }
+
+    public static function rust(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                as async await break const continue crate dyn else enum extern fn for if impl in
+                let loop match mod move mut pub ref return self static struct super trait type
+                union unsafe use where while yield macro_rules
+            '),
+            types: self::words('
+                bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64
+                Self String Vec Option Result Box Rc Arc HashMap HashSet
+            '),
+            constants: self::words('true false'),
+            // The doc-line forms are listed first so the longer match wins.
+            lineComments: ['///', '//!', '//'],
+            docComment: ['/**', '*/'],
+            // A string may span lines; `'` is a lifetime unless it closes as a character.
+            stringDelimiters: [],
+            multilineStrings: ['"'],
+            lifetimes: true,
+            rawStringPrefix: 'r',
+            macroBang: true,
+            punctuationChars: '(){}[];,.#',
+            // 1u8, 2.5f64, 10usize
+            numberSuffixes: 'iusizef0123456789',
+            capitalizedTypes: true,
+        );
+    }
+
+    public static function sql(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                add all alter analyze and any as asc begin between by cascade case check column
+                commit constraint create cross database default delete desc distinct drop else
+                end except exists explain foreign from full grant group having if in index
+                inner insert intersect into is join key left like limit not offset on or order
+                outer over partition primary references returning revoke right rollback select
+                set table then to transaction trigger truncate union unique update using values
+                view when where window with recursive lateral ilike replace temporary
+            '),
+            types: self::words('
+                bigint binary bit blob boolean bool char date datetime decimal double enum
+                float int integer json jsonb numeric real serial smallint text time timestamp
+                timestamptz tinyint uuid varchar varbinary
+            '),
+            constants: self::words('null true false unknown current_date current_time current_timestamp'),
+            builtins: self::words('
+                avg cast coalesce concat count dense_rank extract first_value greatest ifnull
+                lag last_value lead least length lower max min now nullif rank round row_number
+                substring sum trim upper abs array_agg ceil date_trunc floor json_agg
+                json_build_object jsonb_agg string_agg to_char group_concat date_format
+            '),
+            lineComments: ['--'],
+            docComment: null,
+            // Quoted identifiers ("name", `name`) are highlighted like strings.
+            stringDelimiters: ["'", '"', '`'],
+            // `create table users (` is not a call, so only the listed functions are highlighted as such.
+            functionCalls: false,
+            caseSensitive: false,
+            numberSuffixes: '',
+        );
+    }
 }

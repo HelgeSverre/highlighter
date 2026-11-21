@@ -27,7 +27,7 @@ test('markdown tokenizes', function (string $code, string $expected) {
         "```php\nfunction f() {}\n```",
         'punctuation:``` | type:php | keyword:function | function:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:```',
     ],
-    'a fence in an unknown language is a string, not an error' => ["~~~bash extra\nls -la\n~~~~", "punctuation:~~~ | type:bash | string:ls -la\n | punctuation:~~~~"],
+    'a fence in an unknown language is a string, not an error' => ["~~~cobol extra\nls -la\n~~~~", "punctuation:~~~ | type:cobol | string:ls -la\n | punctuation:~~~~"],
     'an unterminated fence runs to the end' => ["```mermaid\ngraph TD", 'punctuation:``` | type:mermaid | string:graph TD'],
     'escapes, snake_case and arithmetic are not emphasis' => ['a \\*not bold\\* b \\é snake_case_name 2 * 3 * 4', ''],
     'a heading needs a space; triple backticks with a closer on the line are inline code' => ["#hashtag\n```inline``` code", 'string:```inline```'],

@@ -1,0 +1,57 @@
+%YAML 1.2
+---
+# CI pipeline: test on every push, deploy tagged releases.
+name: "Build & Deploy"
+version: 2.1
+on:
+  push:
+    branches: [main, 'release/**']
+    tags: ["v*.*.*"]
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays, 06:00 UTC
+
+defaults: &defaults
+  runs-on: ubuntu-24.04
+  timeout-minutes: 15
+  continue-on-error: false
+  env: &env {APP_ENV: testing, DB_PORT: 5432, DEBUG: off, CACHE_TTL: 1.5e3}
+
+jobs:
+  test:
+    <<: *defaults
+    strategy:
+      fail-fast: true
+      matrix:
+        php: [8.3, 8.4, 8.5]
+        mask: [0x1F, 0o755, .inf, ~]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        ports: ["5432:5432"]
+        health: !!str pg_isready
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Run the test suite
+        run: |
+          vendor/bin/pest --parallel
+          vendor/bin/mago lint   # not a comment: this is script text
+      - name: 'It''s all green'
+        run: "printf \"done \u2713\\n\""
+
+  deploy:
+    <<: *defaults
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/')
+    env:
+      <<: *env
+      APP_ENV: production
+      RELEASE_URL: https://example.com/releases#latest
+    steps:
+      - run: >-
+          rsync --archive --delete
+          build/ deploy@example.com:/srv/app
+      - ? notify
+        : !slack {channel: "#releases", mention: null}
+...

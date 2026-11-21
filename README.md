@@ -6,7 +6,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 - **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
 - **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
 
-Ships out of the box with **php, js, ts, jsx, html, css, xml, dart, fsharp, markdown, json, sema**.
+Ships out of the box with 20 languages: **php, blade, twig, html, xml, css, js, ts, jsx, json, yaml, markdown, python, go, rust, sql, bash, dart, fsharp, sema**.
 
 > Requires **PHP >= 8.5**.
 
@@ -120,20 +120,27 @@ Control bytes in the source (ESC, BEL, …) are printed as visible symbols, so h
 
 Two strategies co-exist behind one `Grammar` interface. The choice per language is about whether a keyword table can express the language's tokens:
 
-| Language(s)            | Strategy                     | Why                                                      |
-| ---------------------- | ---------------------------- | -------------------------------------------------------- |
-| js, ts, jsx, css, dart | `KeywordGrammar` + config    | Declarative data is enough (jsx adds element scanning)   |
-| php                    | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                   |
-| html, xml              | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css |
-| json                   | `JsonLexer`                  | Keys and string values differ only by position           |
-| sema                   | `SemaLexer`                  | A Lisp: a symbol's meaning is its position in a list     |
-| fsharp                 | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)            |
-| markdown               | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars |
+| Language(s)                                   | Strategy                     | Why                                                           |
+| --------------------------------------------- | ---------------------------- | ------------------------------------------------------------- |
+| js, ts, jsx, css, python, go, rust, sql, dart | `KeywordGrammar` + config    | Declarative data is enough (jsx adds element scanning)        |
+| php                                           | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                        |
+| html, xml                                     | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css     |
+| blade, twig                                   | `BladeLexer`, `TwigLexer`    | HTML with template constructs spliced in; Blade nests PHP     |
+| json                                          | `JsonLexer`                  | Keys and string values differ only by position                |
+| yaml                                          | `YamlLexer`                  | Indentation, block scalars and plain scalars decide the kinds |
+| bash                                          | `ShellLexer`                 | Command position, expansions, heredocs and quoting rules      |
+| sema                                          | `SemaLexer`                  | A Lisp: a symbol's meaning is its position in a list          |
+| fsharp                                        | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)                 |
+| markdown                                      | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars      |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
 ` ```php ` — is handed to that language's grammar and streamed into the same
 renderer, so embedded code is highlighted as itself (an unknown language is left as
 a plain string). That's the whole architecture in miniature: one renderer, many grammars.
+
+**Templates keep their host language.** Blade and Twig are HTML with constructs spliced in, so `<div class="a {{ $b }} c">` is still one attribute value and a `<style>` block is still CSS. Blade expressions, directive arguments and `@php` blocks are highlighted as PHP; Twig expressions get their own tokens (filters, tests, `#{…}` interpolation). CSS at-rules such as `@media`, and attribute shorthands such as `@click`, are not mistaken for directives. A file named `*.blade.php` is detected as Blade.
+
+**Shell and YAML are read by position.** In a shell script a word is a command, an argument, an assignment or a keyword depending on where it stands; expansions (`$x`, `${…}`, `$(…)`) are highlighted inside double quotes and unquoted heredocs. In YAML a scalar is a key when a separating colon follows it, and a number or constant only when the whole scalar is one.
 
 **Every grammar is lossless and lenient.** Each input byte is emitted exactly once,
 whatever the input — broken, truncated or not the claimed language at all — so
@@ -218,7 +225,7 @@ Color is on only when writing to a terminal (`--color=auto`), honoring `NO_COLOR
 php -S localhost:8080 -t public
 ```
 
-A single page to paste code and live-switch language, renderer and theme. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), loaded from a CDN, with a server-rendered fallback).
+A single page to paste code and live-switch language, renderer and theme. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), bundled in `public/assets/`, with a server-rendered fallback).
 
 To serve the marketing site with the demo mounted at `/demo`, the layout its links assume:
 
@@ -263,11 +270,11 @@ The one deliberate cost is a single virtual call per _run_ (not per character) t
 
 ## Benchmarks
 
-`composer bench` (PHP 8.5.12 CLI, no OPcache/JIT, Apple Silicon):
+`composer bench` (PHP 8.5.13 CLI, no OPcache/JIT, Apple Silicon):
 
 | Benchmark                     | Input  | Time     | Throughput |
 | ----------------------------- | ------ | -------- | ---------- |
-| Config grammar (JS)           | 29 KB  | ~3.8 ms  | ~7.7 MB/s  |
+| Config grammar (JS)           | 29 KB  | ~4.3 ms  | ~6.8 MB/s  |
 | PHP lexer (`token_get_all`)   | 0.6 KB | ~0.08 ms | —          |
 | F# lexer                      | 1 KB   | ~0.11 ms | —          |
 | Markdown (with embedded code) | 0.6 KB | ~0.05 ms | —          |
@@ -276,16 +283,28 @@ Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the
 
 | Language | This library | tempest/highlight | Output: spans (this / tempest) |
 | -------- | ------------ | ----------------- | ------------------------------ |
-| php      | 3.5 ms       | 16.0 ms           | 3,290 / 2,538                  |
-| js       | 3.9 ms       | 6.0 ms            | 2,756 / 2,028                  |
-| ts       | 4.7 ms       | 8.5 ms            | 3,936 / 3,408                  |
-| html     | 2.5 ms       | 3.4 ms            | 3,619 / 2,079                  |
-| css      | 3.9 ms       | 3.9 ms            | 2,550 / 1,650                  |
-| json     | 3.2 ms       | 4.7 ms            | 4,368 / 2,821                  |
-| xml      | 1.5 ms       | 2.5 ms            | 2,025 / 1,500                  |
-| markdown | 2.0 ms       | 1.8 ms            | 1,219 / 1,060                  |
+| php      | 3.8 ms       | 16.6 ms           | 3,290 / 2,538                  |
+| blade    | 4.7 ms       | 21.7 ms           | 3,172 / 2,526                  |
+| twig     | 7.4 ms       | 31.5 ms           | 3,636 / 3,599                  |
+| html     | 2.6 ms       | 3.8 ms            | 3,619 / 2,079                  |
+| xml      | 1.6 ms       | 2.8 ms            | 2,025 / 1,500                  |
+| css      | 4.5 ms       | 4.3 ms            | 2,625 / 1,650                  |
+| js       | 4.4 ms       | 6.5 ms            | 2,756 / 2,028                  |
+| ts       | 5.3 ms       | 9.1 ms            | 3,936 / 3,408                  |
+| jsx      | 3.7 ms       | 7.2 ms            | 2,808 / 1,944                  |
+| json     | 3.5 ms       | 5.1 ms            | 4,368 / 2,821                  |
+| yaml     | 2.5 ms       | 4.6 ms            | 2,331 / 2,730                  |
+| markdown | 2.1 ms       | 2.0 ms            | 1,219 / 1,060                  |
+| python   | 4.2 ms       | 9.5 ms            | 3,078 / 2,358                  |
+| go       | 4.8 ms       | 11.5 ms           | 2,184 / 5,586                  |
+| rust     | 4.6 ms       | 13.1 ms           | 3,211 / 6,175                  |
+| sql      | 4.0 ms       | 7.7 ms            | 2,574 / 2,358                  |
+| bash     | 6.2 ms       | 7.0 ms            | 5,073 / 2,812                  |
+| sema     | 4.5 ms       | 13.5 ms           | 2,495 / 2,292                  |
 
-A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.09 ms (tempest: ~0.43 ms).
+Dart and F# are not in tempest/highlight; they take 4.5 ms and 3.3 ms here.
+
+A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.10 ms (tempest: ~0.48 ms).
 
 In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout): 26 ms flat and 50 ms with line numbers, against 21 ms and 38 ms for tempest's output, which carries fewer token classes. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
 

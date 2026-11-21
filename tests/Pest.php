@@ -77,17 +77,25 @@ function samples(): array
 {
     $files = [
         'php' => 'php',
-        'js' => 'js',
-        'ts' => 'ts',
-        'jsx' => 'jsx',
+        'blade' => 'blade.php',
+        'twig' => 'twig',
         'html' => 'html',
         'xml' => 'xml',
         'css' => 'css',
+        'js' => 'js',
+        'ts' => 'ts',
+        'jsx' => 'jsx',
+        'json' => 'json',
+        'yaml' => 'yaml',
+        'markdown' => 'md',
+        'python' => 'py',
+        'go' => 'go',
+        'rust' => 'rs',
+        'sql' => 'sql',
+        'bash' => 'sh',
         'dart' => 'dart',
         'fsharp' => 'fsx',
-        'json' => 'json',
         'sema' => 'sema',
-        'markdown' => 'md',
     ];
 
     return array_map(static fn (string $extension): string => (string) file_get_contents(dirname(__DIR__) . '/examples/sample.' . $extension), $files);

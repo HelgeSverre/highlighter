@@ -52,6 +52,10 @@ test('php tokenizes', function (string $code, string $expected) {
     ],
     'a template that starts with markup is not a snippet' => ['<h1>Hi</h1> <?php echo $x ?>', 'annotation:<?php  | keyword:echo | variable:$x | annotation:?>'],
     'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
+    'class names after ::, new, instanceof, extends and implements — with comments in between' => [
+        '<?php class A extends B implements C, D {} $x = new /* c */ Foo(); $x instanceof Bar; Baz::QUX; qux::quux; #[Attr] fn () => Foo::make();',
+        'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | type:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
+    ],
 ]);
 
 test('a bare short tag is never a tag, whatever short_open_tag says', function (string $code) {
