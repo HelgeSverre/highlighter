@@ -48,6 +48,14 @@ final readonly class GrammarConfig
         'lifetimes' => false,
         'rawStringPrefix' => '',
         'macroBang' => false,
+        'softKeywords' => [],
+        'upperCaseConstants' => false,
+        'memberProperties' => true,
+        'selectors' => false,
+        'decorators' => false,
+        'keywordArguments' => false,
+        'typeDeclarators' => [],
+        'memberKeywords' => [],
     ];
 
     /**
@@ -67,6 +75,13 @@ final readonly class GrammarConfig
      * @var array<string, true>
      */
     public array $propertyNames;
+
+    /**
+     * The soft keywords, folded like the lookup.
+     *
+     * @var array<string, true>
+     */
+    public array $softKeywordNames;
 
     /**
      * @param list<string>               $keywords
@@ -89,6 +104,14 @@ final readonly class GrammarConfig
      * @param bool                       $lifetimes        `'a` is a label (Rust lifetime) unless it closes as a character literal `'a'`
      * @param bool                       $macroBang        a name directly followed by `!` and a bracket is a call (Rust `println!(…)`, `vec![…]`)
      * @param string                     $rawStringPrefix  the letter before a raw string: with 'r', `r"…"` and `r#"…"#` (any number of `#`) have no escapes
+     * @param list<string>               $softKeywords     words that are keywords only when they open a block statement — first on a line that ends with `:` (Python `match`, `case`)
+     * @param bool                       $upperCaseConstants with $capitalizedTypes: a name of two or more bytes without a lowercase letter is a constant (`TAX_RATE`), not a type
+     * @param bool                       $memberProperties a name after a single dot that is not called is a property (`point.x`)
+     * @param bool                       $selectors        CSS: `.name`, `#name`, `:name` and bare names before a rule's `{` are selectors, `--name` is a variable, and any name before a colon in a declaration is a property
+     * @param bool                       $decorators       `@name` (and `@a.b`) where no value precedes it on the line is an annotation
+     * @param bool                       $keywordArguments a name directly followed by a single `=`, after `(` or `,`, is an argument name (Python `key=value`)
+     * @param list<string>               $memberKeywords   keywords that stay keywords after a dot (Rust `.await`); every other name there is a member
+     * @param list<string>               $typeDeclarators  keywords after which the next name is a type, there and wherever it appears later (Go `type`)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -118,6 +141,14 @@ final readonly class GrammarConfig
         public bool $lifetimes = self::DEFAULTS['lifetimes'],
         public string $rawStringPrefix = self::DEFAULTS['rawStringPrefix'],
         public bool $macroBang = self::DEFAULTS['macroBang'],
+        array $softKeywords = self::DEFAULTS['softKeywords'],
+        public bool $upperCaseConstants = self::DEFAULTS['upperCaseConstants'],
+        public bool $memberProperties = self::DEFAULTS['memberProperties'],
+        public bool $selectors = self::DEFAULTS['selectors'],
+        public bool $decorators = self::DEFAULTS['decorators'],
+        public bool $keywordArguments = self::DEFAULTS['keywordArguments'],
+        public array $typeDeclarators = self::DEFAULTS['typeDeclarators'],
+        public array $memberKeywords = self::DEFAULTS['memberKeywords'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -138,6 +169,9 @@ final readonly class GrammarConfig
         self::assertTokens('stringDelimiters', $stringDelimiters, singleByte: true);
         self::assertTokens('multilineStrings', $multilineStrings);
         self::assertTokens('rawStrings', $rawStrings);
+        self::assertTokens('softKeywords', $softKeywords);
+        self::assertTokens('typeDeclarators', $typeDeclarators);
+        self::assertTokens('memberKeywords', $memberKeywords);
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }
@@ -168,6 +202,7 @@ final readonly class GrammarConfig
             $lookup[$fold($word)] ??= TokenKind::Property;
         }
         $this->propertyNames = $propertyNames;
+        $this->softKeywordNames = array_fill_keys(array_map($fold, $softKeywords), true);
         $this->lookup = $lookup;
     }
 

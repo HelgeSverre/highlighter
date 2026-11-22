@@ -40,6 +40,7 @@ final class Configs
             stringDelimiters: ['"', "'"],
             multilineStrings: ['`'],
             regexLiterals: true,
+            decorators: true,
         );
     }
 
@@ -77,6 +78,7 @@ final class Configs
             multilineStrings: ['`'],
             regexLiterals: true,
             jsx: $jsx,
+            decorators: true,
         );
     }
 
@@ -128,6 +130,7 @@ final class Configs
             hexColors: true,
             rawArguments: ['url'],
             functionCalls: true,
+            selectors: true,
         );
     }
 
@@ -154,6 +157,7 @@ final class Configs
             stringDelimiters: ['"', "'"],
             multilineStrings: ["'''", '"""'],
             capitalizedTypes: true,
+            decorators: true,
         );
     }
 
@@ -161,8 +165,8 @@ final class Configs
     {
         return new GrammarConfig(
             keywords: self::words('
-                and as assert async await break case class continue def del elif else except
-                finally for from global if import in is lambda match nonlocal not or pass
+                and as assert async await break class continue def del elif else except
+                finally for from global if import in is lambda nonlocal not or pass
                 raise return try while with yield
             '),
             types: self::words('
@@ -185,6 +189,11 @@ final class Configs
             multilineStrings: ['"""', "'''"],
             numberSuffixes: 'jJ',
             capitalizedTypes: true,
+            // `match` and `case` are names everywhere except at the head of their statements.
+            softKeywords: ['match', 'case'],
+            upperCaseConstants: true,
+            decorators: true,
+            keywordArguments: true,
         );
     }
 
@@ -209,6 +218,7 @@ final class Configs
             // A raw string has no escapes: `C:\` ends at its backtick.
             rawStrings: ['`'],
             numberSuffixes: 'i',
+            typeDeclarators: ['type'],
         );
     }
 
@@ -238,6 +248,8 @@ final class Configs
             // 1u8, 2.5f64, 10usize
             numberSuffixes: 'iusizef0123456789',
             capitalizedTypes: true,
+            upperCaseConstants: true,
+            memberKeywords: ['await'],
         );
     }
 
@@ -273,6 +285,8 @@ final class Configs
             functionCalls: false,
             caseSensitive: false,
             numberSuffixes: '',
+            // `o.total` stays plain like every other column name.
+            memberProperties: false,
         );
     }
 }

@@ -16,7 +16,8 @@
     "require-dev": {
         "carthage-software/mago": "1.60.2",
         "pestphp/pest": "^3.0",
-        "phpbench/phpbench": "^1.2"
+        "phpbench/phpbench": "^1.2",
+        "tempest/highlight": "^2.30"
     },
     "autoload": {
         "psr-4": {
@@ -32,6 +33,7 @@
     "scripts": {
         "test": "pest",
         "bench": "phpbench run --report=default",
+        "compare": "@php bench/compare.php",
         "format": "mago fmt",
         "format:check": "mago fmt --check",
         "lint": "mago lint",

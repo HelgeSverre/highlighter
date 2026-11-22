@@ -11,7 +11,7 @@ test('blade tokenizes', function (string $code, string $expected) {
 })->with([
     'echoes: the delimiters are punctuation, the expression is PHP' => [
         '<p>{{ $user->name }} {!! $html !!} {{{ $old }}}</p>',
-        'punctuation:< | tag:p | punctuation:> | punctuation:{{ | variable:$user | operator:-> | punctuation:}} | punctuation:{!! | variable:$html | punctuation:!!} | punctuation:{{{ | variable:$old | punctuation:}}} | punctuation:< | punctuation:/ | tag:p | punctuation:>',
+        'punctuation:< | tag:p | punctuation:> | punctuation:{{ | variable:$user | operator:-> | property:name | punctuation:}} | punctuation:{!! | variable:$html | punctuation:!!} | punctuation:{{{ | variable:$old | punctuation:}}} | punctuation:< | punctuation:/ | tag:p | punctuation:>',
     ],
     'a comment may span lines and holds no markup or directives' => [
         "{{-- one\ntwo <b> @if --}}<b>",
@@ -43,7 +43,7 @@ test('blade tokenizes', function (string $code, string $expected) {
     ],
     'CSS at-rules in a style element stay CSS, and Blade still works there' => [
         '<style>@media (min-width: 1px) { a { color: {{ $c }} } } @font-face {} @import "x"; @if($x) b {} @endif</style>',
-        'punctuation:< | tag:style | punctuation:> | keyword:@media | punctuation:( | property:min-width | punctuation:: | number:1px | punctuation:) | punctuation:{ | punctuation:{ | property:color | punctuation:: | punctuation:{{ | variable:$c | punctuation:}} | punctuation:} | punctuation:} | keyword:@font-face | punctuation:{ | punctuation:} | keyword:@import | string:"x" | punctuation:; | keyword:@if | punctuation:( | variable:$x | punctuation:) | punctuation:{ | punctuation:} | keyword:@endif | punctuation:< | punctuation:/ | tag:style | punctuation:>',
+        'punctuation:< | tag:style | punctuation:> | keyword:@media | punctuation:( | property:min-width | punctuation:: | number:1px | punctuation:) | punctuation:{ | tag:a | punctuation:{ | property:color | punctuation:: | punctuation:{{ | variable:$c | punctuation:}} | punctuation:} | punctuation:} | keyword:@font-face | punctuation:{ | punctuation:} | keyword:@import | string:"x" | punctuation:; | keyword:@if | punctuation:( | variable:$x | punctuation:) | tag:b | punctuation:{ | punctuation:} | keyword:@endif | punctuation:< | punctuation:/ | tag:style | punctuation:>',
     ],
     'Alpine and Livewire attributes are attributes, not directives' => [
         '<button @click="open = ! open" @keydown.escape="x" wire:click="go" x-on:click.prevent>',

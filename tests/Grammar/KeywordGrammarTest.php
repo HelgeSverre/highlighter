@@ -33,7 +33,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: a keyword after a comment or a spread stays a keyword; only a real member is demoted' => [
         'js',
         "// Done.\nreturn s; [...new Set(b)]; a.return",
-        'comment:// Done. | keyword:return | punctuation:; | punctuation:[ | punctuation:. | punctuation:. | punctuation:. | keyword:new | type:Set | punctuation:( | punctuation:) | punctuation:] | punctuation:; | punctuation:.',
+        'comment:// Done. | keyword:return | punctuation:; | punctuation:[ | punctuation:. | punctuation:. | punctuation:. | keyword:new | type:Set | punctuation:( | punctuation:) | punctuation:] | punctuation:; | punctuation:. | property:return',
     ],
     'js: a regex glued to an operator, at the start of input, and after a keyword' => [
         'js',
@@ -68,17 +68,17 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'css: hex colors are one number, id selectors are not; an unquoted url() is one string' => [
         'css',
         'a { color: #1e90ff; border-color: #ABC; background: url(img/*.png) #0d1117; src: url("a.png"); } #fed, div #add { }',
-        'punctuation:{ | property:color | punctuation:: | number:#1e90ff | punctuation:; | property:border-color | punctuation:: | number:#ABC | punctuation:; | property:background | punctuation:: | function:url | punctuation:( | string:img/*.png | punctuation:) | number:#0d1117 | punctuation:; | punctuation:: | function:url | punctuation:( | string:"a.png" | punctuation:) | punctuation:; | punctuation:} | punctuation:# | punctuation:, | punctuation:# | punctuation:{ | punctuation:}',
+        'tag:a | punctuation:{ | property:color | punctuation:: | number:#1e90ff | punctuation:; | property:border-color | punctuation:: | number:#ABC | punctuation:; | property:background | punctuation:: | function:url | punctuation:( | string:img/*.png | punctuation:) | number:#0d1117 | punctuation:; | property:src | punctuation:: | function:url | punctuation:( | string:"a.png" | punctuation:) | punctuation:; | punctuation:} | punctuation:# | tag:fed | punctuation:, | tag:div | punctuation:# | tag:add | punctuation:{ | punctuation:}',
     ],
     'css: a word that is both a property and a value is classified by position' => [
         'css',
         'a { display: flex; flex: 1; float: left; left : 0; transition: color .2s; }',
-        'punctuation:{ | property:display | punctuation:: | constant:flex | punctuation:; | property:flex | punctuation:: | number:1 | punctuation:; | property:float | punctuation:: | constant:left | punctuation:; | property:left | punctuation:: | number:0 | punctuation:; | property:transition | punctuation:: | property:color | number:.2s | punctuation:; | punctuation:}',
+        'tag:a | punctuation:{ | property:display | punctuation:: | constant:flex | punctuation:; | property:flex | punctuation:: | number:1 | punctuation:; | property:float | punctuation:: | constant:left | punctuation:; | property:left | punctuation:: | number:0 | punctuation:; | property:transition | punctuation:: | property:color | number:.2s | punctuation:; | punctuation:}',
     ],
     'css: a negative number may start with a dot' => [
         'css',
         'a { margin: -.5em; }',
-        'punctuation:{ | property:margin | punctuation:: | number:-.5em | punctuation:; | punctuation:}',
+        'tag:a | punctuation:{ | property:margin | punctuation:: | number:-.5em | punctuation:; | punctuation:}',
     ],
     'js: an escaped delimiter does not end a string, single-line or multi-line' => [
         'js',
@@ -98,7 +98,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'jsx: nested elements, text, attributes and expressions that contain elements' => [
         'jsx',
         "return (\n  <div className=\"a\" onClick={() => go(1)} {...rest}>\n    Hi {user.name}, <b>bold</b> & {list.map((x) => <Item key={x.id} v='1' />)}\n  </div>\n);",
-        "keyword:return | punctuation:( | punctuation:< | tag:div | attr-name:className | operator:= | attr-value:\"a\" | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | number:1 | punctuation:) | punctuation:} | punctuation:{ | punctuation:. | punctuation:. | punctuation:. | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | punctuation:} | punctuation:< | tag:b | punctuation:> | punctuation:</ | tag:b | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | punctuation:( | punctuation:) | operator:=> | punctuation:< | tag:Item | attr-name:key | operator:= | punctuation:{ | punctuation:. | punctuation:} | attr-name:v | operator:= | attr-value:'1' | punctuation:/> | punctuation:) | punctuation:} | punctuation:</ | tag:div | punctuation:> | punctuation:) | punctuation:;",
+        "keyword:return | punctuation:( | punctuation:< | tag:div | attr-name:className | operator:= | attr-value:\"a\" | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | number:1 | punctuation:) | punctuation:} | punctuation:{ | punctuation:. | punctuation:. | punctuation:. | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | property:name | punctuation:} | punctuation:< | tag:b | punctuation:> | punctuation:</ | tag:b | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | punctuation:( | punctuation:) | operator:=> | punctuation:< | tag:Item | attr-name:key | operator:= | punctuation:{ | punctuation:. | property:id | punctuation:} | attr-name:v | operator:= | attr-value:'1' | punctuation:/> | punctuation:) | punctuation:} | punctuation:</ | tag:div | punctuation:> | punctuation:) | punctuation:;",
     ],
     'jsx: fragments, dotted names, comparisons that are not elements, a brace inside a string' => [
         'jsx',
@@ -118,12 +118,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'css: at-rules, properties, constants, units and negative numbers' => [
         'css',
         '@media (min-width: 8px) { .a-b > p { color: red; margin-top: -8px !important; } }',
-        'keyword:@media | punctuation:( | property:min-width | punctuation:: | number:8px | punctuation:) | punctuation:{ | punctuation:. | operator:> | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:; | property:margin-top | punctuation:: | number:-8px | keyword:!important | punctuation:; | punctuation:} | punctuation:}',
+        'keyword:@media | punctuation:( | property:min-width | punctuation:: | number:8px | punctuation:) | punctuation:{ | punctuation:. | tag:a-b | operator:> | tag:p | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:; | property:margin-top | punctuation:: | number:-8px | keyword:!important | punctuation:; | punctuation:} | punctuation:}',
     ],
     'css: functions, percentages, fractions and strings' => [
         'css',
         'a { width: calc(100% - 1.5rem); grid: 1fr 2fr; content: "x"; } /* c */',
-        'punctuation:{ | property:width | punctuation:: | function:calc | punctuation:( | number:100% | number:1.5rem | punctuation:) | punctuation:; | property:grid | punctuation:: | number:1fr | number:2fr | punctuation:; | property:content | punctuation:: | string:"x" | punctuation:; | punctuation:} | comment:/* c */',
+        'tag:a | punctuation:{ | property:width | punctuation:: | function:calc | punctuation:( | number:100% | number:1.5rem | punctuation:) | punctuation:; | property:grid | punctuation:: | number:1fr | number:2fr | punctuation:; | property:content | punctuation:: | string:"x" | punctuation:; | punctuation:} | comment:/* c */',
     ],
     'dart: doc lines and triple-quoted strings' => [
         'dart',
@@ -133,7 +133,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'python: decorators, docstrings, string prefixes, builtins and number forms' => [
         'python',
         "@cache\ndef area(r: float = 1e3) -> None:\n    \"\"\"Doc\n    string.\"\"\"\n    print(f\"{r}\", rb'\\d', len(xs), 0x1F, 1_000, 3j)  # c",
-        "operator:@ | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:\"{r}\" | punctuation:, | string:'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
+        "annotation:@cache | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:\"{r}\" | punctuation:, | string:'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
     ],
     'python: an open string stops at the line break; a triple-quoted one runs on; a member is not a keyword' => [
         'python',
@@ -158,7 +158,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'go: channels, generics and block comments' => [
         'go',
         "/* b */ type Box[T any] struct{ ch chan<- T }\ngo func() { defer close(done) }()",
-        'comment:/* b */ | keyword:type | punctuation:[ | type:any | punctuation:] | keyword:struct | punctuation:{ | keyword:chan | operator:<- | punctuation:} | keyword:go | keyword:func | punctuation:( | punctuation:) | punctuation:{ | keyword:defer | function:close | punctuation:( | punctuation:) | punctuation:} | punctuation:( | punctuation:)',
+        'comment:/* b */ | keyword:type | type:Box | punctuation:[ | type:any | punctuation:] | keyword:struct | punctuation:{ | keyword:chan | operator:<- | punctuation:} | keyword:go | keyword:func | punctuation:( | punctuation:) | punctuation:{ | keyword:defer | function:close | punctuation:( | punctuation:) | punctuation:} | punctuation:( | punctuation:)',
     ],
     'rust: lifetimes versus character literals' => [
         'rust',
@@ -198,12 +198,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'css: hex colors have 3, 4, 6 or 8 digits; an id at the start of the input is a selector' => [
         'css',
         '#fed, a { color: #abcd; b: #abcdef12 #abcde #ab; }',
-        'punctuation:# | punctuation:, | punctuation:{ | property:color | punctuation:: | number:#abcd | punctuation:; | punctuation:: | number:#abcdef12 | punctuation:# | punctuation:# | punctuation:; | punctuation:}',
+        'punctuation:# | tag:fed | punctuation:, | tag:a | punctuation:{ | property:color | punctuation:: | number:#abcd | punctuation:; | property:b | punctuation:: | number:#abcdef12 | punctuation:# | punctuation:# | punctuation:; | punctuation:}',
     ],
     'css: a quoted url is an ordinary string, and an open url( at the end of input is harmless' => [
         'css',
         'a{b:url("x/*.png")} url(',
-        'punctuation:{ | punctuation:: | function:url | punctuation:( | string:"x/*.png" | punctuation:) | punctuation:} | function:url | punctuation:(',
+        'tag:a | punctuation:{ | property:b | punctuation:: | function:url | punctuation:( | string:"x/*.png" | punctuation:) | punctuation:} | function:url | punctuation:(',
     ],
     'js: a slash with no closing slash on the line is a division, also at the end of input' => [
         'js',
@@ -214,6 +214,76 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'js',
         'x = 1e',
         'operator:= | number:1',
+    ],
+    'python: match and case are keywords only at the head of their statement' => [
+        'python',
+        "match = ORDER.match(line)\nif match is None: pass\nname = match[\"c\"]\nmatch command:\n    case [\"go\", x]:  # move\n        case = 1\n    case _:\n        match(a, b)\nmatch (a, b):\n    pass\nmatch: int = 3",
+        'operator:= | constant:ORDER | punctuation:. | function:match | punctuation:( | punctuation:) | keyword:if | keyword:is | constant:None | operator:: | keyword:pass | operator:= | punctuation:[ | string:"c" | punctuation:] | keyword:match | operator:: | keyword:case | punctuation:[ | string:"go" | punctuation:, | punctuation:] | operator:: | comment:# move | operator:= | number:1 | keyword:case | operator:: | function:match | punctuation:( | punctuation:, | punctuation:) | keyword:match | punctuation:( | punctuation:, | punctuation:) | operator:: | keyword:pass | operator:: | type:int | operator:= | number:3',
+    ],
+    'python: a name without a lowercase letter is a constant; a single capital is still a type' => [
+        'python',
+        "TAX_RATE = 0.25\nx = Path(A) + T + HTTP2_PORT + Foo.BAR + _PRIVATE",
+        'constant:TAX_RATE | operator:= | number:0.25 | operator:= | type:Path | punctuation:( | type:A | punctuation:) | operator:+ | type:T | operator:+ | constant:HTTP2_PORT | operator:+ | type:Foo | punctuation:. | constant:BAR | operator:+',
+    ],
+    'python: a decorator may be dotted; an at sign after a value is the matrix operator' => [
+        'python',
+        "@app.route(\"/\")\n@property\ndef f(): return a @ b @c",
+        'annotation:@app.route | punctuation:( | string:"/" | punctuation:) | annotation:@property | keyword:def | function:f | punctuation:( | punctuation:) | operator:: | keyword:return | operator:@ | operator:@',
+    ],
+    'python: argument names before a single equals sign; members that are not called are properties' => [
+        'python',
+        "sorted(xs, key=len, reverse=True)\ndef f(a, b=2): x = 1; y=2\nf(a == b, c=d,\n  e=1)\nself.orders.append(o.total)",
+        'function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | function:len | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | keyword:def | function:f | punctuation:( | punctuation:, | variable:b | operator:= | number:2 | punctuation:) | operator:: | operator:= | number:1 | punctuation:; | operator:= | number:2 | function:f | punctuation:( | operator:== | punctuation:, | variable:c | operator:= | punctuation:, | variable:e | operator:= | number:1 | punctuation:) | punctuation:. | property:orders | punctuation:. | function:append | punctuation:( | punctuation:. | property:total | punctuation:)',
+    ],
+    'js: decorators, properties and optional chaining' => [
+        'js',
+        "@Component({a: 1}) class A { @Input() name; x = a.b.c(d?.e, f.g); h = i@j }\nobj\n  .prop",
+        'annotation:@Component | punctuation:( | punctuation:{ | operator:: | number:1 | punctuation:} | punctuation:) | keyword:class | type:A | punctuation:{ | annotation:@Input | punctuation:( | punctuation:) | punctuation:; | operator:= | punctuation:. | property:b | punctuation:. | function:c | punctuation:( | operator:? | punctuation:. | property:e | punctuation:, | punctuation:. | property:g | punctuation:) | punctuation:; | operator:= | operator:@ | punctuation:} | punctuation:. | property:prop',
+    ],
+    'ts: a parameter decorator; a capitalized member is still a type' => [
+        'ts',
+        'constructor(@Inject(T) private x: X) { this.x.y = p.length; A.B.c }',
+        'function:constructor | punctuation:( | annotation:@Inject | punctuation:( | type:T | punctuation:) | keyword:private | operator:: | type:X | punctuation:) | punctuation:{ | keyword:this | punctuation:. | property:x | punctuation:. | property:y | operator:= | punctuation:. | property:length | punctuation:; | type:A | punctuation:. | type:B | punctuation:. | property:c | punctuation:}',
+    ],
+    'dart: annotations and properties' => [
+        'dart',
+        "@override\nWidget build(c) => w.child;",
+        'annotation:@override | type:Widget | function:build | punctuation:( | punctuation:) | operator:=> | punctuation:. | property:child | punctuation:;',
+    ],
+    'go: a declared type is a type wherever it appears later, but not as a member or inside a comment' => [
+        'go',
+        "type entry struct { v int }\nvar e entry = entry{1}; m := map[string]entry{}; x.entry; type ID = string; var i ID\n// type of thing\nfunc (c *Cache) Get() { c.hits++; fmt.Println(c.mu) }",
+        'keyword:type | type:entry | keyword:struct | punctuation:{ | type:int | punctuation:} | keyword:var | type:entry | operator:= | type:entry | punctuation:{ | number:1 | punctuation:} | punctuation:; | operator::= | keyword:map | punctuation:[ | type:string | punctuation:] | type:entry | punctuation:{ | punctuation:} | punctuation:; | punctuation:. | property:entry | punctuation:; | keyword:type | type:ID | operator:= | type:string | punctuation:; | keyword:var | type:ID | comment:// type of thing | keyword:func | punctuation:( | operator:* | punctuation:) | function:Get | punctuation:( | punctuation:) | punctuation:{ | punctuation:. | property:hits | operator:++ | punctuation:; | punctuation:. | function:Println | punctuation:( | punctuation:. | property:mu | punctuation:) | punctuation:}',
+    ],
+    'go: a grouped type declaration is not learned' => [
+        'go',
+        "type (\n\tA int\n)\nvar a A",
+        'keyword:type | punctuation:( | type:int | punctuation:) | keyword:var',
+    ],
+    'rust: screaming constants, fields, and await after a dot' => [
+        'rust',
+        'const MAX_LEN: usize = 8; let v: Vec<T> = self.items.iter().collect(); fut.await; A',
+        'keyword:const | constant:MAX_LEN | operator:: | type:usize | operator:= | number:8 | punctuation:; | keyword:let | operator:: | type:Vec | operator:< | type:T | operator:> | operator:= | keyword:self | punctuation:. | property:items | punctuation:. | function:iter | punctuation:( | punctuation:) | punctuation:. | function:collect | punctuation:( | punctuation:) | punctuation:; | punctuation:. | keyword:await | punctuation:; | type:A',
+    ],
+    'sql: a dotted column stays plain' => [
+        'sql',
+        'select o.total from orders o',
+        'keyword:select | punctuation:. | keyword:from',
+    ],
+    'css: selectors, custom properties and unlisted property names' => [
+        'css',
+        ":root {\n  --accent: #4f9dff;\n}\n.card > .title, h1#main:hover::before, a:not(.x) {\n  scroll-behavior: smooth;\n  color: var(--accent);\n  &:focus-visible { outline: none }\n}\nbody{margin:0}\ninput[type=text], ul li { color:red }",
+        'punctuation:: | tag:root | punctuation:{ | variable:--accent | punctuation:: | number:#4f9dff | punctuation:; | punctuation:} | punctuation:. | tag:card | operator:> | punctuation:. | tag:title | punctuation:, | tag:h1 | punctuation:# | tag:main | punctuation:: | tag:hover | punctuation:: | punctuation:: | tag:before | punctuation:, | tag:a | punctuation:: | tag:not | punctuation:( | punctuation:. | tag:x | punctuation:) | punctuation:{ | property:scroll-behavior | punctuation:: | punctuation:; | property:color | punctuation:: | function:var | punctuation:( | variable:--accent | punctuation:) | punctuation:; | punctuation:& | punctuation:: | tag:focus-visible | punctuation:{ | property:outline | punctuation:: | constant:none | punctuation:} | punctuation:} | tag:body | punctuation:{ | property:margin | punctuation:: | number:0 | punctuation:} | tag:input | attr-name:type | operator:= | constant:text | punctuation:, | tag:ul | tag:li | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:}',
+    ],
+    'css: an at-rule prelude holds no selectors; the rules inside it do' => [
+        'css',
+        "@media (min-width: 768px) and (prefers-color-scheme: dark) { div { display: grid } }\n@keyframes spin { from { opacity: 0 } 50% { top: 1px } }\n@font-face { font-family: \"X\"; src: url(a.woff) }",
+        'keyword:@media | punctuation:( | property:min-width | punctuation:: | number:768px | punctuation:) | type:and | punctuation:( | property:prefers-color-scheme | punctuation:: | punctuation:) | punctuation:{ | tag:div | punctuation:{ | property:display | punctuation:: | constant:grid | punctuation:} | punctuation:} | keyword:@keyframes | punctuation:{ | type:from | punctuation:{ | property:opacity | punctuation:: | number:0 | punctuation:} | number:50% | punctuation:{ | property:top | punctuation:: | number:1px | punctuation:} | punctuation:} | keyword:@font-face | punctuation:{ | property:font-family | punctuation:: | string:"X" | punctuation:; | property:src | punctuation:: | function:url | punctuation:( | string:a.woff | punctuation:) | punctuation:}',
+    ],
+    'css: a declaration left open at the end of input' => [
+        'css',
+        'a { color: red; b: c',
+        'tag:a | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:; | property:b | punctuation::',
     ],
 ]);
 

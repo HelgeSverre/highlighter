@@ -95,6 +95,9 @@ final class KeywordGrammar implements Grammar
         $keywordEnd = -1;
         // A failed regex attempt found no closing slash before this offset; don't rescan.
         $noRegexBefore = 0;
+        // Names declared as types so far (after a type declarator such as Go `type`), and where the next one is expected.
+        $declared = [];
+        $declareAt = -1;
         $maxOpener = 0;
         foreach ($this->commentOpeners as $opener) {
             $maxOpener = max($maxOpener, strlen($opener));
@@ -146,9 +149,15 @@ final class KeywordGrammar implements Grammar
                 $word = substr($code, $pos, $wordLen);
                 // `map.get(k)`: a name directly after a single dot is a member (`...rest` is not).
                 $isMember = $pos > 0 && $code[$pos - 1] === '.' && ($code[$pos - 2] ?? '') !== '.';
-                $kind = $this->classify($word, $code, $pos + $wordLen, $isMember);
+                if ($pos === $declareAt) {
+                    $declared[$word] = true;
+                }
+                $kind = array_key_exists($word, $declared) && ! $isMember ? TokenKind::Type : $this->classify($word, $code, $pos, $pos + $wordLen, $isMember);
                 $out->write($kind, $word);
                 $pos += $wordLen;
+                if ($kind === TokenKind::Keyword && $cfg->typeDeclarators !== [] && in_array($word, $cfg->typeDeclarators, true)) {
+                    $declareAt = $pos + strspn($code, " \t", $pos);
+                }
                 if ($kind === TokenKind::Keyword && $cfg->regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                     $keywordEnd = $pos;
                 }
@@ -167,6 +176,19 @@ final class KeywordGrammar implements Grammar
                     $pos += $numLen;
                     continue;
                 }
+            }
+
+            // A decorator: `@name` or `@module.name` where no value precedes it on the line.
+            if ($char === '@' && $cfg->decorators && str_contains($identStart, $code[$pos + 1] ?? ' ') && $this->decoratorMayStart($code, $pos)) {
+                $end = $pos + 1;
+                do {
+                    $end += strspn($code, $ident, $end);
+                    $dotted = ($code[$end] ?? '') === '.' && str_contains($identStart, $code[$end + 1] ?? ' ');
+                    $end += $dotted ? 1 : 0;
+                } while ($dotted);
+                $out->write(TokenKind::Annotation, substr($code, $pos, $end - $pos));
+                $pos = $end;
+                continue;
             }
 
             // A JSX element: `<Name`, `<>` or `<name-with-dash` where a value is expected.
@@ -546,9 +568,16 @@ final class KeywordGrammar implements Grammar
         return $before < 0 || str_contains('{};', $code[$before]);
     }
 
-    private function classify(string $word, string $code, int $after, bool $isMember): TokenKind
+    private function classify(string $word, string $code, int $start, int $after, bool $isMember): TokenKind
     {
         $cfg = $this->config;
+
+        if ($cfg->selectors) {
+            $kind = $this->classifyCss($word, $code, $start, $after, $isMember);
+            if ($kind !== null) {
+                return $kind;
+            }
+        }
 
         // `map.get(k)`, `p.catch(e)`: a member is never a keyword.
         if (! $isMember) {
@@ -561,11 +590,28 @@ final class KeywordGrammar implements Grammar
             if ($kind !== null) {
                 return $kind;
             }
+            if ($cfg->softKeywordNames !== [] && array_key_exists($key, $cfg->softKeywordNames) && $this->opensBlock($code, $start, $after)) {
+                return TokenKind::Keyword;
+            }
+            // `sorted(xs, key=len)`: an argument name, never `a == b` and never an assignment.
+            if ($cfg->keywordArguments && ($code[$after] ?? '') === '=' && ($code[$after + 1] ?? '') !== '=') {
+                $before = $this->previousSignificant($code, $start);
+                if ($before >= 0 && ($code[$before] === '(' || $code[$before] === ',')) {
+                    return TokenKind::Variable;
+                }
+            }
+        } elseif ($cfg->memberKeywords !== [] && in_array($word, $cfg->memberKeywords, true)) {
+            return TokenKind::Keyword;
         }
 
         // A capitalized name is a type/constructor even when called (`new Widget()`),
         // so this wins over the function-call heuristic below.
         if ($cfg->capitalizedTypes && $word[0] >= 'A' && $word[0] <= 'Z') {
+            // `MAX_SIZE`, `PI`: no lowercase letter in two or more bytes.
+            if ($cfg->upperCaseConstants && ($after - $start) > 1 && strcspn($word, 'abcdefghijklmnopqrstuvwxyz') === ($after - $start)) {
+                return TokenKind::Constant;
+            }
+
             return TokenKind::Type;
         }
 
@@ -581,7 +627,103 @@ final class KeywordGrammar implements Grammar
             }
         }
 
-        return TokenKind::Plain;
+        return $isMember && $cfg->memberProperties ? TokenKind::Property : TokenKind::Plain;
+    }
+
+    /**
+     * CSS names that the word lists cannot place: custom properties, selectors, and
+     * property names the config does not list. Null leaves the word to the lists.
+     */
+    private function classifyCss(string $word, string $code, int $start, int $after, bool $isMember): ?TokenKind
+    {
+        // `--accent: …` and `var(--accent)`.
+        if ($word[0] === '-' && ($word[1] ?? '') === '-') {
+            return TokenKind::Variable;
+        }
+        if ($word[0] === '@' || $word[0] === '!') {
+            return null;
+        }
+        // `.card`: nothing else in a stylesheet follows a dot.
+        if ($isMember) {
+            return TokenKind::Tag;
+        }
+        // `input[type=text]`.
+        if ($start > 0 && $code[$start - 1] === '[') {
+            return TokenKind::AttributeName;
+        }
+
+        // A listed word keeps its meaning unless it is marked as a selector part: `a:hover`, `#main`.
+        $listed = array_key_exists(strtolower($word), $this->config->lookup);
+        if ($listed && ! str_contains('#:', $code[$start - 1] ?? ' ')) {
+            return null;
+        }
+        // `body`, `li`, and the marked parts above, when a rule's `{` follows.
+        if ($this->opensRule($code, $start, $after)) {
+            return TokenKind::Tag;
+        }
+
+        // `scroll-behavior: smooth`: an unlisted name before the colon of a declaration.
+        return ! $listed && ($code[$after + strspn($code, " \t", $after)] ?? '') === ':' ? TokenKind::Property : null;
+    }
+
+    /**
+     * Whether the name at $start…$end is part of a selector: the next structural byte
+     * is the `{` of a rule, and the statement is not an at-rule (`@media (…) {`).
+     */
+    private function opensRule(string $code, int $start, int $end): bool
+    {
+        $next = $end + strcspn($code, '{};', $end, 200);
+        if (($code[$next] ?? '') !== '{') {
+            return false;
+        }
+
+        $from = max(0, $start - 200);
+        $before = substr($code, $from, $start - $from);
+        $cut = max(strrpos($before, '{'), strrpos($before, '}'), strrpos($before, ';'));
+        $first = $cut === false ? 0 : $cut + 1;
+        $first += strspn($before, " \t\n\r", $first);
+
+        return ($before[$first] ?? '') !== '@';
+    }
+
+    /**
+     * Whether a soft keyword at $start opens a block statement: it is the first word
+     * on its line, a subject follows it, and the line ends with a colon
+     * (`match command:`), so `match = pattern.match(line)` stays a name.
+     */
+    private function opensBlock(string $code, int $start, int $after): bool
+    {
+        $lineStart = $start;
+        while ($lineStart > 0 && ($code[$lineStart - 1] === ' ' || $code[$lineStart - 1] === "\t")) {
+            $lineStart--;
+        }
+        if ($lineStart > 0 && $code[$lineStart - 1] !== "\n") {
+            return false;
+        }
+
+        $next = $code[$after + strspn($code, " \t", $after)] ?? "\n";
+        if (str_contains("=.,:)]\n", $next)) {
+            return false;
+        }
+
+        $line = substr($code, $after, strcspn($code, "\n", $after));
+        $comment = strrpos($line, '#');
+        if ($comment !== false && str_ends_with(rtrim(substr($line, 0, $comment)), ':')) {
+            return true;
+        }
+
+        return str_ends_with(rtrim($line), ':');
+    }
+
+    /** Whether an `@` at $pos can open a decorator: nothing that ends a value precedes it on its line. */
+    private function decoratorMayStart(string $code, int $pos): bool
+    {
+        $before = $pos - 1;
+        while ($before >= 0 && ($code[$before] === ' ' || $code[$before] === "\t")) {
+            $before--;
+        }
+
+        return $before < 0 || ! str_contains($this->identChars . ')]}"\'`', $code[$before]);
     }
 
     /**

@@ -281,6 +281,14 @@ The `GrammarConfig` constructor accepts these parameters:
 | `lifetimes`            | `bool`                       | `'a` is a label unless it closes as a character `'a'` (Rust)? | `false` |
 | `rawStringPrefix`      | `string`                     | Letter before a raw string: `r"…"`, `r#"…"#` | `''`      |
 | `macroBang`            | `bool`                       | A name followed by `!` and a bracket is a call (`vec![…]`)? | `false` |
+| `softKeywords`         | `list<string>`               | Keywords only when first on a line that ends with `:` (Python `match`, `case`) | `[]` |
+| `upperCaseConstants`   | `bool`                       | With `capitalizedTypes`: a name of two or more bytes with no lowercase letter is a constant (`TAX_RATE`)? | `false` |
+| `memberProperties`     | `bool`                       | A name after a single dot that is not called is a property (`point.x`)? | `true` |
+| `memberKeywords`       | `list<string>`               | Keywords that stay keywords after a dot (Rust `.await`) | `[]` |
+| `decorators`           | `bool`                       | `@name` and `@a.b` are annotations where no value precedes them on the line? | `false` |
+| `keywordArguments`     | `bool`                       | A name directly before a single `=`, after `(` or `,`, is an argument name (`key=len`)? | `false` |
+| `typeDeclarators`      | `list<string>`               | Keywords after which the next name is a type, there and wherever it appears later (Go `type`) | `[]` |
+| `selectors`            | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names? | `false` |
 
 ## TokenKind Reference
 

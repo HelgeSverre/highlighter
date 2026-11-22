@@ -152,6 +152,9 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 - **`LanguageRegistry::detect()`** matches the longest registered extension, so `view.blade.php` is Blade.
 - **TSX generic arrow functions** (`<T,>(x) => …`, `<T extends U>(…)`, `<T = D>(…)`) are no longer read as elements.
 - **Demo**: xterm.js is served from `public/assets/` by the demo itself; `tests/DemoTest.php` runs the page as a request (routing, input guards, every language's example, renderers, assets).
+- **Compared with tempest/highlight** (`composer compare`, `bench/compare.php`): per character, which text each library colors on the `examples/` samples. It found two wrong classes and four kinds of name left plain, all fixed through new `GrammarConfig` options:
+  - wrong: Python `match`/`case` were keywords everywhere (`match = pattern.match(line)`), now `softKeywords`: only first on a line that ends with a colon; Python and Rust `ALL_CAPS` names were types, now constants (`upperCaseConstants`).
+  - plain before: members that are not called (`point.x`, `$order->amount`) are properties (`memberProperties`, on by default, off for SQL; Rust keeps `.await` a keyword through `memberKeywords`); PHP named arguments (`radius: 2.5`) and Python keyword arguments (`key=len`, `keywordArguments`) are variables; decorators (`@app.route`, `@Component`, `@override`) are annotations (`decorators`); a Go name declared with `type` is a type from there on (`typeDeclarators`); CSS selectors, `--custom` properties and unlisted property names (`selectors`).
 
 ### Unresolved
 
@@ -161,6 +164,11 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | YAML multi-line plain scalars are read line by line | a continuation line that looks like a number or a key is coloured as one | needs the parser's indentation context |
 | Blade: an unknown `@name` in text is a directive | `@handle` in prose is coloured as a keyword | custom directives are indistinguishable from mentions |
 | Shell: only the leading literal run of a word is classified | the tail of `"$dir"/run` is plain | word assembly needs a second pass |
+| TypeScript: a declared name before a type annotation is plain | `readonly x: number`, `(other: Point)`, `{ x: 0 }` have no color on the name | a name before a colon is also a ternary branch, a label and a `case`; telling them apart needs a parser |
+| Go: a type is learned only from `type Name` | a grouped `type ( … )` declaration, or a use above the declaration, is plain | one pass, no symbol table |
+| Python, Rust: an all-capitals class name is a constant | `HTTP::get()` reads as a constant | spelling is the only evidence |
+| SQL: table aliases and column names are plain | less color than tempest/highlight on queries | every identifier would be colored; chosen as noise |
+| Shell: option patterns in `case` (`-h\|--help)`) are plain | less color than tempest/highlight there | not done |
 
 Not a gap: `SpanRenderer` fed directly emits no empty last line for a trailing newline. That is the intended line model (a newline ends a line), pinned by a test.
 

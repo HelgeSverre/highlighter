@@ -181,6 +181,11 @@ final class PhpLexer implements Grammar
         $last = str_contains($text, '\\') ? substr(strrchr($text, '\\') ?: $text, 1) : $text;
         $lower = strtolower($last);
 
+        // A named argument: `new Circle(radius: 2.5)`.
+        if ($this->isNamedArgument($tokens, $index)) {
+            return TokenKind::Variable;
+        }
+
         $called = $this->nextSignificantChar($tokens, $index) === '(';
 
         // What the name follows decides more than how it is spelled: `->string()` is a
@@ -189,6 +194,11 @@ final class PhpLexer implements Grammar
         if ($before === T_OBJECT_OPERATOR || $before === T_NULLSAFE_OBJECT_OPERATOR || $before === T_DOUBLE_COLON || $before === T_FUNCTION) {
             if ($called) {
                 return TokenKind::Function;
+            }
+
+            // $order->amount, $user?->name.
+            if ($before === T_OBJECT_OPERATOR || $before === T_NULLSAFE_OBJECT_OPERATOR) {
+                return TokenKind::Property;
             }
 
             // Foo::BAR, Suit::Hearts — a constant or enum case reads as a type-level name.
@@ -209,6 +219,32 @@ final class PhpLexer implements Grammar
         }
 
         return TokenKind::Plain;
+    }
+
+    /**
+     * Whether the name at $index is followed by a single colon and follows `(` or `,`.
+     * A ternary branch follows `?`, a case label follows `case`, a goto label follows `;`.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function isNamedArgument(array $tokens, int $index): bool
+    {
+        $trivia = [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT];
+
+        $next = $index + 1;
+        while (is_array($tokens[$next] ?? null) && in_array($tokens[$next][0], $trivia, true)) {
+            $next++;
+        }
+        if (($tokens[$next] ?? null) !== ':') {
+            return false;
+        }
+
+        $before = $index - 1;
+        while (is_array($tokens[$before] ?? null) && in_array($tokens[$before][0], $trivia, true)) {
+            $before--;
+        }
+
+        return ($tokens[$before] ?? null) === '(' || ($tokens[$before] ?? null) === ',';
     }
 
     private function classifyLiteral(string $text): TokenKind

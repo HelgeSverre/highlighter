@@ -20,7 +20,7 @@ test('php tokenizes', function (string $code, string $expected) {
     ],
     'calls are functions; members are not types even when named like one' => [
         '<?php strlen($s); $q->string("n"); Foo::bar(); $o->int;',
-        'annotation:<?php  | function:strlen | punctuation:( | variable:$s | punctuation:) | punctuation:; | variable:$q | operator:-> | function:string | punctuation:( | string:"n" | punctuation:) | punctuation:; | type:Foo | operator::: | function:bar | punctuation:( | punctuation:) | punctuation:; | variable:$o | operator:-> | punctuation:;',
+        'annotation:<?php  | function:strlen | punctuation:( | variable:$s | punctuation:) | punctuation:; | variable:$q | operator:-> | function:string | punctuation:( | string:"n" | punctuation:) | punctuation:; | type:Foo | operator::: | function:bar | punctuation:( | punctuation:) | punctuation:; | variable:$o | operator:-> | property:int | punctuation:;',
     ],
     'interpolation inside a double-quoted string' => [
         '<?php $m = "hi $name {$a[0]}";',
@@ -44,7 +44,7 @@ test('php tokenizes', function (string $code, string $expected) {
     ],
     'members named like types are members; qualified names classify by their last segment' => [
         '<?php "$a[0]"; Foo::string(); $a?->int; \\App\\int $x; namespace\\Foo::A;',
-        'annotation:<?php  | string:" | variable:$a | punctuation:[ | number:0 | punctuation:] | string:" | punctuation:; | type:Foo | operator::: | function:string | punctuation:( | punctuation:) | punctuation:; | variable:$a | operator:?-> | punctuation:; | type:\\App\\int | variable:$x | punctuation:; | type:namespace\\Foo | operator::: | type:A | punctuation:;',
+        'annotation:<?php  | string:" | variable:$a | punctuation:[ | number:0 | punctuation:] | string:" | punctuation:; | type:Foo | operator::: | function:string | punctuation:( | punctuation:) | punctuation:; | variable:$a | operator:?-> | property:int | punctuation:; | type:\\App\\int | variable:$x | punctuation:; | type:namespace\\Foo | operator::: | type:A | punctuation:;',
     ],
     'an open tag inside a string or comment does not end snippet mode' => [
         'echo "<?php"; // <?= x',
@@ -55,6 +55,14 @@ test('php tokenizes', function (string $code, string $expected) {
     'class names after ::, new, instanceof, extends and implements — with comments in between' => [
         '<?php class A extends B implements C, D {} $x = new /* c */ Foo(); $x instanceof Bar; Baz::QUX; qux::quux; #[Attr] fn () => Foo::make();',
         'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | type:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
+    ],
+    'properties: after an arrow, nullsafe, inside a string, and through an index' => [
+        '<?php $order->amount; $a?->b->c(); "x $o->p y"; Foo::$bar; $x::y; $o->{$k}; $this->items[0]->name;',
+        'annotation:<?php  | variable:$order | operator:-> | property:amount | punctuation:; | variable:$a | operator:?-> | property:b | operator:-> | function:c | punctuation:( | punctuation:) | punctuation:; | string:" | string:x  | variable:$o | operator:-> | property:p | string: y | string:" | punctuation:; | type:Foo | operator::: | variable:$bar | punctuation:; | variable:$x | operator::: | punctuation:; | variable:$o | operator:-> | punctuation:{ | variable:$k | punctuation:} | punctuation:; | variable:$this | operator:-> | property:items | punctuation:[ | number:0 | punctuation:] | operator:-> | property:name | punctuation:;',
+    ],
+    'named arguments: a name before a single colon, after a parenthesis or comma; not a ternary, case or label' => [
+        '<?php new Circle(radius: 2.5, /* c */ name : "x"); f($a ? FOO : BAR); switch ($x) { case FOO: break; } end: goto end; A::b(c: 1);',
+        'annotation:<?php  | keyword:new | type:Circle | punctuation:( | variable:radius | operator:: | number:2.5 | punctuation:, | comment:/* c */ | variable:name | operator:: | string:"x" | punctuation:) | punctuation:; | function:f | punctuation:( | variable:$a | operator:? | type:FOO | operator:: | type:BAR | punctuation:) | punctuation:; | keyword:switch | punctuation:( | variable:$x | punctuation:) | punctuation:{ | keyword:case | type:FOO | operator:: | keyword:break | punctuation:; | punctuation:} | operator:: | keyword:goto | punctuation:; | type:A | operator::: | function:b | punctuation:( | variable:c | operator:: | number:1 | punctuation:) | punctuation:;',
     ],
 ]);
 

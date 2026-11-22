@@ -29,7 +29,7 @@ test('markup tokenizes', function (string $language, string $code, string $expec
     'script and style bodies are highlighted as js and css' => [
         'html',
         "<script>if (a < b) { x = '</p>'; }</script><style>p{color:red}</style>",
-        "punctuation:< | tag:script | punctuation:> | keyword:if | punctuation:( | operator:< | punctuation:) | punctuation:{ | operator:= | string:'</p>' | punctuation:; | punctuation:} | punctuation:< | punctuation:/ | tag:script | punctuation:> | punctuation:< | tag:style | punctuation:> | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:} | punctuation:< | punctuation:/ | tag:style | punctuation:>",
+        "punctuation:< | tag:script | punctuation:> | keyword:if | punctuation:( | operator:< | punctuation:) | punctuation:{ | operator:= | string:'</p>' | punctuation:; | punctuation:} | punctuation:< | punctuation:/ | tag:script | punctuation:> | punctuation:< | tag:style | punctuation:> | tag:p | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:} | punctuation:< | punctuation:/ | tag:style | punctuation:>",
     ],
     'xml has no raw-text elements; a processing instruction is one annotation' => [
         'xml',

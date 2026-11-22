@@ -36,6 +36,10 @@ test('fromArray rejects malformed specs with the package exception, naming the k
     'raw string prefix that is not a letter' => [['rawStringPrefix' => '#'], 'rawStringPrefix'],
     'lifetimes as a string' => [['lifetimes' => 'yes'], 'lifetimes'],
     'empty raw string delimiter' => [['rawStrings' => ['']], 'rawStrings'],
+    'empty soft keyword' => [['softKeywords' => ['']], 'softKeywords'],
+    'type declarators as a string' => [['typeDeclarators' => 'type'], 'typeDeclarators'],
+    'non-string member keyword' => [['memberKeywords' => [1]], 'memberKeywords'],
+    'decorators as a number' => [['decorators' => 1], 'decorators'],
 ]);
 
 test('config errors are catchable through the package marker interface', function () {
