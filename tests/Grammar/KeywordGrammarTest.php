@@ -88,7 +88,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: type-system keywords and primitive types' => [
         'ts',
         'interface P { x: number; y: Array<string> }',
-        'keyword:interface | type:P | punctuation:{ | operator:: | type:number | punctuation:; | operator:: | type:Array | operator:< | type:string | operator:> | punctuation:}',
+        'keyword:interface | type:P | punctuation:{ | property:x | operator:: | type:number | punctuation:; | property:y | operator:: | type:Array | operator:< | type:string | operator:> | punctuation:}',
     ],
     'jsx: a self-closing element with an expression attribute' => [
         'jsx',
@@ -108,7 +108,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'tsx: generics stay operators and types; an element after a ternary is an element' => [
         'tsx',
         'function id<T>(x: T): Array<T> { return x as T; } const n = a < 3 ? <p>lt</p> : null',
-        'keyword:function | operator:< | type:T | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:{ | keyword:return | keyword:as | type:T | punctuation:; | punctuation:} | keyword:const | operator:= | operator:< | number:3 | operator:? | punctuation:< | tag:p | punctuation:> | punctuation:</ | tag:p | punctuation:> | operator:: | constant:null',
+        'keyword:function | function:id | operator:< | type:T | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:{ | keyword:return | keyword:as | type:T | punctuation:; | punctuation:} | keyword:const | operator:= | operator:< | number:3 | operator:? | punctuation:< | tag:p | punctuation:> | punctuation:</ | tag:p | punctuation:> | operator:: | constant:null',
     ],
     'ts: without jsx, an angle bracket in value position is still an operator' => [
         'ts',
@@ -128,7 +128,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'dart: doc lines and triple-quoted strings' => [
         'dart',
         "/// doc\nvoid main() { var s = '''multi\nit's'''; final w = Widget(key: null); }",
-        "comment:/// doc | keyword:void | function:main | punctuation:( | punctuation:) | punctuation:{ | keyword:var | operator:= | string:'''multi\nit's''' | punctuation:; | keyword:final | operator:= | type:Widget | punctuation:( | operator:: | constant:null | punctuation:) | punctuation:; | punctuation:}",
+        "comment:/// doc | keyword:void | function:main | punctuation:( | punctuation:) | punctuation:{ | keyword:var | operator:= | string:'''multi\nit's''' | punctuation:; | keyword:final | operator:= | type:Widget | punctuation:( | property:key | operator:: | constant:null | punctuation:) | punctuation:; | punctuation:}",
     ],
     'python: decorators, docstrings, string prefixes, builtins and number forms' => [
         'python',
@@ -163,7 +163,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: lifetimes versus character literals' => [
         'rust',
         "fn f<'a>(x: &'a str) -> &'static str { let c = ['x', '\\n', '\\u{1F600}', 'é', '\\'']; 'outer: loop { break 'outer; } }",
-        "keyword:fn | operator:< | annotation:'a | operator:> | punctuation:( | operator:: | operator:& | annotation:'a | type:str | punctuation:) | operator:-> | operator:& | annotation:'static | type:str | punctuation:{ | keyword:let | operator:= | punctuation:[ | string:'x' | punctuation:, | string:'\\n' | punctuation:, | string:'\\u{1F600}' | punctuation:, | string:'é' | punctuation:, | string:'\\'' | punctuation:] | punctuation:; | annotation:'outer | operator:: | keyword:loop | punctuation:{ | keyword:break | annotation:'outer | punctuation:; | punctuation:} | punctuation:}",
+        "keyword:fn | function:f | operator:< | annotation:'a | operator:> | punctuation:( | property:x | operator:: | operator:& | annotation:'a | type:str | punctuation:) | operator:-> | operator:& | annotation:'static | type:str | punctuation:{ | keyword:let | operator:= | punctuation:[ | string:'x' | punctuation:, | string:'\\n' | punctuation:, | string:'\\u{1F600}' | punctuation:, | string:'é' | punctuation:, | string:'\\'' | punctuation:] | punctuation:; | annotation:'outer | operator:: | keyword:loop | punctuation:{ | keyword:break | annotation:'outer | punctuation:; | punctuation:} | punctuation:}",
     ],
     'rust: raw strings, macros, attributes, numeric suffixes and doc comments' => [
         'rust',
@@ -188,7 +188,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'jsx: a generic arrow function is not an element; an element with an extends attribute is' => [
         'jsx',
         'const a = <T,>(x: T) => x; const b = <T extends object>(x: T) => x; const c = <T = unknown>(x: T) => x; const d = <T extends>y</T>; const e = <Foo extends="a" />',
-        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | operator:= | type:unknown | operator:> | punctuation:( | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:T | attr-name:extends | punctuation:> | punctuation:</ | tag:T | punctuation:> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:extends | operator:= | attr-value:"a" | punctuation:/>',
+        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | operator:= | type:unknown | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:T | attr-name:extends | punctuation:> | punctuation:</ | tag:T | punctuation:> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:extends | operator:= | attr-value:"a" | punctuation:/>',
     ],
     'rust: a raw string at the very start of the input' => [
         'rust',
@@ -238,12 +238,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: decorators, properties and optional chaining' => [
         'js',
         "@Component({a: 1}) class A { @Input() name; x = a.b.c(d?.e, f.g); h = i@j }\nobj\n  .prop",
-        'annotation:@Component | punctuation:( | punctuation:{ | operator:: | number:1 | punctuation:} | punctuation:) | keyword:class | type:A | punctuation:{ | annotation:@Input | punctuation:( | punctuation:) | punctuation:; | operator:= | punctuation:. | property:b | punctuation:. | function:c | punctuation:( | operator:? | punctuation:. | property:e | punctuation:, | punctuation:. | property:g | punctuation:) | punctuation:; | operator:= | operator:@ | punctuation:} | punctuation:. | property:prop',
+        'annotation:@Component | punctuation:( | punctuation:{ | property:a | operator:: | number:1 | punctuation:} | punctuation:) | keyword:class | type:A | punctuation:{ | annotation:@Input | punctuation:( | punctuation:) | punctuation:; | operator:= | punctuation:. | property:b | punctuation:. | function:c | punctuation:( | operator:? | punctuation:. | property:e | punctuation:, | punctuation:. | property:g | punctuation:) | punctuation:; | operator:= | operator:@ | punctuation:} | punctuation:. | property:prop',
     ],
     'ts: a parameter decorator; a capitalized member is still a type' => [
         'ts',
         'constructor(@Inject(T) private x: X) { this.x.y = p.length; A.B.c }',
-        'function:constructor | punctuation:( | annotation:@Inject | punctuation:( | type:T | punctuation:) | keyword:private | operator:: | type:X | punctuation:) | punctuation:{ | keyword:this | punctuation:. | property:x | punctuation:. | property:y | operator:= | punctuation:. | property:length | punctuation:; | type:A | punctuation:. | type:B | punctuation:. | property:c | punctuation:}',
+        'function:constructor | punctuation:( | annotation:@Inject | punctuation:( | type:T | punctuation:) | keyword:private | property:x | operator:: | type:X | punctuation:) | punctuation:{ | keyword:this | punctuation:. | property:x | punctuation:. | property:y | operator:= | punctuation:. | property:length | punctuation:; | type:A | punctuation:. | type:B | punctuation:. | property:c | punctuation:}',
     ],
     'dart: annotations and properties' => [
         'dart',
@@ -255,15 +255,15 @@ test('config-driven languages tokenize', function (string $language, string $cod
         "type entry struct { v int }\nvar e entry = entry{1}; m := map[string]entry{}; x.entry; type ID = string; var i ID\n// type of thing\nfunc (c *Cache) Get() { c.hits++; fmt.Println(c.mu) }",
         'keyword:type | type:entry | keyword:struct | punctuation:{ | type:int | punctuation:} | keyword:var | type:entry | operator:= | type:entry | punctuation:{ | number:1 | punctuation:} | punctuation:; | operator::= | keyword:map | punctuation:[ | type:string | punctuation:] | type:entry | punctuation:{ | punctuation:} | punctuation:; | punctuation:. | property:entry | punctuation:; | keyword:type | type:ID | operator:= | type:string | punctuation:; | keyword:var | type:ID | comment:// type of thing | keyword:func | punctuation:( | operator:* | punctuation:) | function:Get | punctuation:( | punctuation:) | punctuation:{ | punctuation:. | property:hits | operator:++ | punctuation:; | punctuation:. | function:Println | punctuation:( | punctuation:. | property:mu | punctuation:) | punctuation:}',
     ],
-    'go: a grouped type declaration is not learned' => [
+    'go: every name in a grouped type declaration is a type' => [
         'go',
         "type (\n\tA int\n)\nvar a A",
-        'keyword:type | punctuation:( | type:int | punctuation:) | keyword:var',
+        'keyword:type | punctuation:( | type:A | type:int | punctuation:) | keyword:var | type:A',
     ],
     'rust: screaming constants, fields, and await after a dot' => [
         'rust',
         'const MAX_LEN: usize = 8; let v: Vec<T> = self.items.iter().collect(); fut.await; A',
-        'keyword:const | constant:MAX_LEN | operator:: | type:usize | operator:= | number:8 | punctuation:; | keyword:let | operator:: | type:Vec | operator:< | type:T | operator:> | operator:= | keyword:self | punctuation:. | property:items | punctuation:. | function:iter | punctuation:( | punctuation:) | punctuation:. | function:collect | punctuation:( | punctuation:) | punctuation:; | punctuation:. | keyword:await | punctuation:; | type:A',
+        'keyword:const | constant:MAX_LEN | operator:: | type:usize | operator:= | number:8 | punctuation:; | keyword:let | property:v | operator:: | type:Vec | operator:< | type:T | operator:> | operator:= | keyword:self | punctuation:. | property:items | punctuation:. | function:iter | punctuation:( | punctuation:) | punctuation:. | function:collect | punctuation:( | punctuation:) | punctuation:; | punctuation:. | keyword:await | punctuation:; | type:A',
     ],
     'sql: a dotted column stays plain' => [
         'sql',
@@ -284,6 +284,41 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'css',
         'a { color: red; b: c',
         'tag:a | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:; | property:b | punctuation::',
+    ],
+    'ts: a name directly before a colon is a property in a member, parameter, key or index signature' => [
+        'ts',
+        "interface P {\n  readonly x: number\n  name?: string\n  [key: string]: T\n}\nconst o: P = { x: 0, type: 'a' };\nfunction describe<T extends P>(point: T): string {}",
+        'keyword:interface | type:P | punctuation:{ | keyword:readonly | property:x | operator:: | type:number | property:name | operator:?: | type:string | punctuation:[ | property:key | operator:: | type:string | punctuation:] | operator:: | type:T | punctuation:} | keyword:const | property:o | operator:: | type:P | operator:= | punctuation:{ | property:x | operator:: | number:0 | punctuation:, | property:type | operator:: | string:\'a\' | punctuation:} | punctuation:; | keyword:function | function:describe | operator:< | type:T | keyword:extends | type:P | operator:> | punctuation:( | property:point | operator:: | type:T | punctuation:) | operator:: | type:string | punctuation:{ | punctuation:}',
+    ],
+    'ts: a ternary branch, a case label, a capitalized key and default are not properties' => [
+        'ts',
+        "const v = a ? b : c; const w = cond ?\n  yes :\n  no;\nswitch (k) { case a: break; default: f() }\nlet t = ok ? { a: 1 } : [b]; o = { Foo: 2, default: 1 }",
+        'keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:switch | punctuation:( | punctuation:) | punctuation:{ | keyword:case | operator:: | keyword:break | punctuation:; | keyword:default | operator:: | function:f | punctuation:( | punctuation:) | punctuation:} | keyword:let | operator:= | operator:? | punctuation:{ | property:a | operator:: | number:1 | punctuation:} | operator:: | punctuation:[ | punctuation:] | punctuation:; | operator:= | punctuation:{ | type:Foo | operator:: | number:2 | punctuation:, | keyword:default | operator:: | number:1 | punctuation:}',
+    ],
+    'js: object keys, also when the key is a keyword; a shorthand key and a method are not' => [
+        'js',
+        "const o = {\n  a: 1,\n  b,\n  get: 3,\n  d() {},\n};",
+        'keyword:const | operator:= | punctuation:{ | property:a | operator:: | number:1 | punctuation:, | punctuation:, | property:get | operator:: | number:3 | punctuation:, | function:d | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:, | punctuation:} | punctuation:;',
+    ],
+    'dart: named arguments and map keys; a case label is not one' => [
+        'dart',
+        'Widget(key: null, child: Text(\'a\')); var m = {a: 1}; switch (x) { case y: break; default: z(); }',
+        'type:Widget | punctuation:( | property:key | operator:: | constant:null | punctuation:, | property:child | operator:: | type:Text | punctuation:( | string:\'a\' | punctuation:) | punctuation:) | punctuation:; | keyword:var | operator:= | punctuation:{ | property:a | operator:: | number:1 | punctuation:} | punctuation:; | keyword:switch | punctuation:( | punctuation:) | punctuation:{ | keyword:case | operator:: | keyword:break | punctuation:; | keyword:default | operator:: | function:z | punctuation:( | punctuation:) | punctuation:; | punctuation:}',
+    ],
+    'rust: a generic function name, parameters and fields; a bound, a path and a called capital name are not' => [
+        'rust',
+        "pub fn tokenize<'src>(source: &'src str, n: usize) -> R where\n    T: Display,\n{ let p = Point { x: 1, y }; let mut q: i32 = a::b; HTTP::get(); URL(1); MAX }\nstruct S {\n    name: String,\n}",
+        'keyword:pub | keyword:fn | function:tokenize | operator:< | annotation:\'src | operator:> | punctuation:( | property:source | operator:: | operator:& | annotation:\'src | type:str | punctuation:, | property:n | operator:: | type:usize | punctuation:) | operator:-> | type:R | keyword:where | type:T | operator:: | type:Display | punctuation:, | punctuation:{ | keyword:let | operator:= | type:Point | punctuation:{ | property:x | operator:: | number:1 | punctuation:, | punctuation:} | punctuation:; | keyword:let | keyword:mut | property:q | operator:: | type:i32 | operator:= | operator::: | punctuation:; | type:HTTP | operator::: | function:get | punctuation:( | punctuation:) | punctuation:; | type:URL | punctuation:( | number:1 | punctuation:) | punctuation:; | constant:MAX | punctuation:} | keyword:struct | type:S | punctuation:{ | property:name | operator:: | type:String | punctuation:, | punctuation:}',
+    ],
+    'go: a generic function name; a type used above its declaration; names in a group, but not fields in a body' => [
+        'go',
+        "func New[K comparable]() *Cache[K] { return &Cache[K]{m: make(map[K]entry)} }\ntype (\n\tA int\n\tB struct {\n\t\tfield int\n\t}\n)\ntype Cache[K comparable] struct{}\ntype entry struct{}\nvar typed (\n\tnope int\n)",
+        'keyword:func | function:New | punctuation:[ | type:comparable | punctuation:] | punctuation:( | punctuation:) | operator:* | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | keyword:return | operator:& | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | operator:: | function:make | punctuation:( | keyword:map | punctuation:[ | punctuation:] | type:entry | punctuation:) | punctuation:} | punctuation:} | keyword:type | punctuation:( | type:A | type:int | type:B | keyword:struct | punctuation:{ | type:int | punctuation:} | punctuation:) | keyword:type | type:Cache | punctuation:[ | type:comparable | punctuation:] | keyword:struct | punctuation:{ | punctuation:} | keyword:type | type:entry | keyword:struct | punctuation:{ | punctuation:} | keyword:var | function:typed | punctuation:( | type:int | punctuation:)',
+    ],
+    'python: a called name in capitals is a type' => [
+        'python',
+        'x = URL(a) + MAX_LEN + API',
+        'operator:= | type:URL | punctuation:( | punctuation:) | operator:+ | constant:MAX_LEN | operator:+ | constant:API',
     ],
 ]);
 

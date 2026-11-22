@@ -95,9 +95,13 @@ final class KeywordGrammar implements Grammar
         $keywordEnd = -1;
         // A failed regex attempt found no closing slash before this offset; don't rescan.
         $noRegexBefore = 0;
-        // Names declared as types so far (after a type declarator such as Go `type`), and where the next one is expected.
-        $declared = [];
+        // Names declared as types (after a type declarator such as Go `type`), and where the next one is expected.
+        $declared = $cfg->typeDeclarators === [] ? [] : $this->declaredTypes($code);
         $declareAt = -1;
+        // Where a declared function's name is expected, and where the last keyword other than `case` ended.
+        $functionAt = -1;
+        $modifierEnd = -1;
+        $tracksKeywords = $cfg->typeDeclarators !== [] || $cfg->functionDeclarators !== [] || $cfg->colonNames;
         $maxOpener = 0;
         foreach ($this->commentOpeners as $opener) {
             $maxOpener = max($maxOpener, strlen($opener));
@@ -152,11 +156,18 @@ final class KeywordGrammar implements Grammar
                 if ($pos === $declareAt) {
                     $declared[$word] = true;
                 }
-                $kind = array_key_exists($word, $declared) && ! $isMember ? TokenKind::Type : $this->classify($word, $code, $pos, $pos + $wordLen, $isMember);
+                $kind = match (true) {
+                    $pos === $functionAt => TokenKind::Function,
+                    array_key_exists($word, $declared) && ! $isMember => TokenKind::Type,
+                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd),
+                };
                 $out->write($kind, $word);
                 $pos += $wordLen;
-                if ($kind === TokenKind::Keyword && $cfg->typeDeclarators !== [] && in_array($word, $cfg->typeDeclarators, true)) {
-                    $declareAt = $pos + strspn($code, " \t", $pos);
+                if ($tracksKeywords && $kind === TokenKind::Keyword) {
+                    $next = $pos + strspn($code, " \t", $pos);
+                    $declareAt = in_array($word, $cfg->typeDeclarators, true) ? $next : -1;
+                    $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
+                    $modifierEnd = $word === 'case' ? -1 : $next;
                 }
                 if ($kind === TokenKind::Keyword && $cfg->regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                     $keywordEnd = $pos;
@@ -568,7 +579,7 @@ final class KeywordGrammar implements Grammar
         return $before < 0 || str_contains('{};', $code[$before]);
     }
 
-    private function classify(string $word, string $code, int $start, int $after, bool $isMember): TokenKind
+    private function classify(string $word, string $code, int $start, int $after, bool $isMember, bool $afterKeyword = false): TokenKind
     {
         $cfg = $this->config;
 
@@ -581,6 +592,9 @@ final class KeywordGrammar implements Grammar
 
         // `map.get(k)`, `p.catch(e)`: a member is never a keyword.
         if (! $isMember) {
+            if ($cfg->colonNames && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
+                return TokenKind::Property;
+            }
             $key = $cfg->caseSensitive ? $word : strtolower($word);
             // `flex: 1` names the property; `display: flex` uses the word as a value.
             if ($cfg->propertyNames !== [] && array_key_exists($key, $cfg->propertyNames) && ($code[$after + strspn($code, " \t", $after)] ?? '') === ':') {
@@ -608,7 +622,14 @@ final class KeywordGrammar implements Grammar
         // so this wins over the function-call heuristic below.
         if ($cfg->capitalizedTypes && $word[0] >= 'A' && $word[0] <= 'Z') {
             // `MAX_SIZE`, `PI`: no lowercase letter in two or more bytes.
-            if ($cfg->upperCaseConstants && ($after - $start) > 1 && strcspn($word, 'abcdefghijklmnopqrstuvwxyz') === ($after - $start)) {
+            // Not when it is called or opens a path: `URL(…)` and `HTTP::get()` name a type.
+            if (
+                $cfg->upperCaseConstants
+                && ($after - $start) > 1
+                && strcspn($word, 'abcdefghijklmnopqrstuvwxyz') === ($after - $start)
+                && ($code[$after] ?? '') !== '('
+                && substr_compare($code, '::', $after, 2) !== 0
+            ) {
                 return TokenKind::Constant;
             }
 
@@ -628,6 +649,87 @@ final class KeywordGrammar implements Grammar
         }
 
         return $isMember && $cfg->memberProperties ? TokenKind::Property : TokenKind::Plain;
+    }
+
+    /**
+     * Whether a name directly before a single colon stands where a field, a parameter
+     * or a key can: `readonly x: number`, `(other: Point)`, `{ x: 0 }`, `name?: string`,
+     * `[key: string]`.
+     * A ternary branch is written with a space before its colon, and follows `?`.
+     */
+    private function namesField(string $word, string $code, int $start, int $after, bool $afterKeyword): bool
+    {
+        $colon = ($code[$after] ?? '') === '?' ? $after + 1 : $after;
+        if (($code[$colon] ?? '') !== ':' || ($code[$colon + 1] ?? '') === ':') {
+            return false;
+        }
+        // A capitalized name before a colon is a bounded type (`T: Display`); `default:` is the switch label.
+        if ($word[0] >= 'A' && $word[0] <= 'Z' || $word === 'default') {
+            return false;
+        }
+        if ($afterKeyword) {
+            return true;
+        }
+
+        $before = $this->previousSignificant($code, $start);
+        if ($before < 0 || str_contains('(,{;[', $code[$before])) {
+            return true;
+        }
+
+        // First on its line, as a member of a class or interface written without semicolons.
+        $lineBreak = strpos($code, "\n", $before);
+
+        return $code[$before] !== '?' && $lineBreak !== false && $lineBreak < $start;
+    }
+
+    /**
+     * Every name the input declares as a type: `type Name …` at the start of a line,
+     * and each name that starts a line of a `type ( … )` group. Found before
+     * tokenizing so that a use above its declaration is a type as well.
+     *
+     * @return array<string, true>
+     */
+    private function declaredTypes(string $code): array
+    {
+        $declared = [];
+        $len = strlen($code);
+        foreach ($this->config->typeDeclarators as $keyword) {
+            $pattern = '/^[ \t]*' . preg_quote($keyword, '/') . '(?:[ \t]*(\()|[ \t]+([A-Za-z_][A-Za-z0-9_]*))/m';
+            if (! preg_match_all($pattern, $code, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+                continue;
+            }
+
+            $groupEnd = 0;
+            foreach ($matches as $match) {
+                if ($match[0][1] < $groupEnd) {
+                    continue; // inside a group that was already read
+                }
+                if (array_key_exists(2, $match)) {
+                    $declared[$match[2][0]] = true;
+                    continue;
+                }
+
+                // A group: one declaration per line until the closing parenthesis; lines inside a body are skipped.
+                $depth = 0;
+                $line = strpos($code, "\n", $match[1][1]);
+                while ($line !== false) {
+                    $at = $line + 1 + strspn($code, " \t", $line + 1);
+                    if ($depth === 0 && ($code[$at] ?? ')') === ')') {
+                        break;
+                    }
+                    $name = strspn($code, $this->identChars, $at);
+                    if ($depth === 0 && $name > 0 && str_contains(" \t[", $code[$at + $name] ?? "\n")) {
+                        $declared[substr($code, $at, $name)] = true;
+                    }
+                    $line = strpos($code, "\n", $at);
+                    $text = substr($code, $at, ($line === false ? $len : $line) - $at);
+                    $depth = max(0, $depth + substr_count($text, '{') - substr_count($text, '}'));
+                }
+                $groupEnd = $line === false ? $len : $line;
+            }
+        }
+
+        return $declared;
     }
 
     /**

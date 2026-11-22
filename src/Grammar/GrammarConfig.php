@@ -56,6 +56,8 @@ final readonly class GrammarConfig
         'keywordArguments' => false,
         'typeDeclarators' => [],
         'memberKeywords' => [],
+        'functionDeclarators' => [],
+        'colonNames' => false,
     ];
 
     /**
@@ -111,7 +113,9 @@ final readonly class GrammarConfig
      * @param bool                       $decorators       `@name` (and `@a.b`) where no value precedes it on the line is an annotation
      * @param bool                       $keywordArguments a name directly followed by a single `=`, after `(` or `,`, is an argument name (Python `key=value`)
      * @param list<string>               $memberKeywords   keywords that stay keywords after a dot (Rust `.await`); every other name there is a member
-     * @param list<string>               $typeDeclarators  keywords after which the next name is a type, there and wherever it appears later (Go `type`)
+     * @param list<string>               $typeDeclarators  keywords that declare a type: the name after one is a type wherever it appears, as is every name in a parenthesized group after one (Go `type`)
+     * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
+     * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -149,6 +153,8 @@ final readonly class GrammarConfig
         public bool $keywordArguments = self::DEFAULTS['keywordArguments'],
         public array $typeDeclarators = self::DEFAULTS['typeDeclarators'],
         public array $memberKeywords = self::DEFAULTS['memberKeywords'],
+        public array $functionDeclarators = self::DEFAULTS['functionDeclarators'],
+        public bool $colonNames = self::DEFAULTS['colonNames'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -172,6 +178,7 @@ final readonly class GrammarConfig
         self::assertTokens('softKeywords', $softKeywords);
         self::assertTokens('typeDeclarators', $typeDeclarators);
         self::assertTokens('memberKeywords', $memberKeywords);
+        self::assertTokens('functionDeclarators', $functionDeclarators);
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }

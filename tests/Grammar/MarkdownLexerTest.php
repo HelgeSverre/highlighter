@@ -11,7 +11,7 @@ test('markdown tokenizes', function (string $code, string $expected) {
 })->with([
     'headings, emphasis and inline code' => [
         "## Title\nsome **bold** and _italic_ and `code` and ***both***",
-        'punctuation:## | keyword: Title | type:**bold** | constant:_italic_ | string:`code` | type:***both***',
+        'keyword:## Title | type:**bold** | constant:_italic_ | string:`code` | type:***both***',
     ],
     'links and images' => [
         'see [the *site*](https://example.com) and ![img](a.png)',
@@ -19,7 +19,7 @@ test('markdown tokenizes', function (string $code, string $expected) {
     ],
     'blockquote, list markers and a thematic break' => [
         "> quoted `x`\n- one\n2. two\n3) three\n---",
-        'punctuation:>  | string:`x` | punctuation:- | punctuation:2. | punctuation:3) | punctuation:---',
+        'operator:>  | string:`x` | operator:- | operator:2. | operator:3) | comment:---',
     ],
     'autolinks are strings; other angle brackets are text' => ['visit <https://example.com> or <a@b.c> not <b>', 'string:<https://example.com> | string:<a@b.c>'],
     'a fence without a language is one string' => ["```\nraw text\nmore\n```\nafter", "punctuation:``` | string:raw text\nmore\n | punctuation:```"],
@@ -29,18 +29,18 @@ test('markdown tokenizes', function (string $code, string $expected) {
     ],
     'a fence in an unknown language is a string, not an error' => ["~~~cobol extra\nls -la\n~~~~", "punctuation:~~~ | type:cobol | string:ls -la\n | punctuation:~~~~"],
     'an unterminated fence runs to the end' => ["```mermaid\ngraph TD", 'punctuation:``` | type:mermaid | string:graph TD'],
-    'escapes, snake_case and arithmetic are not emphasis' => ['a \\*not bold\\* b \\é snake_case_name 2 * 3 * 4', ''],
+    'escapes, snake_case and arithmetic are not emphasis' => ['a \\*not bold\\* b \\é snake_case_name 2 * 3 * 4', 'string-escape:\\* | string-escape:\\*'],
     'a heading needs a space; triple backticks with a closer on the line are inline code' => ["#hashtag\n```inline``` code", 'string:```inline```'],
     'list markers, breaks, emphasis edges, double-backtick code and mailto' => [
         "+ plus\n     ```\n--\n* * *\na*b* c *d*e **x **y** `` a ` b `` <mailto:a@b.c> ******",
-        'punctuation:+ | punctuation:* * * | constant:*b* | constant:*d* | type:**x **y** | string:`` a ` b `` | string:<mailto:a@b.c>',
+        'operator:+ | comment:* * * | constant:*b* | constant:*d* | type:**x **y** | string:`` a ` b `` | string:<mailto:a@b.c>',
     ],
     'a fence closes only on a fence at least as long' => ["````\n```\ninner\n````\nout", "punctuation:```` | string:```\ninner\n | punctuation:````"],
     'an empty link target emits no empty run; an unclosed link is text' => ['[a]() [b] [c](d', 'punctuation:[ | punctuation:]( | punctuation:)'],
 ]);
 
 test('a backslash escape keeps the character after the escaped one', function () {
-    expect(new Highlighter()->highlight('\\*asterisk\\*', 'markdown'))->toBe('\\*asterisk\\*');
+    expect(new Highlighter()->highlight('\\*asterisk\\*', 'markdown'))->toBe('<span class="hl-string-escape">\\*</span>asterisk<span class="hl-string-escape">\\*</span>');
 });
 
 test('deeply nested unclosed markdown fences stay fast', function () {
@@ -92,5 +92,14 @@ test('a link with an empty target emits no empty run', function () {
 });
 
 test('a backslash escapes ASCII punctuation only, and never splits a multi-byte character', function () {
-    expect(runs('markdown', 'a \\é \\_b\\_ <mailto:x>'))->toBe(['plain:a ', 'plain:\\', 'plain:é ', 'plain:\\_', 'plain:b', 'plain:\\_', 'plain: ', 'string:<mailto:x>']);
+    expect(runs('markdown', 'a \\é \\_b\\_ <mailto:x>'))->toBe([
+        'plain:a ',
+        'plain:\\',
+        'plain:é ',
+        'string-escape:\\_',
+        'plain:b',
+        'string-escape:\\_',
+        'plain: ',
+        'string:<mailto:x>',
+    ]);
 });

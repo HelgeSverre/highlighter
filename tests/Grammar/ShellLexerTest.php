@@ -27,7 +27,7 @@ test('shell tokenizes', function (string $code, string $expected) {
     ],
     'a parameter expansion with an operator opens a word that is tokenized in turn' => [
         'echo ${x:-default} ${path##*/} ${v/a/"$b"} ${arr[$i]} "${x:-it\'s}" ${y:-\'q}\'}',
-        'function:echo | variable:${x | operator::- | variable:} | variable:${path | operator:## | variable:} | variable:${v | operator:/ | string:" | variable:$b | string:" | variable:} | variable:${arr | variable:$i | variable:} | string:" | variable:${x | operator::- | variable:} | string:" | variable:${y | operator::- | string:\'q}\' | variable:}',
+        'function:echo | variable:${x | operator::- | string:default | variable:} | variable:${path | operator:## | string:*/ | variable:} | variable:${v | operator:/ | string:a/ | string:" | variable:$b | string:" | variable:} | variable:${arr | string:[ | variable:$i | string:] | variable:} | string:" | variable:${x | operator::- | string:it | string:s | variable:} | string:" | variable:${y | operator::- | string:\'q}\' | variable:}',
     ],
     'assignments name the variable, also in front of a command and after export and local' => [
         "NAME=value COUNT+=1 LANG=C sort file\nexport PATH=\"\$HOME/bin:\$PATH\" EDITOR\nlocal -r x=5 y\narr[0]=a list=(one two) n=42",
@@ -75,11 +75,11 @@ test('shell tokenizes', function (string $code, string $expected) {
     ],
     'case patterns are not commands; ;; returns to a pattern and esac closes' => [
         "case \"\$1\" in\n  start|up) run --now ;;\n  (stop) halt;;\n  -h|--help) usage ;&\n  *) echo \"?\" ;;\nesac\necho esac",
-        'keyword:case | string:" | variable:$1 | string:" | keyword:in | operator:| | punctuation:) | function:run | property:--now | operator:;; | punctuation:( | punctuation:) | function:halt | operator:;; | operator:| | punctuation:) | function:usage | operator:;& | punctuation:) | function:echo | string:"?" | operator:;; | keyword:esac | function:echo',
+        'keyword:case | string:" | variable:$1 | string:" | keyword:in | string:start | operator:| | string:up | punctuation:) | function:run | property:--now | operator:;; | punctuation:( | string:stop | punctuation:) | function:halt | operator:;; | property:-h | operator:| | property:--help | punctuation:) | function:usage | operator:;& | string:* | punctuation:) | function:echo | string:"?" | operator:;; | keyword:esac | function:echo',
     ],
     'nested case, and case inside a command substitution' => [
         'case a in b) case c in d) e;; esac;; f) g; esac; v=$(case $x in a) echo 1;; esac)',
-        'keyword:case | keyword:in | punctuation:) | keyword:case | keyword:in | punctuation:) | function:e | operator:;; | keyword:esac | operator:;; | punctuation:) | function:g | operator:; | keyword:esac | operator:; | variable:v | operator:= | punctuation:$( | keyword:case | variable:$x | keyword:in | punctuation:) | function:echo | number:1 | operator:;; | keyword:esac | punctuation:)',
+        'keyword:case | keyword:in | string:b | punctuation:) | keyword:case | keyword:in | string:d | punctuation:) | function:e | operator:;; | keyword:esac | operator:;; | string:f | punctuation:) | function:g | operator:; | keyword:esac | operator:; | variable:v | operator:= | punctuation:$( | keyword:case | variable:$x | keyword:in | string:a | punctuation:) | function:echo | number:1 | operator:;; | keyword:esac | punctuation:)',
     ],
     'backslash escapes and line continuation' => [
         "find . -name \\*.txt -exec rm {} \\; \\\n  -print",
@@ -103,7 +103,7 @@ test('shell tokenizes', function (string $code, string $expected) {
     ],
     'broken input: unclosed substitutions and stray closers' => [
         "echo \$(ls \"\${x\n)) } ]] fi; echo \$((1+2)\necho ok",
-        "function:echo | punctuation:\$( | function:ls | string:\" | variable:\${x | variable:} | string: ]] fi; echo  | punctuation:\$(( | number:1 | operator:+ | number:2 | punctuation:) | string:\necho ok",
+        "function:echo | punctuation:\$( | function:ls | string:\" | variable:\${x | string:\n))  | variable:} | string: ]] fi; echo  | punctuation:\$(( | number:1 | operator:+ | number:2 | punctuation:) | string:\necho ok",
     ],
 ]);
 

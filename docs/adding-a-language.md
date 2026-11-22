@@ -287,7 +287,9 @@ The `GrammarConfig` constructor accepts these parameters:
 | `memberKeywords`       | `list<string>`               | Keywords that stay keywords after a dot (Rust `.await`) | `[]` |
 | `decorators`           | `bool`                       | `@name` and `@a.b` are annotations where no value precedes them on the line? | `false` |
 | `keywordArguments`     | `bool`                       | A name directly before a single `=`, after `(` or `,`, is an argument name (`key=len`)? | `false` |
-| `typeDeclarators`      | `list<string>`               | Keywords after which the next name is a type, there and wherever it appears later (Go `type`) | `[]` |
+| `typeDeclarators`      | `list<string>`               | Keywords that declare a type: the name after one, and each name in a `( … )` group after one, is a type wherever it appears (Go `type`) | `[]` |
+| `functionDeclarators`  | `list<string>`               | Keywords after which the next name is a function even without a parenthesis (`fn parse<T>(…)`) | `[]` |
+| `colonNames`           | `bool`                       | A lowercase name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`)? | `false` |
 | `selectors`            | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names? | `false` |
 
 ## TokenKind Reference

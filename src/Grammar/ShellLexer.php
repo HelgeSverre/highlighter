@@ -471,7 +471,8 @@ final class ShellLexer implements Grammar
 
                     return;
                 }
-                $this->emit(TokenKind::Plain, $end);
+                // `-h|--help)` matches options, `start|stop)` matches text.
+                $this->emit($word[0] === '-' ? TokenKind::Property : TokenKind::String, $end);
 
                 return;
 
@@ -848,7 +849,12 @@ final class ShellLexer implements Grammar
         $pos = $this->pos;
         $text = strcspn($code, "}\$\"'\\`", $pos);
         if ($text > 0) {
-            $this->emit(TokenKind::Plain, $pos + $text);
+            // `${name:-default}`, `${path##*/}`: the word is text; `${list:1:2}` holds offsets.
+            $this->emit(match (true) {
+                strspn($code, " \t\n", $pos, $text) === $text => TokenKind::Plain,
+                strspn($code, self::DIGITS . ':', $pos, $text) === $text => TokenKind::Number,
+                default => TokenKind::String,
+            }, $pos + $text);
 
             return;
         }

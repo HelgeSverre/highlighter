@@ -155,6 +155,8 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 - **Compared with tempest/highlight** (`composer compare`, `bench/compare.php`): per character, which text each library colors on the `examples/` samples. It found two wrong classes and four kinds of name left plain, all fixed through new `GrammarConfig` options:
   - wrong: Python `match`/`case` were keywords everywhere (`match = pattern.match(line)`), now `softKeywords`: only first on a line that ends with a colon; Python and Rust `ALL_CAPS` names were types, now constants (`upperCaseConstants`).
   - plain before: members that are not called (`point.x`, `$order->amount`) are properties (`memberProperties`, on by default, off for SQL; Rust keeps `.await` a keyword through `memberKeywords`); PHP named arguments (`radius: 2.5`) and Python keyword arguments (`key=len`, `keywordArguments`) are variables; decorators (`@app.route`, `@Component`, `@override`) are annotations (`decorators`); a Go name declared with `type` is a type from there on (`typeDeclarators`); CSS selectors, `--custom` properties and unlisted property names (`selectors`).
+  - second pass over what was still plain: a lowercase name directly before a colon is a property in TypeScript, JavaScript, Dart and Rust (`colonNames`: `readonly x: number`, `(other: Point)`, `{ x: 0 }`, `name: String`); a declared function keeps its name when a generic list follows (`functionDeclarators`: `fn tokenize<'src>(`, `func New[K any]()`); Go types are collected before tokenizing, so grouped declarations and uses above the declaration are types; an all-capitals name that is called or opens a path is a type (`URL(…)`, `HTTP::get()`); shell `case` patterns (`-h|--help)` as options, other patterns as strings) and the word of `${name:-word}`; Markdown heading markers join the heading, list and quote markers are operators, a thematic break is a comment, a backslash escape is an escape.
+  - what tempest/highlight still colors and this library does not is punctuation (brackets, commas, dots, `$(`, fence and link brackets), which the themes leave uncolored by design, and bare variable uses such as `{label}` in JSX.
 
 ### Unresolved
 
@@ -164,11 +166,10 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 | YAML multi-line plain scalars are read line by line | a continuation line that looks like a number or a key is coloured as one | needs the parser's indentation context |
 | Blade: an unknown `@name` in text is a directive | `@handle` in prose is coloured as a keyword | custom directives are indistinguishable from mentions |
 | Shell: only the leading literal run of a word is classified | the tail of `"$dir"/run` is plain | word assembly needs a second pass |
-| TypeScript: a declared name before a type annotation is plain | `readonly x: number`, `(other: Point)`, `{ x: 0 }` have no color on the name | a name before a colon is also a ternary branch, a label and a `case`; telling them apart needs a parser |
-| Go: a type is learned only from `type Name` | a grouped `type ( … )` declaration, or a use above the declaration, is plain | one pass, no symbol table |
-| Python, Rust: an all-capitals class name is a constant | `HTTP::get()` reads as a constant | spelling is the only evidence |
+| A name before a colon is a property by position, not by parsing | a JavaScript label (`outer:`) is colored as a property; a ternary written without a space before its colon (`a ? b:c`) colors `b` | telling them apart needs a parser |
+| Go: declared types are found by line | a line that starts with `type name` inside a block comment or raw string declares `name` | the scan runs before tokenizing |
+| Python, Rust: an all-capitals name is a constant unless it is called or opens a path | a class named `HTTP` used as a bare value reads as a constant | spelling is the only evidence |
 | SQL: table aliases and column names are plain | less color than tempest/highlight on queries | every identifier would be colored; chosen as noise |
-| Shell: option patterns in `case` (`-h\|--help)`) are plain | less color than tempest/highlight there | not done |
 
 Not a gap: `SpanRenderer` fed directly emits no empty last line for a trailing newline. That is the intended line model (a newline ends a line), pinned by a test.
 

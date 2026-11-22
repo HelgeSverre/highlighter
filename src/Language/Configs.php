@@ -41,6 +41,7 @@ final class Configs
             multilineStrings: ['`'],
             regexLiterals: true,
             decorators: true,
+            colonNames: true,
         );
     }
 
@@ -79,6 +80,8 @@ final class Configs
             regexLiterals: true,
             jsx: $jsx,
             decorators: true,
+            functionDeclarators: ['function'],
+            colonNames: true,
         );
     }
 
@@ -158,6 +161,7 @@ final class Configs
             multilineStrings: ["'''", '"""'],
             capitalizedTypes: true,
             decorators: true,
+            colonNames: true,
         );
     }
 
@@ -219,6 +223,7 @@ final class Configs
             rawStrings: ['`'],
             numberSuffixes: 'i',
             typeDeclarators: ['type'],
+            functionDeclarators: ['func'],
         );
     }
 
@@ -250,6 +255,8 @@ final class Configs
             capitalizedTypes: true,
             upperCaseConstants: true,
             memberKeywords: ['await'],
+            functionDeclarators: ['fn'],
+            colonNames: true,
         );
     }
 

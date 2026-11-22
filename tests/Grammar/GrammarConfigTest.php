@@ -25,7 +25,7 @@ test('fromArray rejects malformed specs with the package exception, naming the k
     'line comment token with a line break' => [['lineComments' => ["\n#"]], 'lineComments'],
     'keyed block comment list' => [['blockComments' => ['a' => ['/*', '*/']]], 'blockComments'],
     'non-string line comment token' => [['lineComments' => [7]], 'lineComments'],
-    'multi-byte single-line delimiter' => [['stringDelimiters' => ['"""']], 'stringDelimiters'],
+    'multi-byte single-line delimiter' => [['stringDelimiters' => ['"string-escape:\\* | string-escape:\\*""']], 'stringDelimiters'],
     'empty multi-line delimiter' => [['multilineStrings' => ['']], 'multilineStrings'],
     'multi-byte escape' => [['escape' => '\\\\'], 'escape'],
     'escape as a number' => [['escape' => 5], 'escape'],

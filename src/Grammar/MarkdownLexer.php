@@ -80,26 +80,23 @@ final class MarkdownLexer implements Grammar
             return;
         }
 
-        // ATX heading: marker as punctuation, the heading text as a keyword run.
-        if ($first === '#' && preg_match('/^(#{1,6})((?:[ \t].*)?)$/', $line, $m) === 1) {
-            $out->write(TokenKind::Punctuation, $m[1]);
-            if ($m[2] !== '') {
-                $out->write(TokenKind::Keyword, $m[2]);
-            }
+        // ATX heading: the marker and the heading text are one keyword run.
+        if ($first === '#' && preg_match('/^#{1,6}(?:[ \t].*)?$/', $line) === 1) {
+            $out->write(TokenKind::Keyword, $line);
 
             return;
         }
 
         // Thematic break: ---, ***, ___ (checked before list markers).
         if (($first === '-' || $first === '*' || $first === '_') && $this->isThematicBreak($line, $first)) {
-            $out->write(TokenKind::Punctuation, $line);
+            $out->write(TokenKind::Comment, $line);
 
             return;
         }
 
-        // Blockquote: the > prefix is punctuation, the remainder is inline markdown.
+        // Blockquote: the > prefix is an operator, the remainder is inline markdown.
         if ($first === '>' && preg_match('/^([ \t]*>+ ?)(.*)$/', $line, $m) === 1) {
-            $out->write(TokenKind::Punctuation, $m[1]);
+            $out->write(TokenKind::Operator, $m[1]);
             $this->emitInline($m[2], $out);
 
             return;
@@ -110,7 +107,7 @@ final class MarkdownLexer implements Grammar
             if ($m[1] !== '') {
                 $out->write(TokenKind::Plain, $m[1]);
             }
-            $out->write(TokenKind::Punctuation, $m[2]);
+            $out->write(TokenKind::Operator, $m[2]);
             $out->write(TokenKind::Plain, $m[3]);
             $this->emitInline($m[4], $out);
 
@@ -157,7 +154,7 @@ final class MarkdownLexer implements Grammar
                 $char === '!' && ($text[$pos + 1] ?? '') === '[' => $this->emit(TokenKind::Punctuation, '!', $pos, $out),
                 $char === '<' => $this->autolink($text, $pos, $out),
                 // A backslash escape is the backslash plus one ASCII punctuation byte.
-                $char === '\\' && strspn($text, self::ESCAPABLE, $pos + 1, 1) === 1 => $this->emit(TokenKind::Plain, substr($text, $pos, 2), $pos, $out),
+                $char === '\\' && strspn($text, self::ESCAPABLE, $pos + 1, 1) === 1 => $this->emit(TokenKind::StringEscape, substr($text, $pos, 2), $pos, $out),
                 default => $this->emit(TokenKind::Plain, $char, $pos, $out),
             };
         }
