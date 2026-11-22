@@ -10,7 +10,7 @@ First public version.
 
 - PHP, JavaScript, TypeScript, JSX/TSX, HTML, XML, CSS, Blade, Twig, Python, Go, Rust, SQL, Bash, YAML, JSON, Markdown, Dart, F# and Sema.
 - Templates highlight what they embed: PHP in Blade, JavaScript and CSS in HTML, fenced code in Markdown.
-- Beyond keywords: properties (`point.x`, `$order->amount`), field, parameter and key names (`x: number`), named and keyword arguments, decorators, CSS selectors and custom properties, Python soft keywords (`match`, `case`), Go declared types, shell `case` patterns.
+- Beyond keywords: properties (`point.x`, `$order->amount`), field, parameter and key names (`x: number`), named and keyword arguments, decorators, CSS selectors and custom properties, Python soft keywords (`match`, `case`), Go declared types, SQL tables and qualified columns, shell `case` patterns.
 - New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`.
 
 ### Rendering

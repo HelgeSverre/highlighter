@@ -57,6 +57,8 @@ final readonly class GrammarConfig
         'typeDeclarators' => [],
         'memberKeywords' => [],
         'functionDeclarators' => [],
+        'hoistedTypes' => false,
+        'qualifierTypes' => false,
         'colonNames' => false,
     ];
 
@@ -113,7 +115,9 @@ final readonly class GrammarConfig
      * @param bool                       $decorators       `@name` (and `@a.b`) where no value precedes it on the line is an annotation
      * @param bool                       $keywordArguments a name directly followed by a single `=`, after `(` or `,`, is an argument name (Python `key=value`)
      * @param list<string>               $memberKeywords   keywords that stay keywords after a dot (Rust `.await`); every other name there is a member
-     * @param list<string>               $typeDeclarators  keywords that declare a type: the name after one is a type wherever it appears, as is every name in a parenthesized group after one (Go `type`)
+     * @param list<string>               $typeDeclarators  keywords after which the next name is a type (Go `type`, SQL `from`, `join`). Not when the keyword stands directly inside a call's parentheses (`extract(year from d)`)
+     * @param bool                       $hoistedTypes     a declared type is a type wherever it appears, also above its declaration: declarations at the start of a line, and every name in a parenthesized group after a declarator, are collected before tokenizing (Go)
+     * @param bool                       $qualifierTypes   a name directly before a dot is a type (SQL `o.total`: the table or its alias)
      * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
      * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`)
      */
@@ -154,6 +158,8 @@ final readonly class GrammarConfig
         public array $typeDeclarators = self::DEFAULTS['typeDeclarators'],
         public array $memberKeywords = self::DEFAULTS['memberKeywords'],
         public array $functionDeclarators = self::DEFAULTS['functionDeclarators'],
+        public bool $hoistedTypes = self::DEFAULTS['hoistedTypes'],
+        public bool $qualifierTypes = self::DEFAULTS['qualifierTypes'],
         public bool $colonNames = self::DEFAULTS['colonNames'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);

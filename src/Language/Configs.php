@@ -223,6 +223,7 @@ final class Configs
             rawStrings: ['`'],
             numberSuffixes: 'i',
             typeDeclarators: ['type'],
+            hoistedTypes: true,
             functionDeclarators: ['func'],
         );
     }
@@ -292,8 +293,9 @@ final class Configs
             functionCalls: false,
             caseSensitive: false,
             numberSuffixes: '',
-            // `o.total` stays plain like every other column name.
-            memberProperties: false,
+            // A table is a type where it is named, and from there on; `o.total` is a table or alias and its column.
+            typeDeclarators: ['table', 'from', 'join', 'into', 'update', 'references', 'with'],
+            qualifierTypes: true,
         );
     }
 }

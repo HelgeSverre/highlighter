@@ -95,13 +95,28 @@ final class KeywordGrammar implements Grammar
         $keywordEnd = -1;
         // A failed regex attempt found no closing slash before this offset; don't rescan.
         $noRegexBefore = 0;
-        // Names declared as types (after a type declarator such as Go `type`), and where the next one is expected.
-        $declared = $cfg->typeDeclarators === [] ? [] : $this->declaredTypes($code);
+        // Names declared as types throughout the input (Go `type`), and where the next declared name is expected.
+        $hoisted = $cfg->hoistedTypes;
+        $declared = $hoisted ? $this->declaredTypes($code) : [];
         $declareAt = -1;
+        $declares = $cfg->typeDeclarators !== [];
+        $fold = ! $cfg->caseSensitive;
+        // Where the previous word began: a declarator directly inside a call's parentheses declares nothing.
+        $lastWordAt = 0;
         // Where a declared function's name is expected, and where the last keyword other than `case` ended.
         $functionAt = -1;
         $modifierEnd = -1;
         $tracksKeywords = $cfg->typeDeclarators !== [] || $cfg->functionDeclarators !== [] || $cfg->colonNames;
+        // Read once: these are tested for every token.
+        $numbers = $cfg->numbers;
+        $rawPrefix = $cfg->rawStringPrefix;
+        $regexLiterals = $cfg->regexLiterals;
+        $rawArguments = $cfg->rawArguments !== [];
+        $decorators = $cfg->decorators;
+        $jsx = $cfg->jsx;
+        $hexColors = $cfg->hexColors;
+        $punctuation = $cfg->punctuationChars;
+        $minusStartsNumber = $numbers && str_contains($identStart, '-');
         $maxOpener = 0;
         foreach ($this->commentOpeners as $opener) {
             $maxOpener = max($maxOpener, strlen($opener));
@@ -130,7 +145,7 @@ final class KeywordGrammar implements Grammar
 
             // A leading minus on a number, where '-' is otherwise an identifier byte (CSS `-8px`).
             $numberAt = $pos;
-            if ($char === '-' && $cfg->numbers && str_contains($identStart, '-')) {
+            if ($minusStartsNumber && $char === '-') {
                 $next = $code[$pos + 1] ?? '';
                 if ($next >= '0' && $next <= '9' || $next === '.') {
                     $numberAt = $pos + 1;
@@ -138,7 +153,7 @@ final class KeywordGrammar implements Grammar
             }
 
             // A raw string: the prefix letter, any number of `#`, a quote — `r"…"`, `r#"…"#`.
-            if ($char === $cfg->rawStringPrefix && ($pos === 0 || strspn($code, $ident, $pos - 1, 1) === 0)) {
+            if ($char === $rawPrefix && ($pos === 0 || strspn($code, $ident, $pos - 1, 1) === 0)) {
                 $hashes = strspn($code, '#', $pos + 1);
                 if (($code[$pos + 1 + $hashes] ?? '') === '"') {
                     $close = '"' . str_repeat('#', $hashes);
@@ -153,33 +168,52 @@ final class KeywordGrammar implements Grammar
                 $word = substr($code, $pos, $wordLen);
                 // `map.get(k)`: a name directly after a single dot is a member (`...rest` is not).
                 $isMember = $pos > 0 && $code[$pos - 1] === '.' && ($code[$pos - 2] ?? '') !== '.';
-                if ($pos === $declareAt) {
-                    $declared[$word] = true;
+                if ($declares) {
+                    $key = $fold ? strtolower($word) : $word;
+                    // The declared name, unless a listed word stands there (`join lateral (…)`).
+                    $isDeclared = $pos === $declareAt && ! array_key_exists($key, $cfg->lookup);
+                    if ($hoisted) {
+                        if ($isDeclared) {
+                            $declared[$key] = true;
+                        }
+                        $isDeclared = ! $isMember && array_key_exists($key, $declared);
+                    }
+                } else {
+                    $isDeclared = false;
                 }
                 $kind = match (true) {
                     $pos === $functionAt => TokenKind::Function,
-                    array_key_exists($word, $declared) && ! $isMember => TokenKind::Type,
+                    $isDeclared => TokenKind::Type,
                     default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd),
                 };
                 $out->write($kind, $word);
+                $wordAt = $pos;
                 $pos += $wordLen;
-                if ($tracksKeywords && $kind === TokenKind::Keyword) {
-                    $next = $pos + strspn($code, " \t", $pos);
-                    $declareAt = in_array($word, $cfg->typeDeclarators, true) ? $next : -1;
-                    $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
-                    $modifierEnd = $word === 'case' ? -1 : $next;
+                if ($kind === TokenKind::Keyword) {
+                    if ($tracksKeywords) {
+                        $next = $pos + strspn($code, " \t", $pos);
+                        $declarator = $declares && in_array($fold ? strtolower($word) : $word, $cfg->typeDeclarators, true);
+                        if ($declarator && $lastWordAt > 0) {
+                            $before = $this->previousSignificant($code, $lastWordAt);
+                            $declarator = $before < 0 || $code[$before] !== '(';
+                        }
+                        $declareAt = $declarator ? $next : -1;
+                        $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
+                        $modifierEnd = $word === 'case' ? -1 : $next;
+                    }
+                    if ($regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
+                        $keywordEnd = $pos;
+                    }
                 }
-                if ($kind === TokenKind::Keyword && $cfg->regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
-                    $keywordEnd = $pos;
-                }
-                if ($cfg->rawArguments !== [] && ($code[$pos] ?? '') === '(' && in_array(strtolower($word), $cfg->rawArguments, true)) {
+                $lastWordAt = $wordAt;
+                if ($rawArguments && ($code[$pos] ?? '') === '(' && in_array(strtolower($word), $cfg->rawArguments, true)) {
                     $pos = $this->consumeRawArgument($code, $pos, $out);
                 }
                 continue;
             }
 
             // Numbers.
-            if ($cfg->numbers) {
+            if ($numbers) {
                 $first = $code[$numberAt];
                 if ($first >= '0' && $first <= '9' || $first === '.' && self::isDigit($code[$numberAt + 1] ?? '')) {
                     $numLen = $numberAt - $pos + $this->scanNumber($code, $numberAt, $len);
@@ -190,7 +224,7 @@ final class KeywordGrammar implements Grammar
             }
 
             // A decorator: `@name` or `@module.name` where no value precedes it on the line.
-            if ($char === '@' && $cfg->decorators && str_contains($identStart, $code[$pos + 1] ?? ' ') && $this->decoratorMayStart($code, $pos)) {
+            if ($decorators && $char === '@' && str_contains($identStart, $code[$pos + 1] ?? ' ') && $this->decoratorMayStart($code, $pos)) {
                 $end = $pos + 1;
                 do {
                     $end += strspn($code, $ident, $end);
@@ -203,7 +237,7 @@ final class KeywordGrammar implements Grammar
             }
 
             // A JSX element: `<Name`, `<>` or `<name-with-dash` where a value is expected.
-            if ($char === '<' && $cfg->jsx && $this->jsxMayStart($code, $pos, $keywordEnd)) {
+            if ($jsx && $char === '<' && $this->jsxMayStart($code, $pos, $keywordEnd)) {
                 $pos = $this->consumeJsx($code, $pos, $len, $out);
                 continue;
             }
@@ -220,7 +254,7 @@ final class KeywordGrammar implements Grammar
                             $opLen = $at;
                         }
                     }
-                    if ($cfg->regexLiterals) {
+                    if ($regexLiterals) {
                         $at = strpos($window, '/', 1);
                         if ($at !== false && $at < $opLen) {
                             $opLen = $at;
@@ -233,7 +267,7 @@ final class KeywordGrammar implements Grammar
             }
 
             // A hex color: '#' and exactly 3, 4, 6 or 8 hex digits, in value position.
-            if ($char === '#' && $cfg->hexColors) {
+            if ($hexColors && $char === '#') {
                 $digits = strspn($code, '0123456789abcdefABCDEF', $pos + 1);
                 if (
                     ($digits === 3 || $digits === 4 || $digits === 6 || $digits === 8)
@@ -247,7 +281,7 @@ final class KeywordGrammar implements Grammar
             }
 
             // A single punctuation byte — or a stray stop byte, emitted so we always advance.
-            $out->write(str_contains($cfg->punctuationChars, $char) ? TokenKind::Punctuation : TokenKind::Plain, $char);
+            $out->write(str_contains($punctuation, $char) ? TokenKind::Punctuation : TokenKind::Plain, $char);
             $pos++;
         }
     }
@@ -592,7 +626,9 @@ final class KeywordGrammar implements Grammar
 
         // `map.get(k)`, `p.catch(e)`: a member is never a keyword.
         if (! $isMember) {
-            if ($cfg->colonNames && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
+            // Only a name with a colon or a question mark behind it can be a field; the rest skip the call.
+            $follows = $code[$after] ?? '';
+            if ($cfg->colonNames && ($follows === ':' || $follows === '?') && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
                 return TokenKind::Property;
             }
             $key = $cfg->caseSensitive ? $word : strtolower($word);
@@ -636,6 +672,11 @@ final class KeywordGrammar implements Grammar
             return TokenKind::Type;
         }
 
+        // `o.total`: the table, or its alias.
+        if ($cfg->qualifierTypes && ! $isMember && ($code[$after] ?? '') === '.' && str_contains($this->identStart, $code[$after + 1] ?? ' ')) {
+            return TokenKind::Type;
+        }
+
         // `println!(…)`, `vec![…]`: a name with a bang directly before a bracket is a macro call.
         if ($cfg->macroBang && ($code[$after] ?? '') === '!' && str_contains('([{', $code[$after + 1] ?? ' ')) {
             return TokenKind::Function;
@@ -670,6 +711,13 @@ final class KeywordGrammar implements Grammar
         if ($afterKeyword) {
             return true;
         }
+        // `outer: for (…)` is a label: no value starts with a loop or a switch.
+        $value = $colon + 1 + strspn($code, " \t\n", $colon + 1, 64);
+        foreach (['for', 'while', 'do', 'switch'] as $statement) {
+            if (substr_compare($code, $statement, $value, strlen($statement)) === 0 && strspn($code, $this->identChars, $value + strlen($statement), 1) === 0) {
+                return false;
+            }
+        }
 
         $before = $this->previousSignificant($code, $start);
         if ($before < 0 || str_contains('(,{;[', $code[$before])) {
@@ -700,9 +748,29 @@ final class KeywordGrammar implements Grammar
             }
 
             $groupEnd = 0;
+            [$open, $close] = $this->config->blockComments[0] ?? ["\0", "\0"];
+            $comment = strpos($code, $open);
+            $commentEnd = -1; // where the comment at $comment ends, once looked up
             foreach ($matches as $match) {
                 if ($match[0][1] < $groupEnd) {
                     continue; // inside a group that was already read
+                }
+                // Not a line of a block comment: walk the comments up to this match, once overall.
+                $commented = false;
+                while ($comment !== false && $comment < $match[0][1]) {
+                    if ($commentEnd < 0) {
+                        $closeAt = strpos($code, $close, $comment + strlen($open));
+                        $commentEnd = $closeAt === false ? $len : $closeAt + strlen($close);
+                    }
+                    if ($match[0][1] < $commentEnd) {
+                        $commented = true;
+                        break;
+                    }
+                    $comment = strpos($code, $open, $commentEnd);
+                    $commentEnd = -1;
+                }
+                if ($commented) {
+                    continue;
                 }
                 if (array_key_exists(2, $match)) {
                     $declared[$match[2][0]] = true;

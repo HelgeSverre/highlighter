@@ -178,12 +178,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'sql: keywords in any case, quoted identifiers, escaped quotes, comments' => [
         'sql',
         "SELECT u.id, COUNT(*) AS n FROM `users` u left join \"Orders\" o ON o.uid = u.id WHERE name = 'it\\'s' AND x IS NOT NULL -- c\n/* b */",
-        "keyword:SELECT | punctuation:. | punctuation:, | function:COUNT | punctuation:( | operator:* | punctuation:) | keyword:AS | keyword:FROM | string:`users` | keyword:left | keyword:join | string:\"Orders\" | keyword:ON | punctuation:. | operator:= | punctuation:. | keyword:WHERE | operator:= | string:'it\\'s' | keyword:AND | keyword:IS | keyword:NOT | constant:NULL | comment:-- c | comment:/* b */",
+        "keyword:SELECT | type:u | punctuation:. | property:id | punctuation:, | function:COUNT | punctuation:( | operator:* | punctuation:) | keyword:AS | keyword:FROM | string:`users` | keyword:left | keyword:join | string:\"Orders\" | keyword:ON | type:o | punctuation:. | property:uid | operator:= | type:u | punctuation:. | property:id | keyword:WHERE | operator:= | string:'it\\'s' | keyword:AND | keyword:IS | keyword:NOT | constant:NULL | comment:-- c | comment:/* b */",
     ],
     'sql: types and listed functions are highlighted; a table name before a parenthesis is not a call' => [
         'sql',
         "create table t (id BIGINT primary key, v varchar(20) default 'a'); select my_fn(1), coalesce(v, 1.5) from t limit 10",
-        "keyword:create | keyword:table | punctuation:( | type:BIGINT | keyword:primary | keyword:key | punctuation:, | type:varchar | punctuation:( | number:20 | punctuation:) | keyword:default | string:'a' | punctuation:) | punctuation:; | keyword:select | punctuation:( | number:1 | punctuation:) | punctuation:, | function:coalesce | punctuation:( | punctuation:, | number:1.5 | punctuation:) | keyword:from | keyword:limit | number:10",
+        "keyword:create | keyword:table | type:t | punctuation:( | type:BIGINT | keyword:primary | keyword:key | punctuation:, | type:varchar | punctuation:( | number:20 | punctuation:) | keyword:default | string:'a' | punctuation:) | punctuation:; | keyword:select | punctuation:( | number:1 | punctuation:) | punctuation:, | function:coalesce | punctuation:( | punctuation:, | number:1.5 | punctuation:) | keyword:from | keyword:limit | number:10",
     ],
     'jsx: a generic arrow function is not an element; an element with an extends attribute is' => [
         'jsx',
@@ -268,7 +268,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'sql: a dotted column stays plain' => [
         'sql',
         'select o.total from orders o',
-        'keyword:select | punctuation:. | keyword:from',
+        'keyword:select | type:o | punctuation:. | property:total | keyword:from | type:orders',
     ],
     'css: selectors, custom properties and unlisted property names' => [
         'css',
@@ -319,6 +319,26 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'python',
         'x = URL(a) + MAX_LEN + API',
         'operator:= | type:URL | punctuation:( | punctuation:) | operator:+ | constant:MAX_LEN | operator:+ | constant:API',
+    ],
+    'sql: a table is a type where it is named, a qualifier is a type and its column a property; a column named like a table is not' => [
+        'sql',
+        "select o.total, count(*) as orders from orders o join customers c on c.id = o.customer_id where orders > 1;\nUPDATE Users SET a = 1; insert into logs values (1); create table t (id int references users (id));",
+        'keyword:select | type:o | punctuation:. | property:total | punctuation:, | function:count | punctuation:( | operator:* | punctuation:) | keyword:as | keyword:from | type:orders | keyword:join | type:customers | keyword:on | type:c | punctuation:. | property:id | operator:= | type:o | punctuation:. | property:customer_id | keyword:where | operator:> | number:1 | punctuation:; | keyword:UPDATE | type:Users | keyword:SET | operator:= | number:1 | punctuation:; | keyword:insert | keyword:into | type:logs | keyword:values | punctuation:( | number:1 | punctuation:) | punctuation:; | keyword:create | keyword:table | type:t | punctuation:( | type:int | keyword:references | type:users | punctuation:( | punctuation:) | punctuation:) | punctuation:;',
+    ],
+    'sql: from inside a call declares nothing; a keyword after a declarator is not a table' => [
+        'sql',
+        'select extract(year from placed_at), substring(name from 2) from (select a from t) x join lateral (select 1) y on true',
+        'keyword:select | function:extract | punctuation:( | keyword:from | punctuation:) | punctuation:, | function:substring | punctuation:( | keyword:from | number:2 | punctuation:) | keyword:from | punctuation:( | keyword:select | keyword:from | type:t | punctuation:) | keyword:join | keyword:lateral | punctuation:( | keyword:select | number:1 | punctuation:) | keyword:on | constant:true',
+    ],
+    'ts: a label before a loop is not a property, on the same line or the next; a key before an object or a call is' => [
+        'ts',
+        "outer: for (;;) {}\nloop:\nwhile (x) {}\nconst o = { a: { b: 1 }, done: doIt(), format: 'x', dos: 1 }",
+        'operator:: | keyword:for | punctuation:( | punctuation:; | punctuation:; | punctuation:) | punctuation:{ | punctuation:} | operator:: | keyword:while | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | keyword:const | operator:= | punctuation:{ | property:a | operator:: | punctuation:{ | property:b | operator:: | number:1 | punctuation:} | punctuation:, | property:done | operator:: | function:doIt | punctuation:( | punctuation:) | punctuation:, | property:format | operator:: | string:\'x\' | punctuation:, | property:dos | operator:: | number:1 | punctuation:}',
+    ],
+    'go: a declaration inside a block comment declares nothing' => [
+        'go',
+        "/*\ntype fake struct\n*/\ntype real struct{}\nvar a fake; var b real\n/* type inline int */ type third int\nvar c third",
+        "comment:/*\ntype fake struct\n*/ | keyword:type | type:real | keyword:struct | punctuation:{ | punctuation:} | keyword:var | punctuation:; | keyword:var | type:real | comment:/* type inline int */ | keyword:type | type:third | type:int | keyword:var | type:third",
     ],
 ]);
 
