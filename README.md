@@ -12,6 +12,8 @@ Ships out of the box with 58 languages: **php, blade, twig, html, xml, css, scss
 
 > Requires **PHP >= 8.5**. The SVG and PNG renderers also need ext-mbstring, and PNG needs ext-gd with FreeType.
 
+<img src="docs/images/hero.png" width="880" alt="A PHP code block in the github-dark theme: a header with the file name src/Billing/InvoiceTotals.php, a php badge and a Copy button, numbered lines, brackets coloured by depth, and line 12 highlighted.">
+
 ## Install
 
 ```sh
@@ -49,6 +51,73 @@ echo $highlighter->highlight($code, 'fsharp', new AnsiRenderer(Themes::classic()
 // (NO_COLOR, FORCE_COLOR, COLORTERM, TERM), and plain text when stdout is not a terminal:
 echo Highlighter::forTerminal()->highlight($code, 'php');
 ```
+
+## Gallery
+
+Every image here is real output, rendered by `block()` with the theme's own stylesheet and built by `composer gallery`. [The full gallery](docs/gallery.md) has one image per option with the code that made it, plus the terminal and PNG output.
+
+- [Block anatomy](#block-anatomy): every part of a block, numbered, with the option that adds it
+- [Themes side by side](#themes-side-by-side)
+- [One image per option](docs/gallery.md)
+
+### Block anatomy
+
+<img src="docs/images/anatomy-block.png" width="880" alt="A PHP code block with ten numbered markers: 1 the title Apply a discount code, 2 the file name, 3 the php badge, 4 the Copy button, 5 the line numbers, 6 highlighted line 10, 7 brackets coloured by depth on line 11, 8 the indent guides, 9 line 15 wrapped onto a second row, 10 a folded range that reads 4 lines.">
+
+| #   | Part             | `RenderOptions`                       | Fence info string                        | CLI                                 | What it does                                                                                 |
+| --- | ---------------- | ------------------------------------- | ---------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | Title            | `title: 'Apply a discount code'`      | `title="Apply a discount code"`          | `--title=…`                         | Says what the sample shows                                                                   |
+| 2   | File name        | `fileName: 'app/Http/…'`              | `filename="app/Http/…"`                  |                                     | The file the sample comes from                                                               |
+| 3   | Language badge   | `languageBadge: true`                 | `languageBadge`                          |                                     | The language id, or the text you pass instead of `true`                                      |
+| 4   | Copy button      | `copyButton: true`, `copyLabel`       | `copyButton`                             |                                     | Rendered `hidden`; [a few lines of script](docs/block-anatomy.md#the-copy-button) wire it up |
+| 5   | Line numbers     | `lineNumbers: true`, `firstLine`      | `showLineNumbers`, `showLineNumbers{10}` | `--line-numbers`, `--first-line=10` | Drawn by CSS, so copying the code never copies them                                          |
+| 6   | Highlighted line | `highlight: [10]`                     | `{10}`                                   | `--highlight-lines=10`              | A tint on every line listed                                                                  |
+| 7   | Bracket pairs    | `bracketPairs: true`, `bracketLevels` | `bracketPairs`                           | `--bracket-pairs`                   | `()`, `[]` and `{}` in the colour of their depth                                             |
+| 8   | Indent guides    | `indentGuides: true`                  | `indentGuides`                           | `--indent-guides`                   | A guide at every indent level; the unit is read from the code                                |
+| 9   | Wrapped line     | `wrap: true`                          | `wrap`                                   | `--wrap`                            | Long lines wrap with a hanging indent instead of scrolling                                   |
+| 10  | Collapsed range  | `collapse: ['18-21']`                 | `collapse={18-21}`                       |                                     | Lines folded into a `<details>` that opens on a click                                        |
+
+<img src="docs/images/anatomy-diff.png" width="880" alt="A diff block with six numbered markers: 11 the diff stats +4 -2 in the header, 12 the file header lines, 13 the hunk header, 14 a removed line tinted red, 15 an added line tinted green, 16 the changed number 0.25 with a stronger tint.">
+
+| #   | Part              | `RenderOptions`                                 | Fence info string | CLI                | What it does                                                                     |
+| --- | ----------------- | ----------------------------------------------- | ----------------- | ------------------ | -------------------------------------------------------------------------------- |
+| 11  | Diff stats        | `diffStats: true`                               | `diffStats`       | `--diff-stats`     | How many lines are added and removed                                             |
+| 12  | File header lines | none: a `diff` marks its own lines              |                   |                    | `diff --git`, `---` and `+++`; the paths say the file is PHP, so the code is PHP |
+| 13  | Hunk header       | none                                            |                   |                    | `@@ … @@`, with the section text after it in the file's language                 |
+| 14  | Removed line      | none in a diff; `remove: [6]` in any other code | `del={6}`         | `--remove-lines=6` | A red tint                                                                       |
+| 15  | Added line        | none in a diff; `add: [12]` in any other code   | `ins={12}`        | `--add-lines=12`   | A green tint                                                                     |
+| 16  | Inline change     | none                                            |                   |                    | The words that changed between a removed line and the added line paired with it  |
+
+The two blocks above are:
+
+```php
+$highlighter->block($code, 'php', new RenderOptions(
+    lineNumbers: true, highlight: [10], collapse: ['18-21'], wrap: true,
+    title: 'Apply a discount code', fileName: 'app/Http/Controllers/CartController.php',
+    languageBadge: true, copyButton: true, bracketPairs: true, indentGuides: true,
+));
+$highlighter->block($diff, 'diff', new RenderOptions(title: 'Raise VAT and round the total', languageBadge: true, diffStats: true));
+```
+
+Focus, which dims every line but the ones you name, and the rest are in [the full gallery](docs/gallery.md). [Block anatomy](docs/block-anatomy.md) names every class and custom property.
+
+### Themes side by side
+
+The same sample in `Themes::githubDark()` (the default), `Themes::githubLight()` and `Themes::classic()`:
+
+<img src="docs/images/themes-php.png" width="880" alt="A short PHP function in the three built-in themes, side by side: github-dark, github-light and classic.">
+<img src="docs/images/themes-ts.png" width="880" alt="A TypeScript interface and function in github-dark, github-light and classic.">
+<img src="docs/images/themes-python.png" width="880" alt="A Python function with a decorator, a docstring and a raw-string regex in github-dark, github-light and classic.">
+<img src="docs/images/themes-html.png" width="880" alt="An HTML form with a script element in github-dark, github-light and classic.">
+
+`Themes::auto()` is github-light, and github-dark when the reader's system is set to dark, with no script:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/theme-auto-light.png" width="400" alt="The PHP sample in the auto theme under a light colour scheme: github-light colours."></td>
+<td width="50%"><img src="docs/images/theme-auto-dark.png" width="400" alt="The PHP sample in the auto theme under a dark colour scheme: github-dark colours."></td>
+</tr>
+</table>
 
 ## Renderers
 
@@ -235,7 +304,7 @@ Grammars may also be registered as a factory (`fn () => new MyLexer()`), built o
 
 ## Themes
 
-A `Theme` maps each `TokenKind` to a `Style` (a hex color + optional bold/italic) and owns the CSS: the class prefix and the stylesheet. Built-ins: `Themes::githubDark()` (default), `Themes::githubLight()`, `Themes::classic()` and `Themes::auto()` (GitHub light, dark by OS preference).
+A `Theme` maps each `TokenKind` to a `Style` (a hex color + optional bold/italic) and owns the CSS: the class prefix and the stylesheet. Built-ins: `Themes::githubDark()` (default), `Themes::githubLight()`, `Themes::classic()` and `Themes::auto()` (GitHub light, dark by OS preference); [the gallery](#themes-side-by-side) shows them side by side.
 
 ```php
 use HelgeSverre\Highlighter\Theme\{Themes, Style};
