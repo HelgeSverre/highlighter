@@ -82,8 +82,13 @@ final class HighlighterServiceProvider extends ServiceProvider
         $this->publishes([self::CSS => $this->app->publicPath('vendor/highlighter')], 'highlighter-css');
 
         $this->callAfterResolving('blade.compiler', static function (BladeCompiler $blade): void {
-            $blade->prepareStringsForCompilationUsing(BladeTemplate::compile(...));
-            $blade->component(HighlightComponent::class, 'highlight');
+            // Laravel before 10 (Winter CMS runs on 9) has no hook to read a template before
+            // Blade does, so there the directive and the component are not offered; the
+            // bindings, the configuration and @highlightStyles still are.
+            if (method_exists($blade, 'prepareStringsForCompilationUsing')) {
+                $blade->prepareStringsForCompilationUsing(BladeTemplate::compile(...));
+                $blade->component(HighlightComponent::class, 'highlight');
+            }
             $blade->directive('highlightStyles', static fn (): string => '<?php echo $__env->getContainer()->make(\\' . CodeBlocks::class . '::class)->styleTag(); ?>');
         });
     }

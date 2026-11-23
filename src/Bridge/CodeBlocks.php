@@ -69,7 +69,7 @@ final class CodeBlocks
      */
     public static function theme(string $name): Theme
     {
-        return Themes::byName($name) ?? throw InvalidOptionException::theme($name);
+        return Themes::byName(strtolower(trim($name))) ?? throw InvalidOptionException::theme($name);
     }
 
     /**

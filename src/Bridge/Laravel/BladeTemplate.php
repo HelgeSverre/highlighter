@@ -246,6 +246,11 @@ final class BladeTemplate
                 }
                 continue;
             }
+            // In a body, only `@highlight(` opens a nested block: the bare word is far more
+            // often prose or a string in the sample (`echo "@highlight directive";`).
+            if ($tagEnd === null && ($this->template[$position + strspn($this->template, " \t\r\n", $position)] ?? '') !== '(') {
+                continue;
+            }
             $nestedEnd = $tagEnd !== null ? $tagEnd($position) : null;
             if ($nestedEnd !== null && $this->template[$nestedEnd - 1] === '/') {
                 $position = $nestedEnd + 1;

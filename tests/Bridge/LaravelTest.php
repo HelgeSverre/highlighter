@@ -561,3 +561,13 @@ test('any template compiles without warnings, and every carried body is a piece 
         restore_error_handler();
     }
 });
+
+test('the bare word @highlight in a body is text, not a nested block', function () {
+    $template = "@highlight('php')\n<?php echo \"@highlight directive, highlight\";\n@endhighlight";
+
+    expect(BladeTemplate::compile($template))->not->toContain('@endhighlight')->not->toContain("\n<?php echo \"@highlight");
+});
+
+test('a theme name is read like a language name: case and spaces around it do not matter', function () {
+    expect(CodeBlocks::theme(' AUTO '))->toEqual(CodeBlocks::theme('auto'));
+});
