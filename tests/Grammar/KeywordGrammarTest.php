@@ -13,7 +13,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: keywords, numbers, comments, a multi-line template string' => [
         'js',
         "const x = 0xFF; // c\nfunction foo(a) { return `t\n\${a}`; } /* b */ /** d */",
-        "keyword:const | operator:= | number:0xFF | punctuation:; | comment:// c | keyword:function | function:foo | punctuation:( | punctuation:) | punctuation:{ | keyword:return | string:`t\n\${a}` | punctuation:; | punctuation:} | comment:/* b */ | doc-comment:/** d */",
+        "keyword:const | operator:= | number:0xFF | punctuation:; | comment:// c | keyword:function | function:foo | punctuation:( | punctuation:) | punctuation:{ | keyword:return | string:`t\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:} | comment:/* b */ | doc-comment:/** d */",
     ],
     'js: capitalized names are types; a member named like a keyword is not one' => [
         'js',
@@ -58,7 +58,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: template strings and regex literals work as in js' => [
         'ts',
         "const t = `a\n\${b}`; t.match(/x/)",
-        "keyword:const | operator:= | string:`a\n\${b}` | punctuation:; | punctuation:. | function:match | punctuation:( | string:/x/ | punctuation:)",
+        "keyword:const | operator:= | string:`a\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:. | function:match | punctuation:( | string:/x/ | punctuation:)",
     ],
     'dart: double-quoted triple strings, spaced calls, empty block comment, radix numbers' => [
         'dart',
@@ -83,7 +83,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: an escaped delimiter does not end a string, single-line or multi-line' => [
         'js',
         "a = 'it\\'s'; b = `x\\`y`; c",
-        "operator:= | string:'it\\'s' | punctuation:; | operator:= | string:`x\\`y` | punctuation:;",
+        "operator:= | string:'it | string-escape:\\' | string:s' | punctuation:; | operator:= | string:`x | string-escape:\\` | string:y` | punctuation:;",
     ],
     'ts: type-system keywords and primitive types' => [
         'ts',
@@ -133,7 +133,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'python: decorators, docstrings, string prefixes, builtins and number forms' => [
         'python',
         "@cache\ndef area(r: float = 1e3) -> None:\n    \"\"\"Doc\n    string.\"\"\"\n    print(f\"{r}\", rb'\\d', len(xs), 0x1F, 1_000, 3j)  # c",
-        "annotation:@cache | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:\"{r}\" | punctuation:, | string:'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
+        "annotation:@cache | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:f\" | punctuation:{ | punctuation:} | string:\" | punctuation:, | string:rb'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
     ],
     'python: an open string stops at the line break; a triple-quoted one runs on; a member is not a keyword' => [
         'python',
@@ -153,7 +153,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'go: a raw string has no escapes, so a trailing backslash does not hide its closing backtick' => [
         'go',
         'p := `C:\\`; q := "x\\"y"',
-        'operator::= | string:`C:\\` | punctuation:; | operator::= | string:"x\\"y"',
+        'operator::= | string:`C:\\` | punctuation:; | operator::= | string:"x | string-escape:\\" | string:y"',
     ],
     'go: channels, generics and block comments' => [
         'go',
@@ -168,7 +168,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: raw strings, macros, attributes, numeric suffixes and doc comments' => [
         'rust',
         "/// Doc\n#[derive(Debug)]\nlet s = r#\"a \"q\" b\"#; let t = r\"c\\\"; println!(\"{}\", vec![1u8, 2.5f64, 0xFF_u32]); x != y; /** d */ //! inner",
-        "comment:/// Doc | punctuation:# | punctuation:[ | function:derive | punctuation:( | type:Debug | punctuation:) | punctuation:] | keyword:let | operator:= | string:r#\"a \"q\" b\"# | punctuation:; | keyword:let | operator:= | string:r\"c\\\" | punctuation:; | function:println | operator:! | punctuation:( | string:\"{}\" | punctuation:, | function:vec | operator:! | punctuation:[ | number:1u8 | punctuation:, | number:2.5f64 | punctuation:, | number:0xFF_u32 | punctuation:] | punctuation:) | punctuation:; | operator:!= | punctuation:; | doc-comment:/** d */ | comment://! inner",
+        "comment:/// Doc | annotation:#[derive(Debug)] | keyword:let | operator:= | string:r#\"a \"q\" b\"# | punctuation:; | keyword:let | operator:= | string:r\"c\\\" | punctuation:; | function:println | operator:! | punctuation:( | string:\"{}\" | punctuation:, | function:vec | operator:! | punctuation:[ | number:1u8 | punctuation:, | number:2.5f64 | punctuation:, | number:0xFF_u32 | punctuation:] | punctuation:) | punctuation:; | operator:!= | punctuation:; | doc-comment:/** d */ | comment://! inner",
     ],
     'rust: a string spans lines; an open quote, raw string or label at the end of input' => [
         'rust',
@@ -178,12 +178,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'sql: keywords in any case, quoted identifiers, escaped quotes, comments' => [
         'sql',
         "SELECT u.id, COUNT(*) AS n FROM `users` u left join \"Orders\" o ON o.uid = u.id WHERE name = 'it\\'s' AND x IS NOT NULL -- c\n/* b */",
-        "keyword:SELECT | type:u | punctuation:. | property:id | punctuation:, | function:COUNT | punctuation:( | operator:* | punctuation:) | keyword:AS | keyword:FROM | string:`users` | keyword:left | keyword:join | string:\"Orders\" | keyword:ON | type:o | punctuation:. | property:uid | operator:= | type:u | punctuation:. | property:id | keyword:WHERE | operator:= | string:'it\\'s' | keyword:AND | keyword:IS | keyword:NOT | constant:NULL | comment:-- c | comment:/* b */",
+        "keyword:SELECT | type:u | punctuation:. | property:id | punctuation:, | function:COUNT | punctuation:( | operator:* | punctuation:) | keyword:AS | property:n | keyword:FROM | string:`users` | property:u | keyword:left | keyword:join | string:\"Orders\" | property:o | keyword:ON | type:o | punctuation:. | property:uid | operator:= | type:u | punctuation:. | property:id | keyword:WHERE | property:name | operator:= | string:'it | string-escape:\\' | string:s' | keyword:AND | property:x | keyword:IS | keyword:NOT | constant:NULL | comment:-- c | comment:/* b */",
     ],
     'sql: types and listed functions are highlighted; a table name before a parenthesis is not a call' => [
         'sql',
         "create table t (id BIGINT primary key, v varchar(20) default 'a'); select my_fn(1), coalesce(v, 1.5) from t limit 10",
-        "keyword:create | keyword:table | type:t | punctuation:( | type:BIGINT | keyword:primary | keyword:key | punctuation:, | type:varchar | punctuation:( | number:20 | punctuation:) | keyword:default | string:'a' | punctuation:) | punctuation:; | keyword:select | punctuation:( | number:1 | punctuation:) | punctuation:, | function:coalesce | punctuation:( | punctuation:, | number:1.5 | punctuation:) | keyword:from | keyword:limit | number:10",
+        "keyword:create | keyword:table | type:t | punctuation:( | property:id | type:BIGINT | keyword:primary | keyword:key | punctuation:, | property:v | type:varchar | punctuation:( | number:20 | punctuation:) | keyword:default | string:'a' | punctuation:) | punctuation:; | keyword:select | function:my_fn | punctuation:( | number:1 | punctuation:) | punctuation:, | function:coalesce | punctuation:( | property:v | punctuation:, | number:1.5 | punctuation:) | keyword:from | property:t | keyword:limit | number:10",
     ],
     'jsx: a generic arrow function is not an element; an element with an extends attribute is' => [
         'jsx',
@@ -233,7 +233,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'python: argument names before a single equals sign; members that are not called are properties' => [
         'python',
         "sorted(xs, key=len, reverse=True)\ndef f(a, b=2): x = 1; y=2\nf(a == b, c=d,\n  e=1)\nself.orders.append(o.total)",
-        'function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | function:len | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | keyword:def | function:f | punctuation:( | punctuation:, | variable:b | operator:= | number:2 | punctuation:) | operator:: | operator:= | number:1 | punctuation:; | operator:= | number:2 | function:f | punctuation:( | operator:== | punctuation:, | variable:c | operator:= | punctuation:, | variable:e | operator:= | number:1 | punctuation:) | punctuation:. | property:orders | punctuation:. | function:append | punctuation:( | punctuation:. | property:total | punctuation:)',
+        'function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | function:len | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | keyword:def | function:f | punctuation:( | punctuation:, | variable:b | operator:= | number:2 | punctuation:) | operator:: | operator:= | number:1 | punctuation:; | operator:= | number:2 | function:f | punctuation:( | operator:== | punctuation:, | variable:c | operator:= | punctuation:, | variable:e | operator:= | number:1 | punctuation:) | constant:self | punctuation:. | property:orders | punctuation:. | function:append | punctuation:( | punctuation:. | property:total | punctuation:)',
     ],
     'js: decorators, properties and optional chaining' => [
         'js',
@@ -268,7 +268,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'sql: a dotted column stays plain' => [
         'sql',
         'select o.total from orders o',
-        'keyword:select | type:o | punctuation:. | property:total | keyword:from | type:orders',
+        'keyword:select | type:o | punctuation:. | property:total | keyword:from | type:orders | type:o',
     ],
     'css: selectors, custom properties and unlisted property names' => [
         'css',
@@ -293,7 +293,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: a ternary branch, a case label, a capitalized key and default are not properties' => [
         'ts',
         "const v = a ? b : c; const w = cond ?\n  yes :\n  no;\nswitch (k) { case a: break; default: f() }\nlet t = ok ? { a: 1 } : [b]; o = { Foo: 2, default: 1 }",
-        'keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:switch | punctuation:( | punctuation:) | punctuation:{ | keyword:case | operator:: | keyword:break | punctuation:; | keyword:default | operator:: | function:f | punctuation:( | punctuation:) | punctuation:} | keyword:let | operator:= | operator:? | punctuation:{ | property:a | operator:: | number:1 | punctuation:} | operator:: | punctuation:[ | punctuation:] | punctuation:; | operator:= | punctuation:{ | type:Foo | operator:: | number:2 | punctuation:, | keyword:default | operator:: | number:1 | punctuation:}',
+        'keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:const | operator:= | operator:? | operator:: | punctuation:; | keyword:switch | punctuation:( | punctuation:) | punctuation:{ | keyword:case | operator:: | keyword:break | punctuation:; | keyword:default | operator:: | function:f | punctuation:( | punctuation:) | punctuation:} | keyword:let | operator:= | operator:? | punctuation:{ | property:a | operator:: | number:1 | punctuation:} | operator:: | punctuation:[ | punctuation:] | punctuation:; | operator:= | punctuation:{ | property:Foo | operator:: | number:2 | punctuation:, | keyword:default | operator:: | number:1 | punctuation:}',
     ],
     'js: object keys, also when the key is a keyword; a shorthand key and a method are not' => [
         'js',
@@ -313,7 +313,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'go: a generic function name; a type used above its declaration; names in a group, but not fields in a body' => [
         'go',
         "func New[K comparable]() *Cache[K] { return &Cache[K]{m: make(map[K]entry)} }\ntype (\n\tA int\n\tB struct {\n\t\tfield int\n\t}\n)\ntype Cache[K comparable] struct{}\ntype entry struct{}\nvar typed (\n\tnope int\n)",
-        'keyword:func | function:New | punctuation:[ | type:comparable | punctuation:] | punctuation:( | punctuation:) | operator:* | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | keyword:return | operator:& | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | operator:: | function:make | punctuation:( | keyword:map | punctuation:[ | punctuation:] | type:entry | punctuation:) | punctuation:} | punctuation:} | keyword:type | punctuation:( | type:A | type:int | type:B | keyword:struct | punctuation:{ | type:int | punctuation:} | punctuation:) | keyword:type | type:Cache | punctuation:[ | type:comparable | punctuation:] | keyword:struct | punctuation:{ | punctuation:} | keyword:type | type:entry | keyword:struct | punctuation:{ | punctuation:} | keyword:var | function:typed | punctuation:( | type:int | punctuation:)',
+        'keyword:func | function:New | punctuation:[ | type:comparable | punctuation:] | punctuation:( | punctuation:) | operator:* | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | keyword:return | operator:& | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | property:m | operator:: | function:make | punctuation:( | keyword:map | punctuation:[ | punctuation:] | type:entry | punctuation:) | punctuation:} | punctuation:} | keyword:type | punctuation:( | type:A | type:int | type:B | keyword:struct | punctuation:{ | type:int | punctuation:} | punctuation:) | keyword:type | type:Cache | punctuation:[ | type:comparable | punctuation:] | keyword:struct | punctuation:{ | punctuation:} | keyword:type | type:entry | keyword:struct | punctuation:{ | punctuation:} | keyword:var | function:typed | punctuation:( | type:int | punctuation:)',
     ],
     'python: a called name in capitals is a type' => [
         'python',
@@ -323,12 +323,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'sql: a table is a type where it is named, a qualifier is a type and its column a property; a column named like a table is not' => [
         'sql',
         "select o.total, count(*) as orders from orders o join customers c on c.id = o.customer_id where orders > 1;\nUPDATE Users SET a = 1; insert into logs values (1); create table t (id int references users (id));",
-        'keyword:select | type:o | punctuation:. | property:total | punctuation:, | function:count | punctuation:( | operator:* | punctuation:) | keyword:as | keyword:from | type:orders | keyword:join | type:customers | keyword:on | type:c | punctuation:. | property:id | operator:= | type:o | punctuation:. | property:customer_id | keyword:where | operator:> | number:1 | punctuation:; | keyword:UPDATE | type:Users | keyword:SET | operator:= | number:1 | punctuation:; | keyword:insert | keyword:into | type:logs | keyword:values | punctuation:( | number:1 | punctuation:) | punctuation:; | keyword:create | keyword:table | type:t | punctuation:( | type:int | keyword:references | type:users | punctuation:( | punctuation:) | punctuation:) | punctuation:;',
+        'keyword:select | type:o | punctuation:. | property:total | punctuation:, | function:count | punctuation:( | operator:* | punctuation:) | keyword:as | property:orders | keyword:from | type:orders | type:o | keyword:join | type:customers | type:c | keyword:on | type:c | punctuation:. | property:id | operator:= | type:o | punctuation:. | property:customer_id | keyword:where | property:orders | operator:> | number:1 | punctuation:; | keyword:UPDATE | type:Users | keyword:SET | property:a | operator:= | number:1 | punctuation:; | keyword:insert | keyword:into | type:logs | keyword:values | punctuation:( | number:1 | punctuation:) | punctuation:; | keyword:create | keyword:table | type:t | punctuation:( | property:id | type:int | keyword:references | type:users | punctuation:( | property:id | punctuation:) | punctuation:) | punctuation:;',
     ],
     'sql: from inside a call declares nothing; a keyword after a declarator is not a table' => [
         'sql',
         'select extract(year from placed_at), substring(name from 2) from (select a from t) x join lateral (select 1) y on true',
-        'keyword:select | function:extract | punctuation:( | keyword:from | punctuation:) | punctuation:, | function:substring | punctuation:( | keyword:from | number:2 | punctuation:) | keyword:from | punctuation:( | keyword:select | keyword:from | type:t | punctuation:) | keyword:join | keyword:lateral | punctuation:( | keyword:select | number:1 | punctuation:) | keyword:on | constant:true',
+        'keyword:select | function:extract | punctuation:( | property:year | keyword:from | property:placed_at | punctuation:) | punctuation:, | function:substring | punctuation:( | property:name | keyword:from | number:2 | punctuation:) | keyword:from | punctuation:( | keyword:select | property:a | keyword:from | type:t | punctuation:) | property:x | keyword:join | keyword:lateral | punctuation:( | keyword:select | number:1 | punctuation:) | property:y | keyword:on | constant:true',
     ],
     'ts: a label before a loop is not a property, on the same line or the next; a key before an object or a call is' => [
         'ts',
@@ -339,6 +339,46 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'go',
         "/*\ntype fake struct\n*/\ntype real struct{}\nvar a fake; var b real\n/* type inline int */ type third int\nvar c third",
         "comment:/*\ntype fake struct\n*/ | keyword:type | type:real | keyword:struct | punctuation:{ | punctuation:} | keyword:var | punctuation:; | keyword:var | type:real | comment:/* type inline int */ | keyword:type | type:third | type:int | keyword:var | type:third",
+    ],
+    'js: a template literal: text, escapes, and each interpolation as code, also nested; an escaped dollar is text' => [
+        'js',
+        "const t = `a\n\${b} \\n \${f(`x\${y}`, {k: 1})} \\\${no} end`;",
+        "keyword:const | operator:= | string:`a\n | punctuation:\${ | punctuation:} | string:  | string-escape:\\n | string:  | punctuation:\${ | function:f | punctuation:( | string:`x | punctuation:\${ | punctuation:} | string:` | punctuation:, | punctuation:{ | property:k | operator:: | number:1 | punctuation:} | punctuation:) | punctuation:} | string:  | string-escape:\\\$ | string:{no} end` | punctuation:;",
+    ],
+    'js: escape sequences in a single-line string; a backslash before the line break is not one' => [
+        'js',
+        "s = 'a\\tb\\u{1F600}\\x41\\é\\\n c'; `open \${ x",
+        "operator:= | string:'a | string-escape:\\t | string:b | string-escape:\\u{1F600} | string-escape:\\x41 | string-escape:\\é | string:\\\n c' | punctuation:; | string:`open  | punctuation:\${",
+    ],
+    'python: string prefixes belong to the string; an f-string interpolates, doubled braces are text, r turns escapes off' => [
+        'python',
+        "print(f\"{r} {{lit}} {c.name:<12} {d['k']!r}\\n\", rb'\\d', F'''multi\n{x}''', u\"a\")\ny = b\"\\x00\"; fr'{a}\\d'; fb = f; rx(\"a\"); f'open {x\nself.z",
+        "function:print | punctuation:( | string:f\" | punctuation:{ | punctuation:} | string: {{lit}}  | punctuation:{ | punctuation:. | property:name | operator::< | number:12 | punctuation:} | string:  | punctuation:{ | punctuation:[ | string:'k' | punctuation:] | operator:! | punctuation:} | string-escape:\\n | string:\" | punctuation:, | string:rb'\\d' | punctuation:, | string:F'''multi\n | punctuation:{ | punctuation:} | string:''' | punctuation:, | string:u\"a\" | punctuation:) | operator:= | string:b\" | string-escape:\\x00 | string:\" | punctuation:; | string:fr' | punctuation:{ | punctuation:} | string:\\d' | punctuation:; | operator:= | punctuation:; | function:rx | punctuation:( | string:\"a\" | punctuation:) | punctuation:; | string:f'open  | punctuation:{ | constant:self | punctuation:. | property:z",
+    ],
+    'go: keyed fields, also capitalized; not a short assignment, a label before a loop or a name in a case list' => [
+        'go',
+        "p := Point{X: 1, y: 2}; x:=1\nswitch x { case a, b: f() }\nLoop:\n\tfor {}\nselect { case v := <-ch: }",
+        'operator::= | punctuation:{ | property:X | operator:: | number:1 | punctuation:, | property:y | operator:: | number:2 | punctuation:} | punctuation:; | operator::= | number:1 | keyword:switch | punctuation:{ | keyword:case | punctuation:, | operator:: | function:f | punctuation:( | punctuation:) | punctuation:} | operator:: | keyword:for | punctuation:{ | punctuation:} | keyword:select | punctuation:{ | keyword:case | operator::= | operator:<- | operator:: | punctuation:}',
+    ],
+    'go: a declaration inside a raw string or after a comment marker declares nothing; a marker inside a string is not a comment' => [
+        'go',
+        "s := `\ntype fake struct\n`\n// type nope x\nvar q = \"/* \"\ntype real struct{}\nvar a fake; var b real; var c nope",
+        "operator::= | string:`\ntype fake struct\n` | comment:// type nope x | keyword:var | operator:= | string:\"/* \" | keyword:type | type:real | keyword:struct | punctuation:{ | punctuation:} | keyword:var | punctuation:; | keyword:var | type:real | punctuation:; | keyword:var",
+    ],
+    'rust: attributes are one annotation up to the matching bracket; an open one is punctuation' => [
+        'rust',
+        "#![allow(dead_code)]\n#[cfg(all(feature = \"a\", not(test)))]\nstruct S; #[ open\nlet a = [1];",
+        'annotation:#![allow(dead_code)] | annotation:#[cfg(all(feature = "a", not(test)))] | keyword:struct | type:S | punctuation:; | punctuation:# | punctuation:[ | keyword:let | operator:= | punctuation:[ | number:1 | punctuation:] | punctuation:;',
+    ],
+    'sql: aliases where they are introduced, bare columns, calls, and an index table' => [
+        'sql',
+        "select u.id, n from users u join orders as o on o.uid = u.id where my_fn(a) > 1;\ncreate index i on orders (uid); insert into t (a) values (1) on conflict do nothing",
+        'keyword:select | type:u | punctuation:. | property:id | punctuation:, | property:n | keyword:from | type:users | type:u | keyword:join | type:orders | keyword:as | type:o | keyword:on | type:o | punctuation:. | property:uid | operator:= | type:u | punctuation:. | property:id | keyword:where | function:my_fn | punctuation:( | property:a | punctuation:) | operator:> | number:1 | punctuation:; | keyword:create | keyword:index | property:i | keyword:on | type:orders | punctuation:( | property:uid | punctuation:) | punctuation:; | keyword:insert | keyword:into | type:t | punctuation:( | property:a | punctuation:) | keyword:values | punctuation:( | number:1 | punctuation:) | keyword:on | keyword:conflict | keyword:do | keyword:nothing',
+    ],
+    'ts: a capitalized key is a property; between case and its colon nothing is' => [
+        'ts',
+        "switch (k) { case a: case B: break }\nconst m = { GET: 1, post: 2 };",
+        'keyword:switch | punctuation:( | punctuation:) | punctuation:{ | keyword:case | operator:: | keyword:case | type:B | operator:: | keyword:break | punctuation:} | keyword:const | operator:= | punctuation:{ | property:GET | operator:: | number:1 | punctuation:, | property:post | operator:: | number:2 | punctuation:} | punctuation:;',
     ],
 ]);
 

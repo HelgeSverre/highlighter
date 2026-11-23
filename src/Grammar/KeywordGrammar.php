@@ -32,7 +32,7 @@ final class KeywordGrammar implements Grammar
     /** Keywords that are followed by a value, so a slash after one starts a regex (`return /re/`). */
     private const array REGEX_KEYWORDS = ['return', 'typeof', 'instanceof', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'];
 
-    /** JSX nested deeper than this (element in expression in element …) is left as plain text. */
+    /** Code nested deeper than this (JSX in expressions in JSX, interpolations in strings in interpolations) is left as text. */
     private const int MAX_JSX_DEPTH = 40;
 
     private int $jsxDepth = 0;
@@ -51,6 +51,18 @@ final class KeywordGrammar implements Grammar
 
     /** Bytes that may begin a comment, string or regex — checked before the cheap branches. */
     private readonly string $special;
+
+    /** Bytes that can only begin a word: identifier starts that open no comment, string, number or raw string. */
+    private readonly string $wordOnly;
+
+    /** Punctuation bytes that can begin nothing else: one byte, one token. */
+    private readonly string $punctuationOnly;
+
+    /** Finds a type declarator at the start of a line (group 1: the `(` of a group, group 2: the declared name), or '' where types are not hoisted. */
+    private readonly string $declarationPattern;
+
+    /** Splits a string at its escape sequences, or '' where strings have none. */
+    private readonly string $escapePattern;
 
     /** @var list<string> comment openers, to cut an operator run short (`=// note`) */
     private readonly array $commentOpeners;
@@ -71,10 +83,35 @@ final class KeywordGrammar implements Grammar
         $this->commentOpeners = $openers;
 
         $special = ($config->regexLiterals ? '/' : '') . ($config->lifetimes ? "'" : '');
-        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings, ...$config->rawStrings] as $token) {
+        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings, ...$config->rawStrings, ...$config->attributeOpeners] as $token) {
             $special .= $token[0];
         }
         $this->special = $special;
+
+        // `\n`, `\x41`, `\u00e9`, `\u{1F600}`, `\101`, or the escape byte and one character.
+        $this->escapePattern = $config->escape === ''
+            ? ''
+            : '/(' . preg_quote($config->escape, '/') . '(?:u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{1,2}|[0-7]{1,3}|[^\n\x80-\xFF]|[\xC0-\xFF][\x80-\xBF]*))/';
+
+        $this->declarationPattern = $config->hoistedTypes && $config->typeDeclarators !== []
+            ? '~^[ \t]*(?:'
+            . implode('|', array_map(static fn (string $word): string => preg_quote($word, '~'), $config->typeDeclarators))
+            . ')(?:[ \t]*(\()|[ \t]+([A-Za-z_][A-Za-z0-9_]*))~m'
+            : '';
+
+        // The two commonest token starts skip every other test in the loop. A byte is left out of
+        // these sets when anything else could claim it: `.5`, `#fed`, `-8px`, `r"…"`, `<Tag`, `@name`.
+        $claimed = $special . $config->operatorChars . $config->rawStringPrefix . '.#-<@';
+        $wordOnly = '';
+        foreach (str_split($this->identStart) as $byte) {
+            $wordOnly .= str_contains($claimed, $byte) ? '' : $byte;
+        }
+        $this->wordOnly = $wordOnly;
+        $punctuationOnly = '';
+        foreach (str_split($config->punctuationChars) as $byte) {
+            $punctuationOnly .= str_contains($claimed . $this->identChars, $byte) ? '' : $byte;
+        }
+        $this->punctuationOnly = $punctuationOnly;
 
         // Unique bytes only; order is irrelevant to strcspn.
         $this->stopChars = count_chars($this->identChars . $config->operatorChars . $config->punctuationChars . $special, 3);
@@ -95,6 +132,8 @@ final class KeywordGrammar implements Grammar
         $keywordEnd = -1;
         // A failed regex attempt found no closing slash before this offset; don't rescan.
         $noRegexBefore = 0;
+        // A failed attribute attempt found no closing bracket before this offset; don't rescan.
+        $noAttributeBefore = 0;
         // Names declared as types throughout the input (Go `type`), and where the next declared name is expected.
         $hoisted = $cfg->hoistedTypes;
         $declared = $hoisted ? $this->declaredTypes($code) : [];
@@ -103,6 +142,11 @@ final class KeywordGrammar implements Grammar
         $fold = ! $cfg->caseSensitive;
         // Where the previous word began: a declarator directly inside a call's parentheses declares nothing.
         $lastWordAt = 0;
+        // SQL: where the alias of the table just named may stand (`orders o`, `orders as o`).
+        $aliases = $declares && ! $hoisted && $cfg->qualifierTypes;
+        $aliasAt = -1;
+        // Between `case` and its colon no name is a field: `case a, b:`.
+        $inCase = false;
         // Where a declared function's name is expected, and where the last keyword other than `case` ended.
         $functionAt = -1;
         $modifierEnd = -1;
@@ -117,6 +161,9 @@ final class KeywordGrammar implements Grammar
         $hexColors = $cfg->hexColors;
         $punctuation = $cfg->punctuationChars;
         $minusStartsNumber = $numbers && str_contains($identStart, '-');
+        $wordOnly = $this->wordOnly;
+        $prefixes = $cfg->stringPrefixes;
+        $punctuationOnly = $this->punctuationOnly;
         $maxOpener = 0;
         foreach ($this->commentOpeners as $opener) {
             $maxOpener = max($maxOpener, strlen($opener));
@@ -134,31 +181,39 @@ final class KeywordGrammar implements Grammar
             }
 
             $char = $code[$pos];
-
-            if ($special !== '' && str_contains($special, $char)) {
-                $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $out);
-                if ($end !== $pos) {
-                    $pos = $end;
-                    continue;
-                }
-            }
-
-            // A leading minus on a number, where '-' is otherwise an identifier byte (CSS `-8px`).
             $numberAt = $pos;
-            if ($minusStartsNumber && $char === '-') {
-                $next = $code[$pos + 1] ?? '';
-                if ($next >= '0' && $next <= '9' || $next === '.') {
-                    $numberAt = $pos + 1;
-                }
-            }
 
-            // A raw string: the prefix letter, any number of `#`, a quote — `r"…"`, `r#"…"#`.
-            if ($char === $rawPrefix && ($pos === 0 || strspn($code, $ident, $pos - 1, 1) === 0)) {
-                $hashes = strspn($code, '#', $pos + 1);
-                if (($code[$pos + 1 + $hashes] ?? '') === '"') {
-                    $close = '"' . str_repeat('#', $hashes);
-                    $pos = $this->consumeDelimited($code, $pos, $len, $hashes + 2, $close, '', TokenKind::String, $out);
+            if (! str_contains($wordOnly, $char)) {
+                if (str_contains($punctuationOnly, $char)) {
+                    $out->write(TokenKind::Punctuation, $char);
+                    $pos++;
                     continue;
+                }
+
+                if ($special !== '' && str_contains($special, $char)) {
+                    $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $noAttributeBefore, $out);
+                    if ($end !== $pos) {
+                        $pos = $end;
+                        continue;
+                    }
+                }
+
+                // A leading minus on a number, where '-' is otherwise an identifier byte (CSS `-8px`).
+                if ($minusStartsNumber && $char === '-') {
+                    $next = $code[$pos + 1] ?? '';
+                    if ($next >= '0' && $next <= '9' || $next === '.') {
+                        $numberAt = $pos + 1;
+                    }
+                }
+
+                // A raw string: the prefix letter, any number of `#`, a quote — `r"…"`, `r#"…"#`.
+                if ($char === $rawPrefix && ($pos === 0 || strspn($code, $ident, $pos - 1, 1) === 0)) {
+                    $hashes = strspn($code, '#', $pos + 1);
+                    if (($code[$pos + 1 + $hashes] ?? '') === '"') {
+                        $close = '"' . str_repeat('#', $hashes);
+                        $pos = $this->consumeDelimited($code, $pos, $len, $hashes + 2, $close, '', TokenKind::String, $out);
+                        continue;
+                    }
                 }
             }
 
@@ -166,12 +221,17 @@ final class KeywordGrammar implements Grammar
             if ($numberAt === $pos && str_contains($identStart, $char)) {
                 $wordLen = strspn($code, $ident, $pos);
                 $word = substr($code, $pos, $wordLen);
+                // `f"…"`, `rb'…'`: letters directly before a quote belong to the string.
+                if ($prefixes !== '' && $wordLen < 4 && strspn($word, $prefixes) === $wordLen && str_contains('"\'', $code[$pos + $wordLen] ?? ' ')) {
+                    $pos = $this->consumePrefixed($code, $pos, $len, $word, $out);
+                    continue;
+                }
                 // `map.get(k)`: a name directly after a single dot is a member (`...rest` is not).
                 $isMember = $pos > 0 && $code[$pos - 1] === '.' && ($code[$pos - 2] ?? '') !== '.';
                 if ($declares) {
                     $key = $fold ? strtolower($word) : $word;
                     // The declared name, unless a listed word stands there (`join lateral (…)`).
-                    $isDeclared = $pos === $declareAt && ! array_key_exists($key, $cfg->lookup);
+                    $isDeclared = ($pos === $declareAt || $pos === $aliasAt) && ! array_key_exists($key, $cfg->lookup);
                     if ($hoisted) {
                         if ($isDeclared) {
                             $declared[$key] = true;
@@ -184,11 +244,18 @@ final class KeywordGrammar implements Grammar
                 $kind = match (true) {
                     $pos === $functionAt => TokenKind::Function,
                     $isDeclared => TokenKind::Type,
-                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd),
+                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $inCase),
                 };
                 $out->write($kind, $word);
                 $wordAt = $pos;
                 $pos += $wordLen;
+                if ($aliases) {
+                    // An alias follows the table itself, or the `as` after it.
+                    $aliasAt =
+                        $isDeclared && $wordAt === $declareAt || $wordAt === $aliasAt && strtolower($word) === 'as'
+                            ? $pos + strspn($code, " \t", $pos)
+                            : -1;
+                }
                 if ($kind === TokenKind::Keyword) {
                     if ($tracksKeywords) {
                         $next = $pos + strspn($code, " \t", $pos);
@@ -200,6 +267,7 @@ final class KeywordGrammar implements Grammar
                         $declareAt = $declarator ? $next : -1;
                         $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
                         $modifierEnd = $word === 'case' ? -1 : $next;
+                        $inCase = $inCase || $word === 'case';
                     }
                     if ($regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                         $keywordEnd = $pos;
@@ -262,6 +330,9 @@ final class KeywordGrammar implements Grammar
                     }
                 }
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
+                if ($inCase && $char === ':') {
+                    $inCase = false;
+                }
                 $pos += $opLen;
                 continue;
             }
@@ -291,9 +362,34 @@ final class KeywordGrammar implements Grammar
      * comments, strings and regex literals. Returns the new position, or $pos
      * unchanged when nothing matched.
      */
-    private function consumeSpecial(string $code, int $pos, int $len, int $keywordEnd, int &$noRegexBefore, Renderer $out): int
+    private function consumeSpecial(string $code, int $pos, int $len, int $keywordEnd, int &$noRegexBefore, int &$noAttributeBefore, Renderer $out): int
     {
         $cfg = $this->config;
+
+        // `#[derive(Debug)]`: one annotation up to the matching bracket, when it closes nearby.
+        foreach ($cfg->attributeOpeners as $opener) {
+            if ($pos < $noAttributeBefore || substr_compare($code, $opener, $pos, strlen($opener)) !== 0) {
+                continue;
+            }
+            $depth = 1;
+            $i = $pos + strlen($opener);
+            $limit = min($len, $i + 2048);
+            while ($i < $limit) {
+                $i += strcspn($code, '[]', $i, $limit - $i);
+                if ($i >= $limit) {
+                    break;
+                }
+                $depth += $code[$i] === '[' ? 1 : -1;
+                $i++;
+                if ($depth === 0) {
+                    $out->write(TokenKind::Annotation, substr($code, $pos, $i - $pos));
+
+                    return $i;
+                }
+            }
+            $noAttributeBefore = $i;
+            break;
+        }
 
         // Line comments (before operators, since '/' is an operator byte).
         foreach ($cfg->lineComments as $token) {
@@ -332,7 +428,17 @@ final class KeywordGrammar implements Grammar
         // Multi-line strings first, so `'''` wins over `'`.
         foreach ($cfg->multilineStrings as $delimiter) {
             if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) === 0) {
-                return $this->consumeDelimited($code, $pos, $len, strlen($delimiter), $delimiter, $cfg->escape, TokenKind::String, $out);
+                return $this->consumeQuoted(
+                    $code,
+                    $pos,
+                    $len,
+                    strlen($delimiter),
+                    $delimiter,
+                    $cfg->escape,
+                    false,
+                    $cfg->interpolation !== null && $cfg->stringPrefixes === '',
+                    $out,
+                );
             }
         }
 
@@ -421,7 +527,7 @@ final class KeywordGrammar implements Grammar
             $char = $code[$pos];
 
             if ($char === '{') {
-                $pos = $this->consumeJsxExpression($code, $pos, $len, $out);
+                $pos = $this->consumeBraced($code, $pos, $len, '{', $out);
                 continue;
             }
 
@@ -465,7 +571,7 @@ final class KeywordGrammar implements Grammar
                     break;
                 }
                 if ($char === '{') {
-                    $pos = $this->consumeJsxExpression($code, $pos, $len, $out);
+                    $pos = $this->consumeBraced($code, $pos, $len, '{', $out);
                     continue;
                 }
                 if ($char === '=') {
@@ -498,15 +604,20 @@ final class KeywordGrammar implements Grammar
         return $pos;
     }
 
-    /** A `{…}` inside JSX: the braces as punctuation, the inside as code. */
-    private function consumeJsxExpression(string $code, int $pos, int $len, Renderer $out): int
+    /**
+     * Code in braces inside something else — a JSX expression, a string interpolation:
+     * the opener (which ends with the `{` at $brace) and the closing brace as
+     * punctuation, the inside handed back to this grammar. Returns the position after
+     * the closing brace, or $limit when there is none.
+     */
+    private function consumeBraced(string $code, int $brace, int $limit, string $opener, Renderer $out): int
     {
         // Find the matching brace, skipping strings so a brace inside one does not count.
         $depth = 0;
-        $i = $pos;
-        while ($i < $len) {
-            $i += strcspn($code, '{}"\'`', $i);
-            if ($i >= $len) {
+        $i = $brace;
+        while ($i < $limit) {
+            $i += strcspn($code, '{}"\'`', $i, $limit - $i);
+            if ($i >= $limit) {
                 break;
             }
             $char = $code[$i];
@@ -520,16 +631,16 @@ final class KeywordGrammar implements Grammar
             } else {
                 // A string: jump to its closing quote, honoring backslash escapes.
                 $i++;
-                while ($i < $len && $code[$i] !== $char) {
-                    $i += $code[$i] === '\\' ? 2 : 1 + strcspn($code, $char . '\\', $i + 1);
+                while ($i < $limit && $code[$i] !== $char) {
+                    $i += $code[$i] === '\\' ? 2 : 1 + strcspn($code, $char . '\\', $i + 1, max(0, $limit - $i - 1));
                 }
             }
             $i++;
         }
-        $end = min($i, $len);
+        $end = min($i, $limit);
 
-        $out->write(TokenKind::Punctuation, '{');
-        $inner = substr($code, $pos + 1, $end - $pos - 1);
+        $out->write(TokenKind::Punctuation, $opener);
+        $inner = substr($code, $brace + 1, $end - $brace - 1);
         if ($inner !== '') {
             $this->jsxDepth++;
             try {
@@ -538,12 +649,111 @@ final class KeywordGrammar implements Grammar
                 $this->jsxDepth--;
             }
         }
-        if ($end < $len) {
+        if ($end < $limit) {
             $out->write(TokenKind::Punctuation, '}');
             $end++;
         }
 
         return $end;
+    }
+
+    /** A string behind prefix letters: `r` in the prefix means no escapes, `f` means interpolation. */
+    private function consumePrefixed(string $code, int $pos, int $len, string $prefix, Renderer $out): int
+    {
+        $cfg = $this->config;
+        $quote = $pos + strlen($prefix);
+        $close = $code[$quote];
+        $singleLine = true;
+        foreach ($cfg->multilineStrings as $delimiter) {
+            if (substr_compare($code, $delimiter, $quote, strlen($delimiter)) !== 0) {
+                continue;
+            }
+            $close = $delimiter;
+            $singleLine = false;
+            break;
+        }
+        $escape = stripos($prefix, 'r') === false ? $cfg->escape : '';
+        $interpolate = $cfg->interpolation !== null && stripos($prefix, 'f') !== false;
+
+        return $this->consumeQuoted($code, $pos, $len, strlen($prefix) + strlen($close), $close, $escape, $singleLine, $interpolate, $out);
+    }
+
+    /**
+     * A string from its opener (prefix and quote, $openLen bytes at $pos) to $close:
+     * text as string runs, escape sequences as escapes and, when it interpolates,
+     * each interpolation as code. A single-line string stops at the line break;
+     * left open, a multi-line one runs to the end of the input.
+     */
+    private function consumeQuoted(string $code, int $pos, int $len, int $openLen, string $close, string $escape, bool $singleLine, bool $interpolate, Renderer $out): int
+    {
+        $open = $interpolate ? $this->config->interpolation[0] ?? '{' : '';
+        $mask = $close[0] . $escape . ($singleLine ? "\n" : '') . ($interpolate ? $open[0] : '');
+        $from = $pos; // where the pending run of text begins
+        $i = min($pos + $openLen, $len);
+        $end = $len;
+        while ($i < $len) {
+            $i += strcspn($code, $mask, $i);
+            if ($i >= $len) {
+                break;
+            }
+            $char = $code[$i];
+            if ($char === $escape) {
+                $i += 2; // skip the escaped byte (a backslash before a line break continues the string)
+                continue;
+            }
+            if ($singleLine && $char === "\n") {
+                $end = $i;
+                break;
+            }
+            if (substr_compare($code, $close, $i, strlen($close)) === 0) {
+                $end = $i + strlen($close);
+                break;
+            }
+            if ($interpolate && substr_compare($code, $open, $i, strlen($open)) === 0) {
+                // `{{` is a brace, not an interpolation; so is one nested too deep to follow.
+                if (strlen($open) === 1 && ($code[$i + 1] ?? '') === $open) {
+                    $i += 2;
+                    continue;
+                }
+                if ($this->jsxDepth < self::MAX_JSX_DEPTH) {
+                    $this->writeString(substr($code, $from, $i - $from), $escape, $out);
+                    $limit = $singleLine ? $i + strcspn($code, "\n", $i) : $len;
+                    $i = $this->consumeBraced($code, $i + strlen($open) - 1, $limit, $open, $out);
+                    $from = $i;
+                    continue;
+                }
+            }
+            $i++;
+        }
+        $end = min($end, $len);
+        if ($end > $from) {
+            $this->writeString(substr($code, $from, $end - $from), $escape, $out);
+        }
+
+        return max($end, $from);
+    }
+
+    /** String text: one run, or runs of text and escape sequences where it has any. */
+    private function writeString(string $text, string $escape, Renderer $out): void
+    {
+        if ($text === '') {
+            return;
+        }
+        $parts = $escape === '' || ! str_contains($text, $escape)
+            ? false
+            : preg_split($this->escapePattern, $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            $out->write(TokenKind::String, $text);
+
+            return;
+        }
+        // Text and delimiters alternate, text first.
+        foreach ($parts as $index => $part) {
+            if ($part === '') {
+                continue;
+            }
+            $out->write(($index % 2) === 1 ? TokenKind::StringEscape : TokenKind::String, $part);
+        }
     }
 
     /**
@@ -613,7 +823,7 @@ final class KeywordGrammar implements Grammar
         return $before < 0 || str_contains('{};', $code[$before]);
     }
 
-    private function classify(string $word, string $code, int $start, int $after, bool $isMember, bool $afterKeyword = false): TokenKind
+    private function classify(string $word, string $code, int $start, int $after, bool $isMember, bool $afterKeyword = false, bool $inCase = false): TokenKind
     {
         $cfg = $this->config;
 
@@ -628,7 +838,7 @@ final class KeywordGrammar implements Grammar
         if (! $isMember) {
             // Only a name with a colon or a question mark behind it can be a field; the rest skip the call.
             $follows = $code[$after] ?? '';
-            if ($cfg->colonNames && ($follows === ':' || $follows === '?') && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
+            if ($cfg->colonNames && ! $inCase && ($follows === ':' || $follows === '?') && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
                 return TokenKind::Property;
             }
             $key = $cfg->caseSensitive ? $word : strtolower($word);
@@ -689,7 +899,7 @@ final class KeywordGrammar implements Grammar
             }
         }
 
-        return $isMember && $cfg->memberProperties ? TokenKind::Property : TokenKind::Plain;
+        return $isMember && $cfg->memberProperties || $cfg->bareNamesAreProperties ? TokenKind::Property : TokenKind::Plain;
     }
 
     /**
@@ -701,11 +911,12 @@ final class KeywordGrammar implements Grammar
     private function namesField(string $word, string $code, int $start, int $after, bool $afterKeyword): bool
     {
         $colon = ($code[$after] ?? '') === '?' ? $after + 1 : $after;
-        if (($code[$colon] ?? '') !== ':' || ($code[$colon + 1] ?? '') === ':') {
+        // Not a path (`a::b`) and not a short assignment (`x:=1`).
+        if (($code[$colon] ?? '') !== ':' || str_contains(':=', $code[$colon + 1] ?? ' ')) {
             return false;
         }
-        // A capitalized name before a colon is a bounded type (`T: Display`); `default:` is the switch label.
-        if ($word[0] >= 'A' && $word[0] <= 'Z' || $word === 'default') {
+        // `default:` is the switch label; where lifetimes exist (Rust) a capitalized name is a bounded type (`T: Display`).
+        if ($word === 'default' || $this->config->lifetimes && $word[0] >= 'A' && $word[0] <= 'Z') {
             return false;
         }
         if ($afterKeyword) {
@@ -740,64 +951,102 @@ final class KeywordGrammar implements Grammar
     private function declaredTypes(string $code): array
     {
         $declared = [];
+        if ($this->declarationPattern === '') {
+            return $declared;
+        }
+        if (! preg_match_all($this->declarationPattern, $code, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+            return $declared;
+        }
+        // Only a comment or string that spans lines can hide a line that looks like a declaration.
+        $cfg = $this->config;
+        $openers = [...$cfg->rawStrings, ...$cfg->multilineStrings, ...array_column($cfg->blockComments, 0), ...($cfg->docComment === null ? [] : [$cfg->docComment[0]])];
+        $hidden = [];
+        foreach ($openers as $opener) {
+            if (! str_contains($code, $opener)) {
+                continue;
+            }
+            $hidden = $this->hiddenOffsets($code, array_map(static fn (array $match): int => $match[0][1], $matches));
+            break;
+        }
+
         $len = strlen($code);
-        foreach ($this->config->typeDeclarators as $keyword) {
-            $pattern = '/^[ \t]*' . preg_quote($keyword, '/') . '(?:[ \t]*(\()|[ \t]+([A-Za-z_][A-Za-z0-9_]*))/m';
-            if (! preg_match_all($pattern, $code, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+        $groupEnd = 0;
+        foreach ($matches as $match) {
+            if ($match[0][1] < $groupEnd || array_key_exists($match[0][1], $hidden)) {
+                continue; // inside a group that was already read, or inside a comment or string
+            }
+            if (array_key_exists(2, $match)) {
+                $declared[$match[2][0]] = true;
                 continue;
             }
 
-            $groupEnd = 0;
-            [$open, $close] = $this->config->blockComments[0] ?? ["\0", "\0"];
-            $comment = strpos($code, $open);
-            $commentEnd = -1; // where the comment at $comment ends, once looked up
-            foreach ($matches as $match) {
-                if ($match[0][1] < $groupEnd) {
-                    continue; // inside a group that was already read
+            // A group: one declaration per line until the closing parenthesis; lines inside a body are skipped.
+            $depth = 0;
+            $line = strpos($code, "\n", $match[1][1]);
+            while ($line !== false) {
+                $at = $line + 1 + strspn($code, " \t", $line + 1);
+                if ($depth === 0 && ($code[$at] ?? ')') === ')') {
+                    break;
                 }
-                // Not a line of a block comment: walk the comments up to this match, once overall.
-                $commented = false;
-                while ($comment !== false && $comment < $match[0][1]) {
-                    if ($commentEnd < 0) {
-                        $closeAt = strpos($code, $close, $comment + strlen($open));
-                        $commentEnd = $closeAt === false ? $len : $closeAt + strlen($close);
-                    }
-                    if ($match[0][1] < $commentEnd) {
-                        $commented = true;
-                        break;
-                    }
-                    $comment = strpos($code, $open, $commentEnd);
-                    $commentEnd = -1;
+                $name = strspn($code, $this->identChars, $at);
+                if ($depth === 0 && $name > 0 && str_contains(" \t[", $code[$at + $name] ?? "\n")) {
+                    $declared[substr($code, $at, $name)] = true;
                 }
-                if ($commented) {
-                    continue;
-                }
-                if (array_key_exists(2, $match)) {
-                    $declared[$match[2][0]] = true;
-                    continue;
-                }
-
-                // A group: one declaration per line until the closing parenthesis; lines inside a body are skipped.
-                $depth = 0;
-                $line = strpos($code, "\n", $match[1][1]);
-                while ($line !== false) {
-                    $at = $line + 1 + strspn($code, " \t", $line + 1);
-                    if ($depth === 0 && ($code[$at] ?? ')') === ')') {
-                        break;
-                    }
-                    $name = strspn($code, $this->identChars, $at);
-                    if ($depth === 0 && $name > 0 && str_contains(" \t[", $code[$at + $name] ?? "\n")) {
-                        $declared[substr($code, $at, $name)] = true;
-                    }
-                    $line = strpos($code, "\n", $at);
-                    $text = substr($code, $at, ($line === false ? $len : $line) - $at);
-                    $depth = max(0, $depth + substr_count($text, '{') - substr_count($text, '}'));
-                }
-                $groupEnd = $line === false ? $len : $line;
+                $line = strpos($code, "\n", $at);
+                $text = substr($code, $at, ($line === false ? $len : $line) - $at);
+                $depth = max(0, $depth + substr_count($text, '{') - substr_count($text, '}'));
             }
+            $groupEnd = $line === false ? $len : $line;
         }
 
         return $declared;
+    }
+
+    /**
+     * Whether each declaration found at $offsets (ascending) really is one: not a line
+     * inside a comment or a string that spans lines. The input is walked once, from
+     * one comment or string opener to the next, with the scanner's own rules.
+     *
+     * @param list<int> $offsets
+     * @return array<int, true> the offsets that are hidden
+     */
+    private function hiddenOffsets(string $code, array $offsets): array
+    {
+        $hidden = [];
+        $sink = new class implements Renderer {
+            public function open(): void {}
+
+            public function write(TokenKind $kind, string $text): void {}
+
+            public function flush(): string
+            {
+                return '';
+            }
+        };
+
+        $len = strlen($code);
+        $last = $offsets[count($offsets) - 1];
+        $next = 0;
+        $noRegexBefore = 0;
+        $noAttributeBefore = 0;
+        $i = 0;
+        while ($i < $last) {
+            $i += strcspn($code, $this->special, $i);
+            if ($i >= $last) {
+                break;
+            }
+            $end = $this->consumeSpecial($code, $i, $len, -1, $noRegexBefore, $noAttributeBefore, $sink);
+            while (array_key_exists($next, $offsets) && $offsets[$next] <= $i) {
+                $next++;
+            }
+            while (array_key_exists($next, $offsets) && $offsets[$next] < $end) {
+                $hidden[$offsets[$next]] = true;
+                $next++;
+            }
+            $i = max($end, $i + 1);
+        }
+
+        return $hidden;
     }
 
     /**
@@ -952,7 +1201,7 @@ final class KeywordGrammar implements Grammar
             $i += 2; // skip the escaped byte (a backslash before the newline continues the string)
         }
         $end = min($i, $len);
-        $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+        $this->writeString(substr($code, $pos, $end - $pos), $escape, $out);
 
         return $end;
     }

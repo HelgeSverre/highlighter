@@ -291,7 +291,11 @@ The `GrammarConfig` constructor accepts these parameters:
 | `hoistedTypes`         | `bool`                       | A declared type is a type wherever it appears, also above its declaration and in a `( … )` group (Go)? | `false` |
 | `qualifierTypes`       | `bool`                       | A name directly before a dot is a type (SQL `o.total`)? | `false` |
 | `functionDeclarators`  | `list<string>`               | Keywords after which the next name is a function even without a parenthesis (`fn parse<T>(…)`) | `[]` |
-| `colonNames`           | `bool`                       | A lowercase name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`)? | `false` |
+| `colonNames`           | `bool`                       | A name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`, `Point{X: 1}`)? Not between `case` and its colon, nor a label before a loop | `false` |
+| `interpolation`        | `array{string,string}\|null` | Delimiters of code inside a string (`['${', '}']`); applies to `multilineStrings`, or to `f`-prefixed strings when `stringPrefixes` is set | `null` |
+| `stringPrefixes`       | `string`                     | Letters that may stand directly before a quote and belong to the string (Python `rRbBuUfF`): `r` turns escapes off, `f` turns interpolation on | `''` |
+| `attributeOpeners`     | `list<string>`               | Openers of a bracketed attribute that is one annotation up to its matching `]` (Rust `#![`, `#[`) | `[]` |
+| `bareNamesAreProperties` | `bool`                     | A name nothing else classifies is a property (SQL columns)? | `false` |
 | `selectors`            | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names? | `false` |
 
 ## TokenKind Reference

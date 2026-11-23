@@ -42,6 +42,7 @@ final class Configs
             regexLiterals: true,
             decorators: true,
             colonNames: true,
+            interpolation: ['${', '}'],
         );
     }
 
@@ -82,6 +83,7 @@ final class Configs
             decorators: true,
             functionDeclarators: ['function'],
             colonNames: true,
+            interpolation: ['${', '}'],
         );
     }
 
@@ -177,7 +179,7 @@ final class Configs
                 int float complex bool str bytes bytearray list tuple dict set frozenset
                 object type range slice memoryview
             '),
-            constants: self::words('True False None NotImplemented Ellipsis __name__ __file__ __doc__'),
+            constants: self::words('True False None NotImplemented Ellipsis __name__ __file__ __doc__ self cls'),
             builtins: self::words('
                 abs all any ascii bin breakpoint callable chr classmethod compile delattr dir
                 divmod enumerate eval exec filter format getattr globals hasattr hash help hex
@@ -189,7 +191,7 @@ final class Configs
             blockComments: [],
             docComment: null,
             stringDelimiters: ['"', "'"],
-            // Triple-quoted strings (and docstrings) span lines; a prefix such as f, r or b stays a plain word.
+            // Triple-quoted strings (and docstrings) span lines.
             multilineStrings: ['"""', "'''"],
             numberSuffixes: 'jJ',
             capitalizedTypes: true,
@@ -198,6 +200,9 @@ final class Configs
             upperCaseConstants: true,
             decorators: true,
             keywordArguments: true,
+            // f"{total:.2f}", rb'\d+'
+            stringPrefixes: 'rRbBuUfF',
+            interpolation: ['{', '}'],
         );
     }
 
@@ -224,6 +229,8 @@ final class Configs
             numberSuffixes: 'i',
             typeDeclarators: ['type'],
             hoistedTypes: true,
+            // Point{X: 1, Y: 2}
+            colonNames: true,
             functionDeclarators: ['func'],
         );
     }
@@ -256,6 +263,7 @@ final class Configs
             capitalizedTypes: true,
             upperCaseConstants: true,
             memberKeywords: ['await'],
+            attributeOpeners: ['#![', '#['],
             functionDeclarators: ['fn'],
             colonNames: true,
         );
@@ -272,6 +280,7 @@ final class Configs
                 outer over partition primary references returning revoke right rollback select
                 set table then to transaction trigger truncate union unique update using values
                 view when where window with recursive lateral ilike replace temporary
+                conflict duplicate do nothing only if exists
             '),
             types: self::words('
                 bigint binary bit blob boolean bool char date datetime decimal double enum
@@ -289,13 +298,14 @@ final class Configs
             docComment: null,
             // Quoted identifiers ("name", `name`) are highlighted like strings.
             stringDelimiters: ["'", '"', '`'],
-            // `create table users (` is not a call, so only the listed functions are highlighted as such.
-            functionCalls: false,
             caseSensitive: false,
             numberSuffixes: '',
             // A table is a type where it is named, and from there on; `o.total` is a table or alias and its column.
-            typeDeclarators: ['table', 'from', 'join', 'into', 'update', 'references', 'with'],
+            // `on` names the table of an index (`create index i on orders (…)`); in a join it is followed by a qualifier, a type as well.
+            typeDeclarators: ['table', 'from', 'join', 'into', 'update', 'references', 'with', 'on'],
             qualifierTypes: true,
+            // What no rule above claims is a column, or the name a column is given.
+            bareNamesAreProperties: true,
         );
     }
 }

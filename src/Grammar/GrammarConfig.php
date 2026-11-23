@@ -59,6 +59,10 @@ final readonly class GrammarConfig
         'functionDeclarators' => [],
         'hoistedTypes' => false,
         'qualifierTypes' => false,
+        'interpolation' => null,
+        'stringPrefixes' => '',
+        'attributeOpeners' => [],
+        'bareNamesAreProperties' => false,
         'colonNames' => false,
     ];
 
@@ -117,9 +121,13 @@ final readonly class GrammarConfig
      * @param list<string>               $memberKeywords   keywords that stay keywords after a dot (Rust `.await`); every other name there is a member
      * @param list<string>               $typeDeclarators  keywords after which the next name is a type (Go `type`, SQL `from`, `join`). Not when the keyword stands directly inside a call's parentheses (`extract(year from d)`)
      * @param bool                       $hoistedTypes     a declared type is a type wherever it appears, also above its declaration: declarations at the start of a line, and every name in a parenthesized group after a declarator, are collected before tokenizing (Go)
+     * @param array{string,string}|null  $interpolation    delimiters of code inside a string, e.g. ['${', '}'] or ['{', '}']: the inside is tokenized as code. Applies to $multilineStrings, or, when $stringPrefixes is set, to strings with an `f` in their prefix. The opener ends with `{`, the closer is `}`; a doubled one-byte opener (`{{`) is text
+     * @param string                     $stringPrefixes   letters that may stand directly before a quote and belong to the string (Python 'rRbBuUfF'): with an `r` the string has no escapes, with an `f` it is interpolated
+     * @param list<string>               $attributeOpeners openers of a bracketed attribute that runs to its matching `]` as one annotation, longest first (Rust ['#![', '#['])
+     * @param bool                       $bareNamesAreProperties a name that nothing else classifies is a property (SQL: what is left are columns)
      * @param bool                       $qualifierTypes   a name directly before a dot is a type (SQL `o.total`: the table or its alias)
      * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
-     * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`)
+     * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;`, `[` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`). Not between `case` and its colon, not before a loop (a label), and with $lifetimes not a capitalized name (a bound, `T: Display`)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -160,6 +168,10 @@ final readonly class GrammarConfig
         public array $functionDeclarators = self::DEFAULTS['functionDeclarators'],
         public bool $hoistedTypes = self::DEFAULTS['hoistedTypes'],
         public bool $qualifierTypes = self::DEFAULTS['qualifierTypes'],
+        public ?array $interpolation = self::DEFAULTS['interpolation'],
+        public string $stringPrefixes = self::DEFAULTS['stringPrefixes'],
+        public array $attributeOpeners = self::DEFAULTS['attributeOpeners'],
+        public bool $bareNamesAreProperties = self::DEFAULTS['bareNamesAreProperties'],
         public bool $colonNames = self::DEFAULTS['colonNames'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
@@ -178,6 +190,15 @@ final readonly class GrammarConfig
         if ($docComment !== null) {
             self::assertPair('docComment', $docComment, 'null or an [open, close] pair of non-empty strings');
         }
+        if ($interpolation !== null) {
+            self::assertPair('interpolation', $interpolation, 'null or an [open, close] pair where open ends with "{" and close is "}"');
+            if (! str_ends_with($interpolation[0], '{') || $interpolation[1] !== '}') {
+                throw InvalidGrammarConfigException::wrongType('interpolation', 'null or an [open, close] pair where open ends with "{" and close is "}"');
+            }
+        }
+        if (strspn($stringPrefixes, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') !== strlen($stringPrefixes)) {
+            throw InvalidGrammarConfigException::wrongType('stringPrefixes', 'a string of letters');
+        }
         self::assertTokens('stringDelimiters', $stringDelimiters, singleByte: true);
         self::assertTokens('multilineStrings', $multilineStrings);
         self::assertTokens('rawStrings', $rawStrings);
@@ -185,6 +206,7 @@ final readonly class GrammarConfig
         self::assertTokens('typeDeclarators', $typeDeclarators);
         self::assertTokens('memberKeywords', $memberKeywords);
         self::assertTokens('functionDeclarators', $functionDeclarators);
+        self::assertTokens('attributeOpeners', $attributeOpeners);
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }
@@ -237,14 +259,14 @@ final readonly class GrammarConfig
         foreach ($spec as $key => $value) {
             $default = self::DEFAULTS[$key];
             $ok = match (true) {
-                $key === 'docComment' => $value === null || is_array($value),
+                $key === 'docComment', $key === 'interpolation' => $value === null || is_array($value),
                 is_array($default) => is_array($value),
                 is_string($default) => is_string($value),
                 default => is_bool($value),
             };
             if (! $ok) {
                 throw InvalidGrammarConfigException::wrongType((string) $key, match (true) {
-                    $key === 'docComment' => 'null or an [open, close] pair of non-empty strings',
+                    $key === 'docComment', $key === 'interpolation' => 'null or an [open, close] pair of non-empty strings',
                     is_array($default) => 'a list',
                     is_string($default) => 'a string',
                     default => 'a boolean',

@@ -36,7 +36,7 @@ test('php tokenizes', function (string $code, string $expected) {
     ],
     'constants and enum cases after ::, ::class, nullsafe calls, qualified names' => [
         '<?php Foo::BAR; Foo::class; $a?->b(); \\strlen ($s); App\\Foo::make();',
-        'annotation:<?php  | type:Foo | operator::: | type:BAR | punctuation:; | type:Foo | operator::: | keyword:class | punctuation:; | variable:$a | operator:?-> | function:b | punctuation:( | punctuation:) | punctuation:; | function:\\strlen | punctuation:( | variable:$s | punctuation:) | punctuation:; | type:App\\Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
+        'annotation:<?php  | type:Foo | operator::: | constant:BAR | punctuation:; | type:Foo | operator::: | keyword:class | punctuation:; | variable:$a | operator:?-> | function:b | punctuation:( | punctuation:) | punctuation:; | function:\\strlen | punctuation:( | variable:$s | punctuation:) | punctuation:; | type:App\\Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
     ],
     'braced and indexed interpolation, without an empty run' => [
         '<?PHP "${name} $a[ 1]";',
@@ -54,7 +54,7 @@ test('php tokenizes', function (string $code, string $expected) {
     'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
     'class names after ::, new, instanceof, extends and implements — with comments in between' => [
         '<?php class A extends B implements C, D {} $x = new /* c */ Foo(); $x instanceof Bar; Baz::QUX; qux::quux; #[Attr] fn () => Foo::make();',
-        'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | type:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
+        'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | constant:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
     ],
     'properties: after an arrow, nullsafe, inside a string, and through an index' => [
         '<?php $order->amount; $a?->b->c(); "x $o->p y"; Foo::$bar; $x::y; $o->{$k}; $this->items[0]->name;',
@@ -63,6 +63,10 @@ test('php tokenizes', function (string $code, string $expected) {
     'named arguments: a name before a single colon, after a parenthesis or comma; not a ternary, case or label' => [
         '<?php new Circle(radius: 2.5, /* c */ name : "x"); f($a ? FOO : BAR); switch ($x) { case FOO: break; } end: goto end; A::b(c: 1);',
         'annotation:<?php  | keyword:new | type:Circle | punctuation:( | variable:radius | operator:: | number:2.5 | punctuation:, | comment:/* c */ | variable:name | operator:: | string:"x" | punctuation:) | punctuation:; | function:f | punctuation:( | variable:$a | operator:? | type:FOO | operator:: | type:BAR | punctuation:) | punctuation:; | keyword:switch | punctuation:( | variable:$x | punctuation:) | punctuation:{ | keyword:case | type:FOO | operator:: | keyword:break | punctuation:; | punctuation:} | operator:: | keyword:goto | punctuation:; | type:A | operator::: | function:b | punctuation:( | variable:c | operator:: | number:1 | punctuation:) | punctuation:;',
+    ],
+    'constants: capitals with an underscore, and capitals after a double colon; an enum case and a class in capitals are types' => [
+        '<?php echo PHP_EOL, E_ALL & ~E_NOTICE, self::MAX_LEN, Suit::Hearts, DEBUG, PDO::FETCH_ASSOC; function f(PDO $p) {}',
+        'annotation:<?php  | keyword:echo | constant:PHP_EOL | punctuation:, | constant:E_ALL | operator:& | operator:~ | constant:E_NOTICE | punctuation:, | type:self | operator::: | constant:MAX_LEN | punctuation:, | type:Suit | operator::: | type:Hearts | punctuation:, | type:DEBUG | punctuation:, | type:PDO | operator::: | constant:FETCH_ASSOC | punctuation:; | keyword:function | function:f | punctuation:( | type:PDO | variable:$p | punctuation:) | punctuation:{ | punctuation:}',
     ],
 ]);
 

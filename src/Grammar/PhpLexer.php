@@ -201,8 +201,12 @@ final class PhpLexer implements Grammar
                 return TokenKind::Property;
             }
 
-            // Foo::BAR, Suit::Hearts — a constant or enum case reads as a type-level name.
-            return $before === T_DOUBLE_COLON && $last !== '' && $last[0] >= 'A' && $last[0] <= 'Z' ? TokenKind::Type : TokenKind::Plain;
+            // Foo::BAR is a constant; Suit::Hearts, an enum case, reads as a type-level name.
+            if ($before !== T_DOUBLE_COLON || $last === '' || $last[0] < 'A' || $last[0] > 'Z') {
+                return TokenKind::Plain;
+            }
+
+            return strlen($last) > 1 && strcspn($last, 'abcdefghijklmnopqrstuvwxyz') === strlen($last) ? TokenKind::Constant : TokenKind::Type;
         }
         if ($before === T_NEW || $before === T_ATTRIBUTE || $before === T_INSTANCEOF || $before === T_EXTENDS || $before === T_IMPLEMENTS) {
             return TokenKind::Type;
@@ -215,7 +219,8 @@ final class PhpLexer implements Grammar
             return TokenKind::Function;
         }
         if ($last !== '' && $last[0] >= 'A' && $last[0] <= 'Z') {
-            return TokenKind::Type;
+            // PHP_EOL, E_ALL, JSON_THROW_ON_ERROR: capitals with an underscore name a constant, never a class.
+            return str_contains($last, '_') && strcspn($last, 'abcdefghijklmnopqrstuvwxyz') === strlen($last) ? TokenKind::Constant : TokenKind::Type;
         }
 
         return TokenKind::Plain;
