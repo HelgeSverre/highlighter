@@ -37,6 +37,8 @@ final class Themes
             TokenKind::Property->value => ['#79c0ff'],
             TokenKind::Constant->value => ['#79c0ff'],
             TokenKind::Annotation->value => ['#d2a8ff'],
+            TokenKind::Inserted->value => ['#7ee787'],
+            TokenKind::Deleted->value => ['#ffa198'],
         ]);
     }
 
@@ -60,6 +62,8 @@ final class Themes
             TokenKind::Property->value => ['#005cc5'],
             TokenKind::Constant->value => ['#005cc5'],
             TokenKind::Annotation->value => ['#6f42c1'],
+            TokenKind::Inserted->value => ['#22863a'],
+            TokenKind::Deleted->value => ['#b31d28'],
         ]);
     }
 
@@ -87,6 +91,8 @@ final class Themes
             TokenKind::Property->value => ['#808080'],
             TokenKind::Constant->value => ['#a52a2a'],
             TokenKind::Annotation->value => ['#800080'],
+            TokenKind::Inserted->value => ['#008000'],
+            TokenKind::Deleted->value => ['#ff0000'],
         ]);
     }
 

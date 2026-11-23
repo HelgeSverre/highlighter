@@ -6,7 +6,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 - **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
 - **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
 
-Ships out of the box with 20 languages: **php, blade, twig, html, xml, css, js, ts, jsx, json, yaml, markdown, python, go, rust, sql, bash, dart, fsharp, sema**.
+Ships out of the box with 37 languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema**.
 
 > Requires **PHP >= 8.5**.
 
@@ -52,12 +52,12 @@ echo Highlighter::forTerminal()->highlight($code, 'php');
 
 Every renderer implements `Renderer` (`open()` / `write(TokenKind, string)` / `flush()`), owns its own escaping, and appends to an internal buffer.
 
-| Renderer       | Output                                                 | Use for                              |
-| -------------- | ------------------------------------------------------ | ------------------------------------ |
-| `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)          | Web pages, paired with `Theme::$css` |
-| `FontRenderer` | Inline `<font color="…">` from the theme               | Self-contained HTML, no stylesheet   |
-| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16 / none         | CLIs and terminal output             |
-| `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`                   | Editors, tests, your own exporter    |
+| Renderer       | Output                                         | Use for                              |
+| -------------- | ---------------------------------------------- | ------------------------------------ |
+| `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)  | Web pages, paired with `Theme::$css` |
+| `FontRenderer` | Inline `<font color="…">` from the theme       | Self-contained HTML, no stylesheet   |
+| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16 / none | CLIs and terminal output             |
+| `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`           | Editors, tests, your own exporter    |
 
 Writing your own is the whole point of the seam:
 
@@ -99,7 +99,10 @@ A browser pays for every element, so `SpanRenderer` emits as few as it can: plai
 For pages with many or very long code blocks, let the browser skip off-screen ones:
 
 ```css
-.hl-code { content-visibility: auto; contain-intrinsic-size: auto 20em; }
+.hl-code {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20em;
+}
 ```
 
 ### ANSI color depth
@@ -120,18 +123,21 @@ Control bytes in the source (ESC, BEL, …) are printed as visible symbols, so h
 
 Two strategies co-exist behind one `Grammar` interface. The choice per language is about whether a keyword table can express the language's tokens:
 
-| Language(s)                                   | Strategy                     | Why                                                           |
-| --------------------------------------------- | ---------------------------- | ------------------------------------------------------------- |
-| js, ts, jsx, css, python, go, rust, sql, dart | `KeywordGrammar` + config    | Declarative data is enough (jsx adds element scanning)        |
-| php                                           | `PhpLexer` (`token_get_all`) | Use the engine's own correct tokenizer                        |
-| html, xml                                     | `MarkupLexer`                | Tag/attribute structure; `<script>`/`<style>` nest js/css     |
-| blade, twig                                   | `BladeLexer`, `TwigLexer`    | HTML with template constructs spliced in; Blade nests PHP     |
-| json                                          | `JsonLexer`                  | Keys and string values differ only by position                |
-| yaml                                          | `YamlLexer`                  | Indentation, block scalars and plain scalars decide the kinds |
-| bash                                          | `ShellLexer`                 | Command position, expansions, heredocs and quoting rules      |
-| sema                                          | `SemaLexer`                  | A Lisp: a symbol's meaning is its position in a list          |
-| fsharp                                        | `FSharpLexer`                | `'a'` vs `'a`, nested comments, … (see below)                 |
-| markdown                                      | `MarkdownLexer`              | Block/inline structure; fenced code nests other grammars      |
+| Language(s)                                                                                                       | Strategy                           | Why                                                           |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------- |
+| js, ts, jsx, css, scss, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, hcl, dart | `KeywordGrammar` + config          | Declarative data is enough (jsx adds element scanning)        |
+| php                                                                                                               | `PhpLexer` (`token_get_all`)       | Use the engine's own correct tokenizer                        |
+| html, xml                                                                                                         | `MarkupLexer`                      | Tag/attribute structure; `<script>`/`<style>` nest js/css     |
+| blade, twig                                                                                                       | `BladeLexer`, `TwigLexer`          | HTML with template constructs spliced in; Blade nests PHP     |
+| json                                                                                                              | `JsonLexer`                        | Keys and string values differ only by position                |
+| yaml                                                                                                              | `YamlLexer`                        | Indentation, block scalars and plain scalars decide the kinds |
+| bash                                                                                                              | `ShellLexer`                       | Command position, expansions, heredocs and quoting rules      |
+| dockerfile, makefile                                                                                              | `DockerfileLexer`, `MakefileLexer` | Line-oriented instructions and rules; commands nest bash      |
+| toml, ini, env                                                                                                    | `KeyValueLexer`                    | Keys, sections and values by position, one flavor each        |
+| diff                                                                                                              | `DiffLexer`                        | The first character of a line decides everything              |
+| sema                                                                                                              | `SemaLexer`                        | A Lisp: a symbol's meaning is its position in a list          |
+| fsharp                                                                                                            | `FSharpLexer`                      | `'a'` vs `'a`, nested comments, … (see below)                 |
+| markdown                                                                                                          | `MarkdownLexer`                    | Block/inline structure; fenced code nests other grammars      |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
 ` ```php ` — is handed to that language's grammar and streamed into the same
@@ -166,6 +172,7 @@ $highlighter->languages()->register('rust', $rust, aliases: ['rs'], extensions: 
 echo $highlighter->highlight($rustCode, 'rust');
 
 $highlighter->languages()->detect('src/main.rs'); // 'rust'
+$highlighter->languages()->detect('Dockerfile.dev'); // 'dockerfile' (by name; also Makefile, .env.local)
 $highlighter->languages()->idOf('rs');             // 'rust'
 ```
 
@@ -302,7 +309,15 @@ Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the
 | bash     | 6.2 ms       | 6.9 ms            | 5,301 / 2,812          | 89% / 69%                           |
 | sema     | 4.6 ms       | 13.6 ms           | 2,495 / 2,292          | 74% / 76%                           |
 
-Dart and F# are not in tempest/highlight; they take 4.8 ms and 3.3 ms here.
+The other 19 languages are not compared; on the same ~30 KB they take:
+
+| Language | Time   | Language   | Time   | Language | Time   | Language | Time   |
+| -------- | ------ | ---------- | ------ | -------- | ------ | -------- | ------ |
+| scss     | 3.5 ms | toml       | 2.9 ms | ini      | 2.6 ms | env      | 1.7 ms |
+| ruby     | 5.1 ms | java       | 3.7 ms | kotlin   | 5.1 ms | swift    | 4.8 ms |
+| c        | 5.2 ms | cpp        | 5.4 ms | csharp   | 4.3 ms | lua      | 4.8 ms |
+| graphql  | 4.7 ms | dockerfile | 3.9 ms | makefile | 5.5 ms | hcl      | 4.1 ms |
+| diff     | 1.1 ms | dart       | 4.8 ms | fsharp   | 3.0 ms |          |        |
 
 A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.10 ms (tempest: ~0.48 ms).
 

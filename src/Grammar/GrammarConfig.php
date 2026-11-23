@@ -63,6 +63,12 @@ final readonly class GrammarConfig
         'stringPrefixes' => '',
         'attributeOpeners' => [],
         'bareNamesAreProperties' => false,
+        'sigils' => [],
+        'interpolatedStrings' => [],
+        'capitalizedCalls' => false,
+        'longStrings' => [],
+        'equalsNames' => false,
+        'pathQualifiers' => false,
         'colonNames' => false,
     ];
 
@@ -90,6 +96,13 @@ final readonly class GrammarConfig
      * @var array<string, true>
      */
     public array $softKeywordNames;
+
+    /**
+     * The sigils with their kinds resolved.
+     *
+     * @var array<string, TokenKind>
+     */
+    public array $sigilKinds;
 
     /**
      * @param list<string>               $keywords
@@ -125,6 +138,12 @@ final readonly class GrammarConfig
      * @param string                     $stringPrefixes   letters that may stand directly before a quote and belong to the string (Python 'rRbBuUfF'): with an `r` the string has no escapes, with an `f` it is interpolated
      * @param list<string>               $attributeOpeners openers of a bracketed attribute that runs to its matching `]` as one annotation, longest first (Rust ['#![', '#['])
      * @param bool                       $bareNamesAreProperties a name that nothing else classifies is a property (SQL: what is left are columns)
+     * @param array<string, string>      $sigils           a byte that, directly before a name, makes the two one token of the given kind: ['$' => 'variable', '@' => 'variable', ':' => 'constant'] (Ruby), ['#' => 'keyword'] (C `#include`). The byte may be doubled (`@@count`)
+     * @param list<string>               $interpolatedStrings the $stringDelimiters whose strings interpolate, e.g. ['"'] (Kotlin, HCL)
+     * @param bool                       $capitalizedCalls with $capitalizedTypes: a capitalized name that is called is a function unless it follows `new` (C# `Console.WriteLine(…)`)
+     * @param list<array{string,string}> $longStrings      [open, close] pairs of strings that span lines and have no escapes, e.g. [['[[', ']]']] (Lua)
+     * @param bool                       $equalsNames      a name directly before a single `=` is a property when it is first on its line or follows `{` or `,` (HCL `bucket = "…"`)
+     * @param bool                       $pathQualifiers   a name directly before `::` is a type (C++ `std::`, Rust `fs::`)
      * @param bool                       $qualifierTypes   a name directly before a dot is a type (SQL `o.total`: the table or its alias)
      * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
      * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;`, `[` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`). Not between `case` and its colon, not before a loop (a label), and with $lifetimes not a capitalized name (a bound, `T: Display`)
@@ -172,6 +191,12 @@ final readonly class GrammarConfig
         public string $stringPrefixes = self::DEFAULTS['stringPrefixes'],
         public array $attributeOpeners = self::DEFAULTS['attributeOpeners'],
         public bool $bareNamesAreProperties = self::DEFAULTS['bareNamesAreProperties'],
+        array $sigils = self::DEFAULTS['sigils'],
+        public array $interpolatedStrings = self::DEFAULTS['interpolatedStrings'],
+        public bool $capitalizedCalls = self::DEFAULTS['capitalizedCalls'],
+        public array $longStrings = self::DEFAULTS['longStrings'],
+        public bool $equalsNames = self::DEFAULTS['equalsNames'],
+        public bool $pathQualifiers = self::DEFAULTS['pathQualifiers'],
         public bool $colonNames = self::DEFAULTS['colonNames'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
@@ -207,6 +232,22 @@ final readonly class GrammarConfig
         self::assertTokens('memberKeywords', $memberKeywords);
         self::assertTokens('functionDeclarators', $functionDeclarators);
         self::assertTokens('attributeOpeners', $attributeOpeners);
+        self::assertTokens('interpolatedStrings', $interpolatedStrings, singleByte: true);
+        foreach ($longStrings as $pair) {
+            self::assertPair('longStrings', $pair, 'a list of [open, close] pairs of non-empty strings');
+        }
+        if (! array_is_list($longStrings)) {
+            throw InvalidGrammarConfigException::wrongType('longStrings', 'a list of [open, close] pairs of non-empty strings');
+        }
+        $sigilKinds = [];
+        foreach ($sigils as $byte => $kind) {
+            $resolved = is_string($kind) ? TokenKind::tryFrom($kind) : null;
+            if (! is_string($byte) || strlen($byte) !== 1 || $resolved === null) {
+                throw InvalidGrammarConfigException::wrongType('sigils', 'a map of a single byte to a token kind such as "variable"');
+            }
+            $sigilKinds[$byte] = $resolved;
+        }
+        $this->sigilKinds = $sigilKinds;
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }

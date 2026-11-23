@@ -1,0 +1,45 @@
+diff --git a/src/Oven.php b/src/Oven.php
+index 3f1c2aa..9b7d410 100644
+--- a/src/Oven.php
++++ b/src/Oven.php
+@@ -12,9 +12,10 @@ final class Oven
+     public function bake(Loaf $loaf): Bread
+     {
+-        $this->heat(220);
+-        -- $this->timer;
++        $this->heat($loaf->temperature());
++        ++ $this->batches;
+
+         return new Bread($loaf);
+     }
++
++    private int $batches = 0;
+ }
+diff --git a/docs/oven.md b/docs/recipes/oven.md
+similarity index 92%
+rename from docs/oven.md
+rename to docs/recipes/oven.md
+--- a/docs/oven.md
++++ b/docs/recipes/oven.md
+@@ -1,4 +1,4 @@
+ # Oven
+
+-Bake everything at 220 degrees.
++Bake each loaf at its own temperature.
+ See the recipes for details.
+\ No newline at end of file
+diff --git a/bin/bake b/bin/bake
+old mode 100644
+new mode 100755
+diff --git a/assets/logo.png b/assets/logo.png
+new file mode 100644
+index 0000000..5d2e8f1
+Binary files /dev/null and b/assets/logo.png differ
+diff --git a/notes.txt b/notes.txt
+deleted file mode 100644
+index 8c1b2e4..0000000
+--- a/notes.txt
++++ /dev/null
+@@ -1,2 +0,0 @@
+-Remember to preheat.
+-Order more flour.

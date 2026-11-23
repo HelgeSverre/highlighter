@@ -32,4 +32,6 @@ enum TokenKind: string
     case Property = 'property';
     case Constant = 'constant';
     case Annotation = 'annotation';
+    case Inserted = 'inserted';
+    case Deleted = 'deleted';
 }

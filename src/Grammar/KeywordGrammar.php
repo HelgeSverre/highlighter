@@ -83,7 +83,14 @@ final class KeywordGrammar implements Grammar
         $this->commentOpeners = $openers;
 
         $special = ($config->regexLiterals ? '/' : '') . ($config->lifetimes ? "'" : '');
-        foreach ([...$openers, ...$config->stringDelimiters, ...$config->multilineStrings, ...$config->rawStrings, ...$config->attributeOpeners] as $token) {
+        foreach ([
+            ...$openers,
+            ...$config->stringDelimiters,
+            ...$config->multilineStrings,
+            ...$config->rawStrings,
+            ...$config->attributeOpeners,
+            ...array_column($config->longStrings, 0),
+        ] as $token) {
             $special .= $token[0];
         }
         $this->special = $special;
@@ -101,7 +108,8 @@ final class KeywordGrammar implements Grammar
 
         // The two commonest token starts skip every other test in the loop. A byte is left out of
         // these sets when anything else could claim it: `.5`, `#fed`, `-8px`, `r"…"`, `<Tag`, `@name`.
-        $claimed = $special . $config->operatorChars . $config->rawStringPrefix . '.#-<@';
+        $sigils = implode('', array_keys($config->sigilKinds));
+        $claimed = $special . $config->operatorChars . $config->rawStringPrefix . $sigils . '.#-<@';
         $wordOnly = '';
         foreach (str_split($this->identStart) as $byte) {
             $wordOnly .= str_contains($claimed, $byte) ? '' : $byte;
@@ -114,7 +122,7 @@ final class KeywordGrammar implements Grammar
         $this->punctuationOnly = $punctuationOnly;
 
         // Unique bytes only; order is irrelevant to strcspn.
-        $this->stopChars = count_chars($this->identChars . $config->operatorChars . $config->punctuationChars . $special, 3);
+        $this->stopChars = count_chars($this->identChars . $config->operatorChars . $config->punctuationChars . $special . $sigils, 3);
     }
 
     public function tokenize(string $code, Renderer $out): void
@@ -145,8 +153,9 @@ final class KeywordGrammar implements Grammar
         // SQL: where the alias of the table just named may stand (`orders o`, `orders as o`).
         $aliases = $declares && ! $hoisted && $cfg->qualifierTypes;
         $aliasAt = -1;
-        // Between `case` and its colon no name is a field: `case a, b:`.
-        $inCase = false;
+        // Between `case` and its colon, or the end of its line, no name is a field: `case a, b:`.
+        $caseUntil = -1;
+        $sigilKinds = $cfg->sigilKinds;
         // Where a declared function's name is expected, and where the last keyword other than `case` ended.
         $functionAt = -1;
         $modifierEnd = -1;
@@ -226,8 +235,9 @@ final class KeywordGrammar implements Grammar
                     $pos = $this->consumePrefixed($code, $pos, $len, $word, $out);
                     continue;
                 }
-                // `map.get(k)`: a name directly after a single dot is a member (`...rest` is not).
-                $isMember = $pos > 0 && $code[$pos - 1] === '.' && ($code[$pos - 2] ?? '') !== '.';
+                // `map.get(k)`, `node->next`: a name directly after a single dot or an arrow is a member (`...rest` is not).
+                $previous = $pos > 0 ? $code[$pos - 1] : '';
+                $isMember = $previous === '.' && ($code[$pos - 2] ?? '') !== '.' || $previous === '>' && ($code[$pos - 2] ?? '') === '-';
                 if ($declares) {
                     $key = $fold ? strtolower($word) : $word;
                     // The declared name, unless a listed word stands there (`join lateral (…)`).
@@ -244,7 +254,7 @@ final class KeywordGrammar implements Grammar
                 $kind = match (true) {
                     $pos === $functionAt => TokenKind::Function,
                     $isDeclared => TokenKind::Type,
-                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $inCase),
+                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $pos < $caseUntil),
                 };
                 $out->write($kind, $word);
                 $wordAt = $pos;
@@ -267,7 +277,10 @@ final class KeywordGrammar implements Grammar
                         $declareAt = $declarator ? $next : -1;
                         $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
                         $modifierEnd = $word === 'case' ? -1 : $next;
-                        $inCase = $inCase || $word === 'case';
+                        if ($word === 'case') {
+                            // The list ends at its colon, or with the line (`case north, south` in an enum).
+                            $caseUntil = $pos + strcspn($code, "\n", $pos);
+                        }
                     }
                     if ($regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                         $keywordEnd = $pos;
@@ -287,6 +300,29 @@ final class KeywordGrammar implements Grammar
                     $numLen = $numberAt - $pos + $this->scanNumber($code, $numberAt, $len);
                     $out->write(TokenKind::Number, substr($code, $pos, $numLen));
                     $pos += $numLen;
+                    continue;
+                }
+            }
+
+            // A sigil and its name: `@name`, `$name`, `:name`, `#include`; the byte may be doubled (`@@count`).
+            if ($sigilKinds !== [] && array_key_exists($char, $sigilKinds)) {
+                $run = strspn($code, $char, $pos, 2);
+                if (str_contains($identStart, $code[$pos + $run] ?? ' ') && ($pos === 0 || ! str_contains($ident . ')]' . $char, $code[$pos - 1]))) {
+                    $end = $pos + $run + strspn($code, $ident, $pos + $run);
+                    $out->write($sigilKinds[$char], substr($code, $pos, $end - $pos));
+                    // `#include <stdio.h>`: the header in angle brackets is one string.
+                    $header = $end + strspn($code, " \t", $end);
+                    if ($char === '#' && ($code[$header] ?? '') === '<' && in_array(substr($code, $pos + $run, $end - $pos - $run), ['include', 'import'], true)) {
+                        $close = $header + strcspn($code, ">\n", $header);
+                        if (($code[$close] ?? '') === '>') {
+                            if ($header > $end) {
+                                $out->write(TokenKind::Plain, substr($code, $end, $header - $end));
+                            }
+                            $out->write(TokenKind::String, substr($code, $header, $close + 1 - $header));
+                            $end = $close + 1;
+                        }
+                    }
+                    $pos = $end;
                     continue;
                 }
             }
@@ -330,8 +366,8 @@ final class KeywordGrammar implements Grammar
                     }
                 }
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
-                if ($inCase && $char === ':') {
-                    $inCase = false;
+                if ($char === ':') {
+                    $caseUntil = -1;
                 }
                 $pos += $opLen;
                 continue;
@@ -396,6 +432,12 @@ final class KeywordGrammar implements Grammar
             if (substr_compare($code, $token, $pos, strlen($token)) !== 0) {
                 continue;
             }
+            // A block comment whose opener begins like this one is the longer match: Lua `--[[ … ]]`.
+            foreach ($cfg->blockComments as [$open, $close]) {
+                if (strlen($open) > strlen($token) && substr_compare($code, $open, $pos, strlen($open)) === 0) {
+                    return $this->consumeDelimited($code, $pos, $len, strlen($open), $close, '', TokenKind::Comment, $out);
+                }
+            }
 
             $end = $pos + strcspn($code, "\n", $pos);
             $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
@@ -416,6 +458,12 @@ final class KeywordGrammar implements Grammar
         foreach ($cfg->blockComments as [$open, $close]) {
             if (substr_compare($code, $open, $pos, strlen($open)) === 0) {
                 return $this->consumeDelimited($code, $pos, $len, strlen($open), $close, '', TokenKind::Comment, $out);
+            }
+        }
+
+        foreach ($cfg->longStrings as [$open, $close]) {
+            if (substr_compare($code, $open, $pos, strlen($open)) === 0) {
+                return $this->consumeDelimited($code, $pos, $len, strlen($open), $close, '', TokenKind::String, $out);
             }
         }
 
@@ -447,6 +495,10 @@ final class KeywordGrammar implements Grammar
             return $this->consumeQuoteOrLabel($code, $pos, $len, $out);
         }
         if (in_array($char, $cfg->stringDelimiters, true)) {
+            if ($cfg->interpolation !== null && in_array($char, $cfg->interpolatedStrings, true)) {
+                return $this->consumeQuoted($code, $pos, $len, 1, $char, $cfg->escape, true, true, $out);
+            }
+
             return $this->consumeString($code, $pos, $len, $char, $out);
         }
 
@@ -838,7 +890,13 @@ final class KeywordGrammar implements Grammar
         if (! $isMember) {
             // Only a name with a colon or a question mark behind it can be a field; the rest skip the call.
             $follows = $code[$after] ?? '';
-            if ($cfg->colonNames && ! $inCase && ($follows === ':' || $follows === '?') && $this->namesField($word, $code, $start, $after, $afterKeyword)) {
+            // In a case list only a name directly inside parentheses can be one: `case circle(center: Point)`.
+            if (
+                $cfg->colonNames
+                && (! $inCase || $code[$start - 1] === '(')
+                && ($follows === ':' || $follows === '?')
+                && $this->namesField($word, $code, $start, $after, $afterKeyword)
+            ) {
                 return TokenKind::Property;
             }
             $key = $cfg->caseSensitive ? $word : strtolower($word);
@@ -866,7 +924,7 @@ final class KeywordGrammar implements Grammar
 
         // A capitalized name is a type/constructor even when called (`new Widget()`),
         // so this wins over the function-call heuristic below.
-        if ($cfg->capitalizedTypes && $word[0] >= 'A' && $word[0] <= 'Z') {
+        if ($word[0] >= 'A' && $word[0] <= 'Z' && ($cfg->capitalizedTypes || $cfg->upperCaseConstants)) {
             // `MAX_SIZE`, `PI`: no lowercase letter in two or more bytes.
             // Not when it is called or opens a path: `URL(…)` and `HTTP::get()` name a type.
             if (
@@ -878,8 +936,36 @@ final class KeywordGrammar implements Grammar
             ) {
                 return TokenKind::Constant;
             }
+            // Where members are capitalized (C#), `invoice.Total` is a property like any other member.
+            if ($cfg->capitalizedCalls && $isMember && ($code[$after] ?? '') !== '(') {
+                return TokenKind::Property;
+            }
+            // `Console.WriteLine(…)` is a call where methods are capitalized; `new Widget(…)` still names a type.
+            if ($cfg->capitalizedCalls && ($code[$after] ?? '') === '(') {
+                $before = $this->previousSignificant($code, $start);
+                if ($before < 2 || substr_compare($code, 'new', $before - 2, 3) !== 0) {
+                    return TokenKind::Function;
+                }
+            }
+            if ($cfg->capitalizedTypes) {
+                return TokenKind::Type;
+            }
+        }
 
+        // `std::string`, `fs::read`: what a path goes through is a namespace or a type.
+        if ($cfg->pathQualifiers && substr_compare($code, '::', $after, 2) === 0) {
             return TokenKind::Type;
+        }
+
+        // `bucket = "assets"`: an attribute, when the name opens the line or follows `{` or `,`.
+        if ($cfg->equalsNames && ! $isMember) {
+            $equals = $after + strspn($code, " \t", $after);
+            if (($code[$equals] ?? '') === '=' && ! str_contains('=>~', $code[$equals + 1] ?? ' ')) {
+                $before = $this->previousSignificant($code, $start);
+                if ($before < 0 || str_contains('{,', $code[$before]) || strpos($code, "\n", $before) < $start && strpos($code, "\n", $before) !== false) {
+                    return TokenKind::Property;
+                }
+            }
         }
 
         // `o.total`: the table, or its alias.
@@ -920,7 +1006,8 @@ final class KeywordGrammar implements Grammar
             return false;
         }
         if ($afterKeyword) {
-            return true;
+            // `struct Point: Equatable`, `where T: Display`: a capitalized name after a keyword is a type.
+            return $word[0] < 'A' || $word[0] > 'Z';
         }
         // `outer: for (…)` is a label: no value starts with a loop or a switch.
         $value = $colon + 1 + strspn($code, " \t\n", $colon + 1, 64);
@@ -1056,15 +1143,17 @@ final class KeywordGrammar implements Grammar
     private function classifyCss(string $word, string $code, int $start, int $after, bool $isMember): ?TokenKind
     {
         // `--accent: …` and `var(--accent)`.
-        if ($word[0] === '-' && ($word[1] ?? '') === '-') {
+        // Not the modifier of a nested selector: `&--ghost`.
+        if ($word[0] === '-' && ($word[1] ?? '') === '-' && ($code[$start - 1] ?? '') !== '&') {
             return TokenKind::Variable;
         }
+        // `@media`, `@include`, `@tailwind`, `!important`, `!default`: listed or not.
         if ($word[0] === '@' || $word[0] === '!') {
-            return null;
+            return strlen($word) > 1 ? TokenKind::Keyword : null;
         }
-        // `.card`: nothing else in a stylesheet follows a dot.
+        // `.card`: nothing else in a stylesheet follows a dot, but a module function: `color.adjust(…)`.
         if ($isMember) {
-            return TokenKind::Tag;
+            return ($code[$after] ?? '') === '(' ? TokenKind::Function : TokenKind::Tag;
         }
         // `input[type=text]`.
         if ($start > 0 && $code[$start - 1] === '[') {

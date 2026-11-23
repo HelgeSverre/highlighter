@@ -47,6 +47,11 @@ test('languages resolve by id, alias and file extension, case-insensitively', fu
         // the longest registered extension wins, in any case and behind any directory
         ->and(array_map($registry->detect(...), ['view.blade.php', '/v.1/Mail.Blade.PHP', 'blade.php', 'a.blade', 'a.php.bak', '.php']))
         ->toBe(['blade', 'blade', 'php', null, null, 'php'])
+        // a name can identify the language with no extension, or before an unknown one
+        ->and(array_map($registry->detect(...), ['Dockerfile', 'docker/Dockerfile.dev', 'Makefile', 'GNUmakefile', '.env', '.env.local', 'Gemfile', 'go.mod', 'env.php']))
+        ->toBe(['dockerfile', 'dockerfile', 'makefile', 'makefile', 'env', 'env', 'ruby', null, 'php'])
+        ->and(array_map($registry->detect(...), ['a.kt', 'a.hpp', 'a.cs', 'a.tf', 'a.vue', 'a.patch', 'build.mk', 'Cargo.toml', '.editorconfig']))
+        ->toBe(['kotlin', 'cpp', 'csharp', 'hcl', 'html', 'diff', 'makefile', 'toml', 'ini'])
         ->and($registry->detect('notes.FSX'))
         ->toBe('fsharp')
         ->and($registry->detect('/a/b/index.d.ts'))
@@ -86,7 +91,7 @@ test('re-registering an id replaces its grammar for every alias', function () {
     $registry->register('js', grammar_of(TokenKind::Comment));
     $highlighter = new Highlighter($registry);
 
-    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(20);
+    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(37);
 });
 
 test('registering a name that was an alias makes it a language of its own', function () {

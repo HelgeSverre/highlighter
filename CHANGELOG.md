@@ -8,8 +8,10 @@ First public version.
 
 ### Languages
 
-- PHP, JavaScript, TypeScript, JSX/TSX, HTML, XML, CSS, Blade, Twig, Python, Go, Rust, SQL, Bash, YAML, JSON, Markdown, Dart, F# and Sema.
-- Templates highlight what they embed: PHP in Blade, JavaScript and CSS in HTML, fenced code in Markdown.
+- 37 languages: PHP, JavaScript, TypeScript, JSX/TSX, HTML (also Vue and Svelte files), XML, CSS, SCSS, Blade, Twig, Python, Ruby, Go, Rust, Java, Kotlin, Swift, C, C++, C#, Lua, Dart, F#, SQL, GraphQL, Bash, Dockerfile, Makefile, HCL/Terraform, YAML, TOML, INI, dotenv, JSON, Markdown, diff and Sema.
+- Templates and build files highlight what they embed: PHP in Blade, JavaScript and CSS in HTML, fenced code in Markdown, shell in Dockerfile `RUN` and Makefile recipes.
+- Diffs use two token kinds of their own, `inserted` and `deleted`, coloured by every theme.
+- File names are detected as well as extensions: `Dockerfile`, `Dockerfile.dev`, `Makefile`, `.env.local`.
 - Strings are read, not just delimited: escape sequences are their own token, and JavaScript template literals and Python f-strings highlight the code they interpolate.
 - Beyond keywords: properties (`point.x`, `$order->amount`), field, parameter and key names (`x: number`), named and keyword arguments, decorators, CSS selectors and custom properties, Python soft keywords (`match`, `case`), Go declared types and keyed fields, Rust attributes, PHP constants, SQL tables, aliases and columns, shell `case` patterns.
 - New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`.

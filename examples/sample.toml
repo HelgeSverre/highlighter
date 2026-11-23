@@ -1,0 +1,44 @@
+# Configuration for the Example Bakery ordering service.
+title = "Example Bakery"
+version = "2.4.1"
+released = 2026-03-14T09:30:00+01:00
+debug = false
+
+[owner]
+name = "Ada Example"
+"full title" = 'Head of Buns & "Other" Things'
+bio = """
+Bakes bread.\tWrites TOML.
+Line breaks are kept, \
+  unless a backslash ends the line. \u00e9"""
+
+[server]
+host = "127.0.0.1"
+port = 8_080
+timeout = 2.5e3          # milliseconds
+mask = 0xFF_00
+mode = 0o755
+flags = 0b1101
+ratio = -0.25
+limit = +inf
+opens = 07:30:00
+paths.static = '/var/www/static'
+paths."upload dir" = '''C:\uploads\new
+second line'''
+
+[server.tls]
+enabled = true
+ciphers = ["TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256"]
+
+[[products]]
+name = "Sourdough"
+price = { amount = 4.50, currency = "EUR" }
+tags = [
+  "bread",   # sold daily
+  "vegan",
+]
+
+[[products]]
+name = "Cinnamon bun"
+price = { amount = 2.25, currency = "EUR", tax.rate = 0.15 }
+baked = [2026-03-14, 2026-03-15]

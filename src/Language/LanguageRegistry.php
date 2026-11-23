@@ -7,10 +7,15 @@ namespace HelgeSverre\Highlighter\Language;
 use Closure;
 use HelgeSverre\Highlighter\Exception\UnknownLanguageException;
 use HelgeSverre\Highlighter\Grammar\BladeLexer;
+use HelgeSverre\Highlighter\Grammar\DiffLexer;
+use HelgeSverre\Highlighter\Grammar\DockerfileLexer;
 use HelgeSverre\Highlighter\Grammar\FSharpLexer;
 use HelgeSverre\Highlighter\Grammar\Grammar;
 use HelgeSverre\Highlighter\Grammar\JsonLexer;
+use HelgeSverre\Highlighter\Grammar\KeyValueFlavor;
+use HelgeSverre\Highlighter\Grammar\KeyValueLexer;
 use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
+use HelgeSverre\Highlighter\Grammar\MakefileLexer;
 use HelgeSverre\Highlighter\Grammar\MarkdownLexer;
 use HelgeSverre\Highlighter\Grammar\MarkupLexer;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
@@ -39,27 +44,52 @@ final class LanguageRegistry
     /** @var array<string, string> file extension (no dot) → canonical id */
     private array $extensions = [];
 
+    /** @var array<string, string> file name without its suffixes (`dockerfile`, `env`) → canonical id */
+    private array $filenames = [];
+
     public function __construct()
     {
         $this->register('php', static fn () => new PhpLexer(), ['php8'], ['php', 'phtml']);
-        // Passing $this lets templates, <script>/<style> bodies and fenced code blocks
-        // delegate to the language they contain.
+        // Passing $this lets templates, <script>/<style> bodies, fenced code blocks and
+        // shell commands delegate to the language they contain.
         $this->register('blade', fn () => new BladeLexer($this), [], ['blade.php']);
         $this->register('twig', fn () => new TwigLexer($this), [], ['twig']);
-        $this->register('html', fn () => new MarkupLexer($this), ['htm'], ['html', 'htm']);
+        $this->register('html', fn () => new MarkupLexer($this), ['htm', 'vue', 'svelte'], ['html', 'htm', 'vue', 'svelte']);
         $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
         $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
+        $this->register('scss', static fn () => new KeywordGrammar(Configs::scss()), ['sass'], ['scss']);
         $this->register('js', static fn () => new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
         $this->register('ts', static fn () => new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts', 'cts']);
         $this->register('jsx', static fn () => new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
         $this->register('json', static fn () => new JsonLexer(), [], ['json']);
         $this->register('yaml', static fn () => new YamlLexer(), ['yml'], ['yaml', 'yml']);
+        $this->register('toml', static fn () => new KeyValueLexer(KeyValueFlavor::Toml), [], ['toml']);
+        $this->register(
+            'ini',
+            static fn () => new KeyValueLexer(KeyValueFlavor::Ini),
+            ['cfg', 'conf', 'properties'],
+            ['ini', 'cfg', 'conf', 'properties', 'editorconfig', 'gitconfig'],
+        );
+        $this->register('env', static fn () => new KeyValueLexer(KeyValueFlavor::Env), ['dotenv'], ['env'], ['env']);
         $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
         $this->register('python', static fn () => new KeywordGrammar(Configs::python()), ['py'], ['py', 'pyi', 'pyw']);
+        $this->register('ruby', static fn () => new KeywordGrammar(Configs::ruby()), ['rb'], ['rb', 'rake', 'gemspec'], ['gemfile', 'rakefile']);
         $this->register('go', static fn () => new KeywordGrammar(Configs::go()), ['golang'], ['go']);
         $this->register('rust', static fn () => new KeywordGrammar(Configs::rust()), ['rs'], ['rs']);
+        $this->register('java', static fn () => new KeywordGrammar(Configs::java()), [], ['java']);
+        $this->register('kotlin', static fn () => new KeywordGrammar(Configs::kotlin()), ['kt'], ['kt', 'kts']);
+        $this->register('swift', static fn () => new KeywordGrammar(Configs::swift()), [], ['swift']);
+        $this->register('c', static fn () => new KeywordGrammar(Configs::c()), ['h'], ['c', 'h']);
+        $this->register('cpp', static fn () => new KeywordGrammar(Configs::cpp()), ['c++', 'cxx', 'cc'], ['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx']);
+        $this->register('csharp', static fn () => new KeywordGrammar(Configs::csharp()), ['cs', 'c#'], ['cs']);
+        $this->register('lua', static fn () => new KeywordGrammar(Configs::lua()), [], ['lua']);
         $this->register('sql', static fn () => new KeywordGrammar(Configs::sql()), ['mysql', 'pgsql', 'postgres', 'sqlite'], ['sql']);
+        $this->register('graphql', static fn () => new KeywordGrammar(Configs::graphql()), ['gql'], ['graphql', 'gql']);
         $this->register('bash', static fn () => new ShellLexer(), ['sh', 'shell', 'zsh'], ['sh', 'bash', 'zsh']);
+        $this->register('dockerfile', fn () => new DockerfileLexer($this), ['docker', 'containerfile'], ['dockerfile', 'containerfile'], ['dockerfile', 'containerfile']);
+        $this->register('makefile', fn () => new MakefileLexer($this), ['make'], ['mk', 'mak'], ['makefile', 'gnumakefile']);
+        $this->register('hcl', static fn () => new KeywordGrammar(Configs::hcl()), ['terraform', 'tf'], ['hcl', 'tf', 'tfvars']);
+        $this->register('diff', static fn () => new DiffLexer(), ['patch'], ['diff', 'patch']);
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
         $this->register('sema', static fn () => new SemaLexer(), [], ['sema']);
@@ -73,8 +103,9 @@ final class LanguageRegistry
      * @param Grammar|Closure(): Grammar $grammar    a grammar, or a factory called on first use
      * @param list<string>               $aliases
      * @param list<string>               $extensions with or without the leading dot
+     * @param list<string>               $filenames  names that identify the language with no extension, or before one: 'dockerfile' matches `Dockerfile` and `Dockerfile.dev`
      */
-    public function register(string $id, Grammar|Closure $grammar, array $aliases = [], array $extensions = []): void
+    public function register(string $id, Grammar|Closure $grammar, array $aliases = [], array $extensions = [], array $filenames = []): void
     {
         $id = strtolower($id);
         $this->grammars[$id] = $grammar;
@@ -87,11 +118,15 @@ final class LanguageRegistry
                 unset($this->grammars[$alias]);
                 $this->ids = array_map(static fn (string $target): string => $target === $alias ? $id : $target, $this->ids);
                 $this->extensions = array_map(static fn (string $target): string => $target === $alias ? $id : $target, $this->extensions);
+                $this->filenames = array_map(static fn (string $target): string => $target === $alias ? $id : $target, $this->filenames);
             }
             $this->ids[$alias] = $id;
         }
         foreach ($extensions as $extension) {
             $this->extensions[strtolower(ltrim($extension, '.'))] = $id;
+        }
+        foreach ($filenames as $filename) {
+            $this->filenames[strtolower(ltrim($filename, '.'))] = $id;
         }
     }
 
@@ -130,7 +165,8 @@ final class LanguageRegistry
     }
 
     /**
-     * The canonical language id for a filename, from its extension — pass it to
+     * The canonical language id for a filename, from its extension or, failing that,
+     * from the name itself (`Dockerfile`, `.env.local`) — pass it to
      * {@see \HelgeSverre\Highlighter\Highlighter::highlight()}. Null if unknown.
      */
     public function detect(string $filename): ?string
@@ -146,7 +182,11 @@ final class LanguageRegistry
             $dot = strpos($name, '.', $dot + 1);
         }
 
-        return null;
+        // No extension matched: the name itself may say it, as in `Dockerfile`,
+        // `Dockerfile.dev`, `Makefile` and `.env.local`.
+        $stem = ltrim($name, '.');
+
+        return $this->filenames[strstr($stem, '.', true) ?: $stem] ?? null;
     }
 
     /** @return list<string> the canonical ids in registration order, for `--list` and pickers */

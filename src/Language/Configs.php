@@ -89,6 +89,17 @@ final class Configs
 
     public static function css(): GrammarConfig
     {
+        return self::stylesheet(scss: false);
+    }
+
+    /** SCSS: the CSS tokens, plus `$variables` and line comments. */
+    public static function scss(): GrammarConfig
+    {
+        return self::stylesheet(scss: true);
+    }
+
+    private static function stylesheet(bool $scss): GrammarConfig
+    {
         return new GrammarConfig(
             keywords: self::words('
                 @media @import @keyframes @font-face @supports @charset @namespace
@@ -123,7 +134,7 @@ final class Configs
                 pointer default move text grab
                 red blue green white black gray silver yellow orange purple
             '),
-            lineComments: [],
+            lineComments: $scss ? ['//'] : [],
             blockComments: [['/*', '*/']],
             docComment: null,
             stringDelimiters: ['"', "'"],
@@ -136,6 +147,7 @@ final class Configs
             rawArguments: ['url'],
             functionCalls: true,
             selectors: true,
+            sigils: $scss ? ['$' => 'variable'] : [],
         );
     }
 
@@ -164,6 +176,9 @@ final class Configs
             capitalizedTypes: true,
             decorators: true,
             colonNames: true,
+            // 'total: ${order.total}'
+            interpolation: ['${', '}'],
+            interpolatedStrings: ['"', "'"],
         );
     }
 
@@ -264,6 +279,8 @@ final class Configs
             upperCaseConstants: true,
             memberKeywords: ['await'],
             attributeOpeners: ['#![', '#['],
+            // std::fs::read
+            pathQualifiers: true,
             functionDeclarators: ['fn'],
             colonNames: true,
         );
@@ -306,6 +323,268 @@ final class Configs
             qualifierTypes: true,
             // What no rule above claims is a column, or the name a column is given.
             bareNamesAreProperties: true,
+        );
+    }
+
+    public static function java(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                abstract assert break case catch class const continue default do else enum
+                extends final finally for goto if implements import instanceof interface native
+                new package private protected public return static strictfp super switch
+                synchronized this throw throws transient try volatile while var record sealed
+                permits yield
+            '),
+            types: self::words('
+                boolean byte char double float int long short void String Object Integer Long
+                Double Boolean List Map Set Optional
+            '),
+            constants: self::words('true false null'),
+            stringDelimiters: ['"', "'"],
+            // text blocks
+            multilineStrings: ['"""'],
+            numberSuffixes: 'fFdDlL',
+            capitalizedTypes: true,
+            upperCaseConstants: true,
+            // @Override, @Test
+            decorators: true,
+        );
+    }
+
+    public static function kotlin(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                abstract actual annotation as break by catch class companion const constructor
+                continue crossinline data do else enum expect external final finally for fun
+                if import in infix init inline inner interface internal is lateinit noinline
+                object open operator out override package private protected public reified
+                return sealed super suspend tailrec this throw try typealias val var vararg
+                when where while
+            '),
+            types: self::words('
+                Int Long Short Byte Float Double Boolean Char String Unit Any Nothing List Map
+                Set Array Pair
+            '),
+            constants: self::words('true false null'),
+            stringDelimiters: ['"', "'"],
+            multilineStrings: ['"""'],
+            numberSuffixes: 'fFLuU',
+            capitalizedTypes: true,
+            upperCaseConstants: true,
+            decorators: true,
+            functionDeclarators: ['fun'],
+            // val name: String, fun f(count: Int)
+            colonNames: true,
+            // "total: ${order.total}"
+            interpolation: ['${', '}'],
+            interpolatedStrings: ['"'],
+        );
+    }
+
+    public static function swift(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                actor any as associatedtype async await break case catch class continue default
+                defer deinit do else enum extension fallthrough fileprivate final for func guard
+                if import in indirect init inout internal is lazy let mutating nonmutating open
+                operator override private protocol public repeat required rethrows return self
+                Self some static struct subscript super switch throw throws try typealias
+                unowned var weak where while
+            '),
+            types: self::words('
+                Int Double Float Bool String Character Array Dictionary Set Optional Void Any
+                AnyObject Never Result
+            '),
+            constants: self::words('true false nil'),
+            stringDelimiters: ['"'],
+            multilineStrings: ['"""'],
+            numberSuffixes: '',
+            capitalizedTypes: true,
+            // @State, @objc
+            decorators: true,
+            functionDeclarators: ['func'],
+            // let count: Int, move(to: point)
+            colonNames: true,
+        );
+    }
+
+    public static function c(): GrammarConfig
+    {
+        return self::cFamily(cpp: false);
+    }
+
+    public static function cpp(): GrammarConfig
+    {
+        return self::cFamily(cpp: true);
+    }
+
+    private static function cFamily(bool $cpp): GrammarConfig
+    {
+        $keywords = '
+            auto break case const continue default do else enum extern for goto if inline
+            register restrict return sizeof static struct switch typedef union volatile while
+        ';
+        $types = '
+            void char short int long float double signed unsigned bool size_t ssize_t
+            ptrdiff_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t
+            intptr_t uintptr_t FILE
+        ';
+        if ($cpp) {
+            $keywords .= '
+                alignas alignof catch class concept consteval constexpr constinit const_cast
+                co_await co_return co_yield decltype delete dynamic_cast explicit export friend
+                mutable namespace new noexcept operator override private protected public
+                reinterpret_cast requires static_assert static_cast template this thread_local
+                throw try typeid typename using virtual final
+            ';
+            $types .= ' wchar_t char8_t char16_t char32_t string string_view vector map set unique_ptr shared_ptr optional';
+        }
+
+        return new GrammarConfig(
+            keywords: self::words($keywords),
+            types: self::words($types),
+            constants: self::words('true false NULL nullptr'),
+            stringDelimiters: ['"', "'"],
+            numberSuffixes: 'uUlLfF',
+            // Classes are capitalized by convention in C++; in C only macros stand out.
+            capitalizedTypes: $cpp,
+            upperCaseConstants: true,
+            // struct node *next
+            typeDeclarators: $cpp ? ['struct', 'enum', 'union', 'class', 'namespace'] : ['struct', 'enum', 'union'],
+            // std::string
+            pathQualifiers: $cpp,
+            // #include, #define, #ifdef
+            sigils: ['#' => 'keyword'],
+        );
+    }
+
+    public static function csharp(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                abstract as async await base break case catch checked class const continue
+                default delegate do else enum event explicit extern finally fixed for foreach
+                get goto if implicit in init interface internal is lock nameof namespace new
+                operator out override params partial private protected public readonly record
+                ref required return sealed set sizeof stackalloc static struct switch this
+                throw try typeof unchecked unsafe using var virtual volatile when where while
+                yield
+            '),
+            types: self::words('
+                bool byte char decimal double float int long object sbyte short string uint
+                ulong ushort void dynamic nint nuint
+            '),
+            constants: self::words('true false null'),
+            lineComments: ['///', '//'],
+            stringDelimiters: ['"', "'"],
+            numberSuffixes: 'fFdDmMlLuU',
+            capitalizedTypes: true,
+            // Methods are capitalized too: Console.WriteLine(…) is a call, new List<int>() a type.
+            capitalizedCalls: true,
+            // record Invoice(string Number), class Cart
+            typeDeclarators: ['class', 'struct', 'record', 'interface', 'enum', 'namespace'],
+        );
+    }
+
+    public static function lua(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                and break do else elseif end for function goto if in local not or repeat
+                return then until while
+            '),
+            constants: self::words('true false nil'),
+            builtins: self::words('
+                assert collectgarbage error getmetatable ipairs load next pairs pcall print
+                rawequal rawget rawset require select setmetatable tonumber tostring type
+                unpack xpcall
+            '),
+            lineComments: ['--'],
+            blockComments: [['--[[', ']]']],
+            docComment: null,
+            stringDelimiters: ['"', "'"],
+            longStrings: [['[[', ']]']],
+            operatorChars: '+-*/%=<>~#^&|:',
+            numberSuffixes: '',
+            functionDeclarators: ['function'],
+        );
+    }
+
+    public static function ruby(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                alias and begin break case class def do else elsif end ensure for if in module
+                next not or redo rescue retry return super then undef unless until when while
+                yield require require_relative include extend attr_accessor attr_reader
+                attr_writer private protected public raise
+            '),
+            constants: self::words('true false nil self __FILE__ __LINE__'),
+            builtins: self::words('puts print p pp format sprintf lambda proc loop catch throw'),
+            lineComments: ['#'],
+            blockComments: [['=begin', '=end']],
+            docComment: null,
+            stringDelimiters: ["'"],
+            // A double-quoted string may span lines and interpolates: "total: #{order.total}"
+            multilineStrings: ['"'],
+            interpolation: ['#{', '}'],
+            numberSuffixes: 'r',
+            capitalizedTypes: true,
+            upperCaseConstants: true,
+            regexLiterals: true,
+            // @name, @@count, $stdout, :symbol
+            sigils: ['@' => 'variable', '$' => 'variable', ':' => 'constant'],
+            // name: value in a hash or a call
+            colonNames: true,
+            functionDeclarators: ['def'],
+        );
+    }
+
+    public static function graphql(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                query mutation subscription fragment on type interface union enum input scalar
+                schema extend directive implements repeatable
+            '),
+            types: self::words('Int Float String Boolean ID'),
+            constants: self::words('true false null'),
+            lineComments: ['#'],
+            blockComments: [],
+            docComment: null,
+            stringDelimiters: ['"'],
+            multilineStrings: ['"""'],
+            operatorChars: '=!|&:',
+            numberSuffixes: '',
+            capitalizedTypes: true,
+            // $id, @include
+            sigils: ['$' => 'variable', '@' => 'annotation'],
+            // name: String, user(id: $id)
+            colonNames: true,
+        );
+    }
+
+    public static function hcl(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                resource data variable output locals module provider terraform backend dynamic
+                content for in if else moved import check
+            '),
+            types: self::words('string number bool list map set object tuple any'),
+            constants: self::words('true false null'),
+            lineComments: ['#', '//'],
+            docComment: null,
+            stringDelimiters: ['"'],
+            numberSuffixes: '',
+            // "${var.region}-bucket"
+            interpolation: ['${', '}'],
+            interpolatedStrings: ['"'],
+            // bucket = "assets"
+            equalsNames: true,
         );
     }
 }

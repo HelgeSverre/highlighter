@@ -1,0 +1,40 @@
+// Buttons, with a mixin for the variants.
+@use "sass:color";
+
+$accent: #4f9dff;
+$radius: 6px;
+$sizes: (small: 0.75rem, large: 1.25rem);
+
+@mixin variant($background, $text: white) {
+  background-color: $background;
+  color: $text;
+
+  &:hover {
+    background-color: color.adjust($background, $lightness: -8%);
+  }
+}
+
+.button {
+  display: inline-flex;
+  padding: 0.5em 1em;
+  border: 1px solid transparent;
+  border-radius: $radius;
+  font-weight: bold;
+  @include variant($accent);
+
+  &--ghost {
+    @include variant(transparent, $accent);
+    border-color: $accent;
+  }
+
+  /* One size class per entry in the map. */
+  @each $name, $size in $sizes {
+    &--#{$name} {
+      font-size: $size;
+    }
+  }
+
+  @media (min-width: 768px) {
+    padding: 0.75em 1.5em !important;
+  }
+}

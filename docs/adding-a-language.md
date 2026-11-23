@@ -252,76 +252,84 @@ final class JsonLexer implements Grammar
 
 The `GrammarConfig` constructor accepts these parameters:
 
-| Parameter              | Type                         | Description                        | Default             |
-| ---------------------- | ---------------------------- | ---------------------------------- | ------------------- |
-| `keywords`             | `list<string>`               | Reserved keywords                  | `[]`                |
-| `types`                | `list<string>`               | Type names                         | `[]`                |
-| `constants`            | `list<string>`               | Literal constants                  | `[]`                |
-| `builtins`             | `list<string>`               | Built-in functions                 | `[]`                |
-| `properties`           | `list<string>`               | Property/attribute names           | `[]`                |
-| `lineComments`         | `list<string>`               | Line comment starters              | `['//']`            |
-| `blockComments`        | `list<array{string,string}>` | Block comment pairs                | `[['/*', '*/']]`    |
-| `docComment`           | `array{string,string}\|null` | Doc comment pair                   | `['/**', '*/']`     |
-| `stringDelimiters`     | `list<string>`               | String quote chars                 | `['"', "'"]`        |
-| `multilineStrings`     | `list<string>`               | Delimiters of strings spanning lines | `[]`              |
-| `rawStrings`           | `list<string>`               | Delimiters of multi-line strings without escapes | `[]`  |
-| `escape`               | `string`                     | Escape character                   | `\\`                |
-| `operatorChars`        | `string`                     | Operator characters                | `+-*/%=<>!&\|^~?:@` |
-| `punctuationChars`     | `string`                     | Punctuation characters             | `(){}[];,.`         |
-| `extraIdentifierChars` | `string`                     | Extra valid identifier chars       | `''`                |
-| `numberSuffixes`       | `string`                     | Bytes that may trail a number      | `fFdDlLn`           |
-| `caseSensitive`        | `bool`                       | Are keywords case-sensitive?       | `true`              |
-| `numbers`              | `bool`                       | Recognize numbers?                 | `true`              |
-| `functionCalls`        | `bool`                       | Detect function calls?             | `true`              |
-| `capitalizedTypes`     | `bool`                       | Capitalized identifiers are types? | `false`             |
-| `regexLiterals`        | `bool`                       | Recognize `/…/flags` in value position? | `false`        |
-| `hexColors`            | `bool`                       | `#` + 3/4/6/8 hex digits is a number? | `false`          |
-| `rawArguments`         | `list<string>`               | Functions whose unquoted argument is one string (`url`) | `[]` |
-| `jsx`                  | `bool`                       | Recognize JSX elements in value position? | `false`      |
-| `lifetimes`            | `bool`                       | `'a` is a label unless it closes as a character `'a'` (Rust)? | `false` |
-| `rawStringPrefix`      | `string`                     | Letter before a raw string: `r"…"`, `r#"…"#` | `''`      |
-| `macroBang`            | `bool`                       | A name followed by `!` and a bracket is a call (`vec![…]`)? | `false` |
-| `softKeywords`         | `list<string>`               | Keywords only when first on a line that ends with `:` (Python `match`, `case`) | `[]` |
-| `upperCaseConstants`   | `bool`                       | With `capitalizedTypes`: a name of two or more bytes with no lowercase letter is a constant (`TAX_RATE`)? | `false` |
-| `memberProperties`     | `bool`                       | A name after a single dot that is not called is a property (`point.x`)? | `true` |
-| `memberKeywords`       | `list<string>`               | Keywords that stay keywords after a dot (Rust `.await`) | `[]` |
-| `decorators`           | `bool`                       | `@name` and `@a.b` are annotations where no value precedes them on the line? | `false` |
-| `keywordArguments`     | `bool`                       | A name directly before a single `=`, after `(` or `,`, is an argument name (`key=len`)? | `false` |
-| `typeDeclarators`      | `list<string>`               | Keywords after which the next name is a type (Go `type`, SQL `from`, `join`); not directly inside a call's parentheses (`extract(year from d)`) | `[]` |
-| `hoistedTypes`         | `bool`                       | A declared type is a type wherever it appears, also above its declaration and in a `( … )` group (Go)? | `false` |
-| `qualifierTypes`       | `bool`                       | A name directly before a dot is a type (SQL `o.total`)? | `false` |
-| `functionDeclarators`  | `list<string>`               | Keywords after which the next name is a function even without a parenthesis (`fn parse<T>(…)`) | `[]` |
-| `colonNames`           | `bool`                       | A name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`, `Point{X: 1}`)? Not between `case` and its colon, nor a label before a loop | `false` |
-| `interpolation`        | `array{string,string}\|null` | Delimiters of code inside a string (`['${', '}']`); applies to `multilineStrings`, or to `f`-prefixed strings when `stringPrefixes` is set | `null` |
-| `stringPrefixes`       | `string`                     | Letters that may stand directly before a quote and belong to the string (Python `rRbBuUfF`): `r` turns escapes off, `f` turns interpolation on | `''` |
-| `attributeOpeners`     | `list<string>`               | Openers of a bracketed attribute that is one annotation up to its matching `]` (Rust `#![`, `#[`) | `[]` |
-| `bareNamesAreProperties` | `bool`                     | A name nothing else classifies is a property (SQL columns)? | `false` |
-| `selectors`            | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names? | `false` |
+| Parameter                | Type                         | Description                                                                                                                                                                                                  | Default             |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `keywords`               | `list<string>`               | Reserved keywords                                                                                                                                                                                            | `[]`                |
+| `types`                  | `list<string>`               | Type names                                                                                                                                                                                                   | `[]`                |
+| `constants`              | `list<string>`               | Literal constants                                                                                                                                                                                            | `[]`                |
+| `builtins`               | `list<string>`               | Built-in functions                                                                                                                                                                                           | `[]`                |
+| `properties`             | `list<string>`               | Property/attribute names                                                                                                                                                                                     | `[]`                |
+| `lineComments`           | `list<string>`               | Line comment starters                                                                                                                                                                                        | `['//']`            |
+| `blockComments`          | `list<array{string,string}>` | Block comment pairs                                                                                                                                                                                          | `[['/*', '*/']]`    |
+| `docComment`             | `array{string,string}\|null` | Doc comment pair                                                                                                                                                                                             | `['/**', '*/']`     |
+| `stringDelimiters`       | `list<string>`               | String quote chars                                                                                                                                                                                           | `['"', "'"]`        |
+| `multilineStrings`       | `list<string>`               | Delimiters of strings spanning lines                                                                                                                                                                         | `[]`                |
+| `rawStrings`             | `list<string>`               | Delimiters of multi-line strings without escapes                                                                                                                                                             | `[]`                |
+| `escape`                 | `string`                     | Escape character                                                                                                                                                                                             | `\\`                |
+| `operatorChars`          | `string`                     | Operator characters                                                                                                                                                                                          | `+-*/%=<>!&\|^~?:@` |
+| `punctuationChars`       | `string`                     | Punctuation characters                                                                                                                                                                                       | `(){}[];,.`         |
+| `extraIdentifierChars`   | `string`                     | Extra valid identifier chars                                                                                                                                                                                 | `''`                |
+| `numberSuffixes`         | `string`                     | Bytes that may trail a number                                                                                                                                                                                | `fFdDlLn`           |
+| `caseSensitive`          | `bool`                       | Are keywords case-sensitive?                                                                                                                                                                                 | `true`              |
+| `numbers`                | `bool`                       | Recognize numbers?                                                                                                                                                                                           | `true`              |
+| `functionCalls`          | `bool`                       | Detect function calls?                                                                                                                                                                                       | `true`              |
+| `capitalizedTypes`       | `bool`                       | Capitalized identifiers are types?                                                                                                                                                                           | `false`             |
+| `regexLiterals`          | `bool`                       | Recognize `/…/flags` in value position?                                                                                                                                                                      | `false`             |
+| `hexColors`              | `bool`                       | `#` + 3/4/6/8 hex digits is a number?                                                                                                                                                                        | `false`             |
+| `rawArguments`           | `list<string>`               | Functions whose unquoted argument is one string (`url`)                                                                                                                                                      | `[]`                |
+| `jsx`                    | `bool`                       | Recognize JSX elements in value position?                                                                                                                                                                    | `false`             |
+| `lifetimes`              | `bool`                       | `'a` is a label unless it closes as a character `'a'` (Rust)?                                                                                                                                                | `false`             |
+| `rawStringPrefix`        | `string`                     | Letter before a raw string: `r"…"`, `r#"…"#`                                                                                                                                                                 | `''`                |
+| `macroBang`              | `bool`                       | A name followed by `!` and a bracket is a call (`vec![…]`)?                                                                                                                                                  | `false`             |
+| `softKeywords`           | `list<string>`               | Keywords only when first on a line that ends with `:` (Python `match`, `case`)                                                                                                                               | `[]`                |
+| `upperCaseConstants`     | `bool`                       | With `capitalizedTypes`: a name of two or more bytes with no lowercase letter is a constant (`TAX_RATE`)?                                                                                                    | `false`             |
+| `memberProperties`       | `bool`                       | A name after a single dot that is not called is a property (`point.x`)?                                                                                                                                      | `true`              |
+| `memberKeywords`         | `list<string>`               | Keywords that stay keywords after a dot (Rust `.await`)                                                                                                                                                      | `[]`                |
+| `decorators`             | `bool`                       | `@name` and `@a.b` are annotations where no value precedes them on the line?                                                                                                                                 | `false`             |
+| `keywordArguments`       | `bool`                       | A name directly before a single `=`, after `(` or `,`, is an argument name (`key=len`)?                                                                                                                      | `false`             |
+| `typeDeclarators`        | `list<string>`               | Keywords after which the next name is a type (Go `type`, SQL `from`, `join`); not directly inside a call's parentheses (`extract(year from d)`)                                                              | `[]`                |
+| `hoistedTypes`           | `bool`                       | A declared type is a type wherever it appears, also above its declaration and in a `( … )` group (Go)?                                                                                                       | `false`             |
+| `qualifierTypes`         | `bool`                       | A name directly before a dot is a type (SQL `o.total`)?                                                                                                                                                      | `false`             |
+| `functionDeclarators`    | `list<string>`               | Keywords after which the next name is a function even without a parenthesis (`fn parse<T>(…)`)                                                                                                               | `[]`                |
+| `colonNames`             | `bool`                       | A name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`, `Point{X: 1}`)? Not between `case` and its colon, nor a label before a loop | `false`             |
+| `interpolation`          | `array{string,string}\|null` | Delimiters of code inside a string (`['${', '}']`); applies to `multilineStrings`, or to `f`-prefixed strings when `stringPrefixes` is set                                                                   | `null`              |
+| `stringPrefixes`         | `string`                     | Letters that may stand directly before a quote and belong to the string (Python `rRbBuUfF`): `r` turns escapes off, `f` turns interpolation on                                                               | `''`                |
+| `attributeOpeners`       | `list<string>`               | Openers of a bracketed attribute that is one annotation up to its matching `]` (Rust `#![`, `#[`)                                                                                                            | `[]`                |
+| `bareNamesAreProperties` | `bool`                       | A name nothing else classifies is a property (SQL columns)?                                                                                                                                                  | `false`             |
+| `sigils`                 | `array<string,string>`       | A byte that joins the name after it into one token of the given kind: `['$' => 'variable', ':' => 'constant']` (Ruby), `['#' => 'keyword']` (C `#include`)                                                   | `[]`                |
+| `interpolatedStrings`    | `list<string>`               | The `stringDelimiters` whose strings interpolate (Kotlin, Dart, HCL `"`)                                                                                                                                     | `[]`                |
+| `longStrings`            | `list<array{string,string}>` | `[open, close]` pairs of multi-line strings without escapes (Lua `[[ … ]]`)                                                                                                                                  | `[]`                |
+| `capitalizedCalls`       | `bool`                       | A capitalized name that is called is a function unless it follows `new`, and a capitalized member is a property (C#)?                                                                                        | `false`             |
+| `equalsNames`            | `bool`                       | A name before a single `=` is a property when it opens its line or follows `{` or `,` (HCL attributes)?                                                                                                      | `false`             |
+| `pathQualifiers`         | `bool`                       | A name directly before `::` is a type (C++ `std::`, Rust `fs::`)?                                                                                                                                            | `false`             |
+| `selectors`              | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names?                                                                                                                          | `false`             |
 
 ## TokenKind Reference
 
 These are the semantic token types the highlighter recognizes:
 
-| TokenKind        | Description                 | CSS Class          |
-| ---------------- | --------------------------- | ------------------ |
+| TokenKind        | Description                 | CSS Class           |
+| ---------------- | --------------------------- | ------------------- |
 | `Plain`          | Regular text/whitespace     | none (emitted bare) |
-| `Keyword`        | Reserved keywords           | `hl-keyword`       |
-| `Type`           | Type names                  | `hl-type`          |
-| `Function`       | Function names              | `hl-function`      |
-| `Variable`       | Variables                   | `hl-variable`      |
-| `String`         | String literals             | `hl-string`        |
-| `StringEscape`   | Escape sequences in strings | `hl-string-escape` |
-| `Number`         | Numeric literals            | `hl-number`        |
-| `Comment`        | Comments                    | `hl-comment`       |
-| `DocComment`     | Documentation comments      | `hl-doc-comment`   |
-| `Operator`       | Operators                   | `hl-operator`      |
-| `Punctuation`    | Punctuation                 | `hl-punctuation`   |
-| `Tag`            | HTML/XML tags               | `hl-tag`           |
-| `AttributeName`  | Attribute names             | `hl-attr-name`     |
-| `AttributeValue` | Attribute values            | `hl-attr-value`    |
-| `Property`       | Object properties/keys      | `hl-property`      |
-| `Constant`       | Constants                   | `hl-constant`      |
-| `Annotation`     | Annotations                 | `hl-annotation`    |
+| `Keyword`        | Reserved keywords           | `hl-keyword`        |
+| `Type`           | Type names                  | `hl-type`           |
+| `Function`       | Function names              | `hl-function`       |
+| `Variable`       | Variables                   | `hl-variable`       |
+| `String`         | String literals             | `hl-string`         |
+| `StringEscape`   | Escape sequences in strings | `hl-string-escape`  |
+| `Number`         | Numeric literals            | `hl-number`         |
+| `Comment`        | Comments                    | `hl-comment`        |
+| `DocComment`     | Documentation comments      | `hl-doc-comment`    |
+| `Operator`       | Operators                   | `hl-operator`       |
+| `Punctuation`    | Punctuation                 | `hl-punctuation`    |
+| `Tag`            | HTML/XML tags               | `hl-tag`            |
+| `AttributeName`  | Attribute names             | `hl-attr-name`      |
+| `AttributeValue` | Attribute values            | `hl-attr-value`     |
+| `Property`       | Object properties/keys      | `hl-property`       |
+| `Constant`       | Constants                   | `hl-constant`       |
+| `Annotation`     | Annotations                 | `hl-annotation`     |
+| `Inserted`       | Added lines in a diff       | `hl-inserted`       |
+| `Deleted`        | Removed lines in a diff     | `hl-deleted`        |
 
 ## Testing Tips
 
@@ -339,12 +347,14 @@ When registering a language, provide:
 
 - **Aliases**: Alternative names for the language (e.g., `'javascript'` for `'js'`)
 - **Extensions**: File extensions that should map to this language (e.g., `['js', 'mjs', 'cjs']`)
+- **Filenames** (optional fifth argument): names that identify the language without an extension (e.g., `['dockerfile']` matches `Dockerfile` and `Dockerfile.dev`)
 
 This allows highlighting by:
 
 - Language ID: `$highlighter->highlight($code, 'js')`
 - Alias: `$highlighter->highlight($code, 'javascript')`
 - File extension: `$highlighter->languages()->detect('script.js')` returns `'js'`
+- File name: `$highlighter->languages()->detect('Dockerfile.dev')` returns `'dockerfile'`
 
 An extension may contain dots, and the longest registered one wins: `detect('view.blade.php')` returns `'blade'`, not `'php'`.
 

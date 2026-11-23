@@ -143,6 +143,8 @@ test('the stylesheet: container, grouped token rules, line rules', function () {
             '.hl-string,.hl-attr-name,.hl-attr-value{color:#0000ff}',
             '.hl-string-escape{color:#000080}',
             '.hl-comment,.hl-doc-comment{color:#008000;font-style:italic}',
+            '.hl-inserted{color:#008000}',
+            '.hl-deleted{color:#ff0000}',
             '.hl-line:empty::after{content:"\200b"}',
             '.hl-line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--hl-gutter,3ch);margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}',
             '.hl-highlight,.hl-add,.hl-del{display:inline-block;min-width:100%}',

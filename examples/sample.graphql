@@ -1,0 +1,47 @@
+# The storefront schema and one query against it.
+"""A product that can be bought."""
+type Product implements Node {
+  id: ID!
+  name: String!
+  price(currency: Currency = NOK): Float!
+  tags: [String!]!
+  reviews(first: Int = 10): [Review!]! @deprecated(reason: "use feedback")
+}
+
+interface Node {
+  id: ID!
+}
+
+enum Currency {
+  NOK
+  EUR
+}
+
+input ProductFilter {
+  inStock: Boolean = true
+  maxPrice: Float
+}
+
+type Query {
+  product(id: ID!): Product
+  products(filter: ProductFilter, first: Int): [Product!]!
+}
+
+query Storefront($id: ID!, $withReviews: Boolean = false) {
+  product(id: $id) {
+    ...Summary
+    reviews(first: 3) @include(if: $withReviews) {
+      rating
+      text
+    }
+  }
+  products(filter: { inStock: true, maxPrice: 499.5 }, first: 20) {
+    name
+  }
+}
+
+fragment Summary on Product {
+  id
+  name
+  price(currency: EUR)
+}
