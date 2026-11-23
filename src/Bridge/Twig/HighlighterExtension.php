@@ -9,7 +9,6 @@ use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Bridge\Snippet;
 use HelgeSverre\Highlighter\Highlighter;
 use Override;
-use Stringable;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
@@ -50,11 +49,12 @@ final class HighlighterExtension extends AbstractExtension
 
     /**
      * @param array<array-key, mixed> $options defaults for every block
+     * @param bool                    $strict  whether an option name that does not exist throws; see {@see CodeBlocks}
      * @throws InvalidOptionException
      */
-    public function __construct(?Highlighter $highlighter = null, array $options = [])
+    public function __construct(?Highlighter $highlighter = null, array $options = [], bool $strict = false)
     {
-        $this->blocks = new CodeBlocks($highlighter ?? new Highlighter(), $options);
+        $this->blocks = new CodeBlocks($highlighter ?? new Highlighter(), $options, $strict);
     }
 
     #[Override]
@@ -79,35 +79,20 @@ final class HighlighterExtension extends AbstractExtension
     /**
      * The `{% highlight %}` tag's output; the compiled template calls it.
      *
-     * @param array<array-key, mixed>|null $options
-     * @throws InvalidOptionException
+     * @param mixed $options an array of options; anything else, such as a field that is empty, is none
+     * @throws InvalidOptionException for an option name that does not exist, when strict
      */
-    public function tag(string $body, mixed $language, ?array $options = null): string
+    public function tag(string $body, mixed $language, mixed $options = null): string
     {
-        return $this->blocks->block(Snippet::dedent($body), self::language($language), $options ?? []);
+        return $this->blocks->block(Snippet::dedent($body), $language, is_array($options) ? $options : []);
     }
 
     /**
-     * @param array<array-key, mixed>|null $options
-     * @throws InvalidOptionException
+     * @param mixed $options an array of options; anything else, such as a field that is empty, is none
+     * @throws InvalidOptionException for an option name that does not exist, when strict
      */
-    private function filter(string|Stringable|int|float|null $code, mixed $language = null, ?array $options = null): string
+    private function filter(mixed $code, mixed $language = null, mixed $options = null): string
     {
-        return $this->blocks->block((string) $code, self::language($language), $options ?? []);
-    }
-
-    private static function language(mixed $language): string
-    {
-        if ($language instanceof Stringable) {
-            $language = (string) $language;
-        }
-        if ($language === null) {
-            return '';
-        }
-        if (! is_string($language)) {
-            throw InvalidOptionException::language($language);
-        }
-
-        return $language;
+        return $this->blocks->block($code, $language, is_array($options) ? $options : []);
     }
 }

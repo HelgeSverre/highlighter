@@ -147,7 +147,7 @@ test('tokens reset weight and slant they would inherit from bold or italic plain
 
     expect($theme->css)
         ->toContain(
-            ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;background:var(--hl-block-background);color:var(--hl-block-color);font-weight:bold;font-style:italic}',
+            ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;border-radius:var(--hl-block-border-radius);background:var(--hl-block-background);color:var(--hl-block-color);font-weight:bold;font-style:italic}',
         )
         ->toContain('.hl-keyword{color:var(--hl-keyword-color,#f00);font-weight:normal;font-style:normal}')
         ->toContain('.hl-comment{color:var(--hl-comment-color,#999);font-weight:normal;font-style:italic}');
@@ -205,11 +205,11 @@ test('the stylesheet opens with the custom properties, then the block, scroll ar
             . '--hl-diff-header-color:#666666;--hl-diff-path-color:#000000;--hl-diff-range-color:#800080;'
             . '--hl-bracket-1-color:#0431fa;--hl-bracket-2-color:#267f26;--hl-bracket-3-color:#7b3814;--hl-bracket-4-color:#a0007a;--hl-bracket-5-color:#00707a;'
             . '--hl-bracket-6-color:#6a1b9a;--hl-bracket-unmatched-color:#d00000;'
-            . '--hl-block-margin:1em 0;--hl-code-padding-block:.75em;--hl-code-padding-inline:1em;--hl-inline-padding:.125em .375em;--hl-inline-border-radius:.25em;'
+            . '--hl-block-margin:1em 0;--hl-block-border-radius:0;--hl-code-padding-block:.75em;--hl-code-padding-inline:1em;--hl-inline-padding:.125em .375em;--hl-inline-border-radius:.25em;'
             . '--hl-header-background:color-mix(in srgb,var(--hl-block-color) 6%,var(--hl-block-background));'
             . '--hl-header-color:color-mix(in srgb,var(--hl-block-color) 85%,var(--hl-block-background));'
             . '--hl-header-border-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));'
-            . '--hl-header-padding:.5em 1em;--hl-header-gap:.75em;--hl-header-font-size:.875em;'
+            . '--hl-header-padding:.5em 1em;--hl-header-gap:.75em;--hl-header-font-size:.875em;--hl-header-text-lines:3;'
             . '--hl-language-badge-color:color-mix(in srgb,var(--hl-block-color) 60%,var(--hl-block-background));--hl-toolbar-gap:.5em;'
             . '--hl-copy-button-background:transparent;--hl-copy-button-color:currentColor;'
             . '--hl-copy-button-border-color:color-mix(in srgb,var(--hl-block-color) 30%,var(--hl-block-background));'
@@ -222,11 +222,11 @@ test('the stylesheet opens with the custom properties, then the block, scroll ar
             . '--hl-targeted-background:rgba(212,167,44,.25);--hl-dimmed-opacity:.45;'
             . '--hl-collapsible-summary-background:color-mix(in srgb,var(--hl-block-color) 8%,transparent);'
             . '--hl-collapsible-summary-color:color-mix(in srgb,var(--hl-block-color) 70%,var(--hl-block-background));'
-            . '--hl-collapsible-summary-label:" lines";--hl-hanging-indent:2ch;--hl-line-indent:0ch;--hl-scroll-tab-size:8;'
+            . '--hl-collapsible-summary-label:" lines";--hl-collapsible-summary-label-one:" line";--hl-hanging-indent:2ch;--hl-line-indent:0ch;--hl-scroll-tab-size:8;'
             . '--hl-bracket-unmatched-decoration:underline wavy;--hl-indent-unit:4;'
             . '--hl-indent-guide-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));--hl-indent-guide-width:1px}',
         // Element and class, so a site's `pre`, `code` or `.prose pre` rule cannot restyle the parts of a block.
-        ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;background:var(--hl-block-background);color:var(--hl-block-color)}',
+        ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;border-radius:var(--hl-block-border-radius);background:var(--hl-block-background);color:var(--hl-block-color)}',
         '.hl-block .hl-scroll{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit}',
         '.hl-scroll{overflow-x:auto;tab-size:var(--hl-scroll-tab-size)}',
         'code.hl-inline{border:0;background:var(--hl-block-background);color:var(--hl-block-color);padding:var(--hl-inline-padding);border-radius:var(--hl-inline-border-radius)}',
@@ -311,7 +311,7 @@ test('every line state, the gutter and the chrome are styled through custom prop
         ->toContain('.hl-collapsible[open]>.hl-collapsible-summary::before{content:"\25BE\A0" attr(data-line-count) var(--hl-collapsible-summary-label)}')
         ->toContain('.hl-wrap{white-space:pre-wrap;overflow-wrap:anywhere}')
         ->toContain(
-            '.hl-block>.hl-header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hl-header-gap);margin:0;padding:var(--hl-header-padding);font-size:var(--hl-header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--hl-header-background);color:var(--hl-header-color);border-bottom:1px solid var(--hl-header-border-color)}',
+            '.hl-block>.hl-header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hl-header-gap);margin:0;padding:var(--hl-header-padding);font-size:var(--hl-header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--hl-header-background);color:var(--hl-header-color);border-bottom:1px solid var(--hl-header-border-color);border-start-start-radius:inherit;border-start-end-radius:inherit}',
         );
 });
 
@@ -339,10 +339,11 @@ test('no rule draws a side border as an accent; the header rule is the only bord
         ->toMatch('/[;{]border-(left|right|inline)[a-z-]*:/')
         // Resets to 0, which keep a site's pre and code borders off a block, draw nothing.
         ->and(preg_match_all('/[;{](border[a-z-]*):(?!0[;}])/', $css, $borders))
-        ->toBe(5)
-        // The first two round the corners of inline code and of an inline change, which have no border.
+        ->toBe(8)
+        // Corners: the block's own radius property, inline code, an inline change, the header's
+        // top corners following the block's; then the header rule and the copy button outline.
         ->and($borders[1])
-        ->toBe(['border-radius', 'border-radius', 'border-bottom', 'border', 'border-radius']);
+        ->toBe(['border-radius', 'border-radius', 'border-radius', 'border-bottom', 'border-start-start-radius', 'border-start-end-radius', 'border', 'border-radius']);
 })->with([
     'default' => fn () => Themes::githubDark(),
     'auto' => fn () => Themes::auto(),

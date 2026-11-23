@@ -27,7 +27,8 @@ use HelgeSverre\Highlighter\Renderer\RenderOptions;
  *  - every other {@see RenderOptions} option by its own name: the flags
  *    `bracketPairs`, `indentGuides`, `diffStats`, `copyButton` and `languageBadge`
  *    (which also takes a label, `languageBadge="PHP"`), and `firstLine=`,
- *    `lineAnchors=`, `copyLabel=`, `bracketLevels=` and `tabSize=`.
+ *    `lineAnchors=`, `copyLabel=`, `bracketLevels=` and `tabSize=`; `lineAnchors`
+ *    alone (or `=true`) uses the prefix `L`.
  *
  * A flag is on when it stands alone or has any value but `false`. Keys compare
  * case-insensitively, ignoring `-`, `_` and a leading `:`, so `bracket-pairs` and
@@ -42,9 +43,6 @@ use HelgeSverre\Highlighter\Renderer\RenderOptions;
  */
 final readonly class FenceInfo
 {
-    /** Ranges beyond this are clamped; a block never has this many lines. */
-    private const int MAX_NUMBER = 999_999_999;
-
     /** Normalised key => the option it sets, for the options that take line ranges. */
     private const array RANGE_KEYS = [
         'mark' => 'highlight',
@@ -83,8 +81,7 @@ final readonly class FenceInfo
 
     /**
      * @param array<string, mixed> $options the options the info string sets, named and
-     *                                      typed as {@see BlockOptions} takes them, with
-     *                                      every value already one it accepts
+     *                                      typed as {@see BlockOptions} takes them
      */
     public function __construct(
         public ?string $language = null,
@@ -211,8 +208,11 @@ final readonly class FenceInfo
                 }
                 break;
             case 'lineanchors':
-                // The same rule RenderOptions applies: the prefix goes into an id and a URL fragment.
-                if ($value !== null && preg_match('/^[A-Za-z_][A-Za-z0-9_:.-]*$/D', $value) === 1) {
+                // Standing alone, or as true, it is on with BlockOptions' default prefix.
+                // Otherwise the rule RenderOptions applies: the prefix goes into an id and a URL fragment.
+                if ($value === null || $value === '' || in_array(strtolower($value), ['true', 'false'], true)) {
+                    $options['lineAnchors'] = self::flag($value);
+                } elseif (preg_match('/^[A-Za-z_][A-Za-z0-9_:.-]*$/D', $value) === 1) {
                     $options['lineAnchors'] = $value;
                 }
                 break;
@@ -339,15 +339,18 @@ final readonly class FenceInfo
         return array_map(static fn (array $range): string => $range[0] . '-' . $range[1], $ranges);
     }
 
+    /**
+     * Whether $text is a whole number that can be a line number, as
+     * {@see BlockOptions} reads one: up to {@see BlockOptions::MAX_NUMBER}. A larger
+     * one is dropped rather than clamped, which would mark a line nobody asked for.
+     */
     private static function isNumber(string $text): bool
     {
-        return $text !== '' && strspn($text, '0123456789') === strlen($text);
+        return $text !== '' && strspn($text, '0123456789') === strlen($text) && strlen(ltrim($text, '0')) <= 9;
     }
 
     private static function number(string $digits): int
     {
-        $digits = ltrim($digits, '0');
-
-        return strlen($digits) > 9 ? self::MAX_NUMBER : (int) $digits;
+        return (int) ltrim($digits, '0');
     }
 }

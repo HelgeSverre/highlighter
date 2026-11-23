@@ -194,14 +194,30 @@ test('unknown keys, word highlights and words starting with punctuation are skip
     expect($info->language)->toBe('php')->and(fence_lines('php /needle/ "x" foo=bar ={1} frame=none {2}', 3))->toBe('no gutter | 2:highlighted');
 });
 
-test('numbers too large for any block are clamped instead of overflowing', function () {
-    expect(fence_lines('php {2-99999999999999999999999}', 3))
+test('numbers too large for any block are dropped, as in every other bridge, rather than clamped to a line nobody asked for', function () {
+    expect(fence_lines('php {2-99999999999999999999999,3}', 3))
+        ->toBe('no gutter | 3:highlighted')
+        ->and(fence_lines('php {2-999999999}', 3))
         ->toBe('no gutter | 2:highlighted | 3:highlighted')
-        ->and(fence_lines('php showLineNumbers{99999999999999999999}', 1))
+        ->and(fence_lines('php showLineNumbers{1000000000}', 1))
+        ->toBe('gutter:1')
+        ->and(fence_lines('php showLineNumbers{999999999}', 1))
         ->toBe('gutter:999999999')
         ->and(fence_lines('php showLineNumbers{0}', 1))
-        ->toBe('gutter:1');
+        ->toBe('gutter:1')
+        ->and(fence_lines('php firstLine=0001000000000 {1}', 1))
+        ->toBe('no gutter | 1:highlighted');
 });
+
+test('lineAnchors alone, or as a flag, uses the prefix L; a prefix that cannot be used is dropped', function (string $info, ?string $prefix) {
+    expect(FenceInfo::parse($info)->renderOptions(2)?->lineAnchors)->toBe($prefix);
+})->with([
+    'alone' => ['php lineAnchors', 'L'],
+    'true' => ['php lineAnchors=true', 'L'],
+    'a prefix' => ['php line-anchors="code-"', 'code-'],
+    'false' => ['php lineAnchors=false', null],
+    'a prefix that cannot be an id' => ['php lineAnchors="1 x"', null],
+]);
 
 test('overlapping ranges cost one pass over the block, not one per range', function (string $key) {
     $time = function (int $ranges) use ($key): float {

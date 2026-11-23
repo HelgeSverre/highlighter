@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Bridge\CommonMark;
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
 use League\CommonMark\Extension\CommonMark\Renderer\Block\FencedCodeRenderer;
@@ -28,10 +29,20 @@ use Stringable;
  */
 final readonly class CodeBlockRenderer implements NodeRendererInterface
 {
+    private ?string $defaultLanguage;
+
+    /**
+     * @param string|null $defaultLanguage for indented blocks and fences without a language; read as
+     *                                     {@see CodeBlocks::language()} reads it, and one the
+     *                                     highlighter does not know is an error here
+     * @throws InvalidOptionException for a default language the highlighter does not know
+     */
     public function __construct(
         private CodeBlocks $blocks,
-        private ?string $defaultLanguage = null,
-    ) {}
+        ?string $defaultLanguage = null,
+    ) {
+        $this->defaultLanguage = $blocks->defaultLanguage($defaultLanguage);
+    }
 
     /** @return Stringable|string */
     #[Override]
@@ -52,7 +63,7 @@ final readonly class CodeBlockRenderer implements NodeRendererInterface
     private function highlight(string $code, FenceInfo $info): ?string
     {
         $language = $info->language ?? $this->defaultLanguage;
-        if ($language === null || ! $this->blocks->highlighter->languages()->has($language)) {
+        if (! $this->blocks->knows($language)) {
             return null;
         }
 

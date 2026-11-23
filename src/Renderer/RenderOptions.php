@@ -172,10 +172,24 @@ final readonly class RenderOptions
         return $this->collapse;
     }
 
-    /** Whether `block()` renders a header: any of title, file name, diff stats, language badge or copy button. */
+    /**
+     * Whether `block()` may render a header: any of title, file name, diff stats,
+     * language badge or copy button. Text that is empty or only whitespace is not
+     * set. Diff stats show only when the block has added or removed lines, so a
+     * header of diff stats alone may still come out empty, and then is left out.
+     */
     public function hasHeader(): bool
     {
-        return $this->title !== null || $this->fileName !== null || $this->diffStats || $this->languageBadge !== false || $this->copyButton;
+        $set = static fn (?string $text): bool => $text !== null && trim($text) !== '';
+
+        return (
+            $set($this->title)
+            || $set($this->fileName)
+            || $this->diffStats
+            || $this->languageBadge === true
+            || is_string($this->languageBadge) && $set($this->languageBadge)
+            || $this->copyButton
+        );
     }
 
     /**

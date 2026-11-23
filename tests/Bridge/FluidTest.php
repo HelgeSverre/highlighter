@@ -98,13 +98,36 @@ test('code without a language, or in one the highlighter does not know, renders 
         ->not->toContain('<b>');
 });
 
-test('an unknown option or a bad value is an error', function () {
+test('an undeclared argument is Fluid\'s own error, and an unknown name in options is ignored', function () {
     expect(static fn () => fluid_render('<hl:highlight language="js" code="x" colour="red" />'))
         ->toThrow(UndeclaredArgumentException::class, 'colour')
-        ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" options="{colour: 1}" />'))
-        ->toThrow(InvalidOptionException::class, "Unknown highlighter option 'colour'")
-        ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" lineNumbers="{0: 1}" />'))
-        ->toThrow(InvalidOptionException::class, "Highlighter option 'lineNumbers'");
+        ->and(fluid_render('<hl:highlight language="js" code="x" options="{colour: 1}" />'))
+        ->toBe(new Highlighter()->block('x', 'js'));
+});
+
+test('an unknown name in options is an error with an injected strict CodeBlocks', function () {
+    $helper = new HighlightViewHelper(new CodeBlocks(strict: true));
+    $helper->setArguments(['code' => 'x', 'language' => 'js', 'options' => ['colour' => 1]]);
+
+    expect(static fn () => $helper->render())->toThrow(InvalidOptionException::class, "Unknown highlighter option 'colour'");
+});
+
+test('values of any type, as content fields give them, never throw', function (bool $compiled) {
+    $variables = ['year' => 2024, 'list' => ['a', 'b'], 'blank' => '', 'minus' => -1];
+
+    expect(fluid_render('<hl:highlight language="js" code="x" title="{year}" lineNumbers="{0: 1}" highlight="{minus}" tabSize="{list}" />', $variables, $compiled))
+        ->toBe(new Highlighter()->block('x', 'js', new RenderOptions(title: '2024')))
+        ->and(fluid_render('<hl:highlight language="{list}" code="{list}" options="{blank}" />', $variables, $compiled))
+        ->toBe(new Highlighter()->block('', 'text'))
+        ->and(fluid_render('<hl:highlight language=" PHP " code="{year}" />', $variables, $compiled))
+        ->toBe(new Highlighter()->block('2024', 'php'));
+})->with(['interpreted' => false, 'compiled' => true]);
+
+test('a blank argument keeps an injected default instead of switching it off', function () {
+    $helper = new HighlightViewHelper(new CodeBlocks(options: ['lineNumbers' => true]));
+    $helper->setArguments(['code' => 'x', 'language' => 'js', 'lineNumbers' => '', 'highlight' => '']);
+
+    expect($helper->render())->toBe(new Highlighter()->block('x', 'js', new RenderOptions(lineNumbers: true)));
 });
 
 test('an option string that cannot be read, as an editor might type it, is dropped', function () {
@@ -126,7 +149,11 @@ test('the stylesheet helpers print a built-in theme, with or without the style e
 });
 
 test('a block takes no theme of its own, since a theme stylesheet styles every block on the page', function () {
-    expect(static fn () => fluid_render('<hl:highlight language="js" code="a" theme="classic" />'))->toThrow(UndeclaredArgumentException::class, 'theme');
+    expect(static fn () => fluid_render('<hl:highlight language="js" code="a" theme="classic" />'))
+        ->toThrow(
+            InvalidOptionException::class,
+            '<hl:highlight> takes no theme: every theme renders the same markup, and the theme\'s stylesheet, printed once per page, styles every block. Set the theme there: <hl:styles theme="…" />',
+        );
 });
 
 test('the stylesheet helpers print the theme of an injected CodeBlocks', function () {

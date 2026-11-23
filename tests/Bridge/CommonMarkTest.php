@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\CommonMark\CodeBlockRenderer;
 use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Highlighter;
@@ -227,6 +229,31 @@ test('a default language highlights indented code and fences without a language,
             . "<pre><code class=\"language-klingon\">\$c\n</code></pre>\n",
         );
 });
+
+test('a default language is read as a fence language is, and one the highlighter does not know fails at once', function () {
+    expect(commonmark_html("    \$a", new HighlighterExtension(defaultLanguage: ' Language-PHP ')))
+        ->toBe(new Highlighter()->block('$a', 'php') . "\n")
+        ->and(static fn () => new HighlighterExtension(defaultLanguage: 'klingon'))
+        ->toThrow(InvalidOptionException::class, "Unknown default language 'klingon'")
+        ->and(static fn () => new CodeBlockRenderer(new CodeBlocks(), 'klingon'))
+        ->toThrow(InvalidOptionException::class, "Unknown default language 'klingon'");
+});
+
+test('a text fence is a block of plain text, and so are its aliases; none is no language', function (string $language) {
+    expect(commonmark_html("```{$language} {1}\n<b> & x\n```"))->toBe(new Highlighter()->block('<b> & x', 'text', new RenderOptions(highlight: [1])) . "\n");
+})->with(['text', 'plain', 'plaintext', 'txt', 'TEXT']);
+
+test('a none fence is left to CommonMark', function () {
+    expect(commonmark_html("```none\nx\n```"))->toBe("<pre><code class=\"language-none\">x\n</code></pre>\n");
+});
+
+test('a fence language is read as people write it', function (string $info) {
+    expect(commonmark_html("```{$info}\n\$a\n```"))->toBe(new Highlighter()->block('$a', 'php') . "\n");
+})->with(['PHP', 'language-php', '.php', 'Language-PHP']);
+
+test('an inline marker language is read as a fence language is', function (string $marker) {
+    expect(commonmark_html("`\$a{:{$marker}}`"))->toBe('<p><code class="hl-inline" data-lang="php"><span class="hl-variable">$a</span></code></p>' . "\n");
+})->with(['PHP', 'language-php', '.php']);
 
 test('inline code is not a block: it takes neither the block class nor the code class', function () {
     expect(commonmark_html('`$a{:php}`'))

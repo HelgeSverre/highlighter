@@ -34,30 +34,32 @@ Each section below starts with these steps for its framework.
 
 The bridges take block options as an array whose keys are the `RenderOptions` constructor parameters: `lineNumbers`, `firstLine`, `highlight`, `add`, `remove`, `focus`, `collapse`, `lineAnchors`, `wrap`, `title`, `fileName`, `languageBadge`, `copyButton`, `copyLabel`, `bracketPairs`, `bracketLevels`, `indentGuides`, `tabSize` and `diffStats`. The list is read from `RenderOptions` itself, so a new option reaches every bridge.
 
-Values are accepted in the forms templates produce:
+Values are read in the forms templates, content fields and query strings produce:
 
-- flags as a bool, `1`/`0`, or the strings `'true'`/`'false'`, `'1'`/`'0'`, `'yes'`/`'no'` and `'on'`/`'off'`;
-- `languageBadge`, a flag that may instead be the badge text, as a bool, `1`/`0`, or `'true'`/`'false'`/`'1'`/`'0'`; any other string, `'yes'` and `'on'` included, is the text;
-- numbers as an int or a digit string;
-- `highlight`, `add`, `remove` and `focus` as an int, a list, or a string such as `'1,3-5'`;
-- `collapse` as a list of `'from-to'` strings or `[from, to]` pairs, or a string such as `'3-5,9-12'`;
-- `null` as "not set", so a block's `null` leaves the default in place.
+- flags as a bool, `1`/`0`, or the strings `'true'`/`'false'`, `'1'`/`'0'`, `'yes'`/`'no'` and `'on'`/`'off'`, in any case;
+- `languageBadge`, a flag that may instead be the badge text, as a bool, `1`/`0`, or `'true'`/`'false'`/`'1'`/`'0'`; any other text, `'yes'` and `'on'` included, is the label;
+- text (`title`, `fileName`, `copyLabel`) as a string, a Stringable, an int or a float, so a title of `2024` that Fluid or a CMS turned into a number still shows; a boolean is not text;
+- `lineAnchors` as an id prefix, or as a flag: on (`true`, `1`, `'yes'`, …) is the prefix `L`, off is no anchors. Give every block on a page its own prefix, or ids repeat;
+- numbers (`firstLine`, `tabSize`, `bracketLevels`) as an int or a digit string, up to 999,999,999;
+- `highlight`, `add`, `remove` and `focus` as an int, a string such as `'1,3-5'`, or a list whose items are any of those;
+- `collapse` as a string such as `'3-5,9-12'`, or a list of such strings and `[from, to]` pairs;
+- `null`, an empty string and a string of only whitespace as "not set", so a blank form field leaves the default in place.
 
 Line numbers in ranges are the numbers in the gutter: with `firstLine: 10`, `highlight: '10-11'` marks the first two lines. A range written backwards is read forwards, and ranges are clamped to the lines the block has.
 
-A string given to a block is treated as content, since it often comes from a field an editor typed into, and never throws:
+**A block's option values never throw**, whatever their type: they often come from content, such as a field an editor typed into, a query parameter (`?wrap[]=1` gives an array), or a CMS that turned `true` into a boolean and an Integer field into `0` or `-1`. A value that cannot be read is dropped, and dropped means "as if not given": the default from configuration stays, or the built-in one.
 
-- the parts of it that cannot be read are dropped: `'3-4,6,-8'` marks lines 3, 4 and 6;
-- a string an option cannot take leaves the option unset: `tabSize: 'banana'` or `tabSize: '99'`;
-- collapse ranges written in one string are merged where they overlap: `'1-3,2-4'` is `1-4`.
+- a list keeps the items that can be read: `'3-4,6,-8'` marks lines 3, 4 and 6, and so does `['3-4,6,-8']`; a list with nothing readable is dropped;
+- a value an option cannot take is dropped: `tabSize: 'banana'`, `tabSize: 99`, `wrap: 2`, `firstLine: -1`, `highlight: 0`, `title: true`, an array for a flag, a number above 999,999,999;
+- collapse ranges that overlap are merged, in every form: `'1-3,2-4'` and `['1-3', '2-4']` are `1-4`.
 
-What only a developer can get wrong still throws `HelgeSverre\Highlighter\Bridge\InvalidOptionException`, which implements `HighlighterException`: an unknown option name, or a value of a type the option cannot take (an array for a flag, an int of `2` for a flag, a negative int, a float, overlapping `[from, to]` pairs).
+**An unknown option name** is a mistake only a developer makes, where a developer writes it. `CodeBlocks` takes a `strict` switch (off by default): strict, an unknown name throws `HelgeSverre\Highlighter\Bridge\InvalidOptionException`, which implements `HighlighterException`; not strict, it is ignored, so a name an editor typed into content (an Antlers parameter in a field with `antlers: true`) cannot take a page down. Laravel and Statamic follow `app.debug` unless the config's `strict` says otherwise, Symfony follows `kernel.debug` unless `highlighter.strict` does, and the Twig and Latte extensions take `strict: true` in their constructor. CommonMark and Parsedown read only the names an info string can hold, so they have nothing to be strict about. For Fluid, inject a `CodeBlocks` built with `strict: true`.
 
-Options set once (in a constructor or a config file) apply to every block, and a block's own options win. They are checked strictly when they are set, strings included, so a typo in configuration fails at once: `BlockOptions::validate()` does this for the bridges.
+Options set once (in a constructor or a config file) apply to every block, and a block's own options win. They are configuration, so they are checked strictly when they are set, in every mode, and a typo fails at once: an unknown name, a value that cannot be read (`'3-4,6,-8'` included) or collapse ranges that overlap all throw `InvalidOptionException`, which names the option and the whole value. `BlockOptions::validate()` does this for the bridges.
 
-A language the highlighter does not know renders as plain, escaped text in the same block markup, as the `text` language (`data-lang="text"`), rather than failing the page, since in a template the language often comes from content. The exception is CommonMark, which hands such a block back to CommonMark's own renderer.
+Code and language are read the same forgiving way in every bridge: `null` is empty, a number or a Stringable is text, and anything else (an array from a misconfigured field) is nothing. The language name is read as people write it: surrounding whitespace and newlines, case, a leading `language-` or `lang-` and a leading `.` do not matter, so `' PHP '`, `"php\n"`, `language-php` and `.php` are all `php`. A language the highlighter does not know renders as plain, escaped text in the same block markup, as the `text` language (`data-lang="text"`), rather than failing the page. The exception is CommonMark (and Parsedown), which hands such a block back to its own renderer. A _default_ language given to a constructor is configuration: one the highlighter does not know throws there.
 
-`Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true])`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`. `->withTheme($theme)` gives the same blocks, default options included, in another theme.
+`Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true], strict: true)`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`. `->withTheme($theme)` gives the same blocks, default options and strictness included, in another theme, `->knows($language)` says whether a language name is highlighted, and `CodeBlocks::language($name)` reads a name the way `block()` does.
 
 ## Copy button
 
@@ -88,9 +90,9 @@ echo $highlighter->styleTag(), new MarkdownConverter($environment)->convert($mar
 
 `new HighlighterExtension(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null, bool $inlineCode = true)`:
 
-- Fenced blocks take their language and options from the info string (below). Indented blocks, and fences without a language, use `$defaultLanguage`; without one they render as CommonMark renders them.
+- Fenced blocks take their language and options from the info string (below). Indented blocks, and fences without a language, use `$defaultLanguage`; without one they render as CommonMark renders them. A `$defaultLanguage` the highlighter does not know throws `InvalidOptionException` when the extension is built.
 - An unknown language falls back to CommonMark's own output (`<pre><code class="language-x">`).
-- With `$inlineCode`, inline code that ends in a `{:language}` marker is highlighted: `` `composer install{:bash}` `` renders `<code class="hl-inline" data-lang="bash">…</code>`. Without a marker, with an unknown language, or with only the marker, inline code renders as CommonMark renders it.
+- With `$inlineCode`, inline code that ends in a `{:language}` marker (read as a fence language is, so `{:language-php}` works) is highlighted: `` `composer install{:bash}` `` renders `<code class="hl-inline" data-lang="bash">…</code>`. Without a marker, with an unknown language, or with only the marker, inline code renders as CommonMark renders it.
 - The renderers register above CommonMark's own, so the order of `addExtension()` calls does not matter.
 - Highlighted inline code always uses span HTML, even when the highlighter's default renderer is ANSI.
 
@@ -102,7 +104,7 @@ echo $highlighter->styleTag(), new MarkdownConverter($environment)->convert($mar
 ```
 ````
 
-The first word is the language; a leading `language-` is dropped, and options may be attached to it (`php{1,4}`, `ts:line-numbers`). The notations of rehype-pretty-code, Expressive Code and VitePress are read:
+The first word is the language, read as every bridge reads one (`PHP`, `language-php` and `.php` are php), and options may be attached to it (`php{1,4}`, `ts:line-numbers`). A ` ```text ` fence (or `plain`, `plaintext`, `txt`) is a block of plain text with the same options; `none` is no language, and is left to CommonMark. The notations of rehype-pretty-code, Expressive Code and VitePress are read:
 
 | Notation                                                                               | Option                                     |
 | -------------------------------------------------------------------------------------- | ------------------------------------------ |
@@ -120,8 +122,9 @@ The first word is the language; a leading `language-` is dropped, and options ma
 | `bracketPairs`, `indentGuides`, `diffStats`, `copyButton`                              | the flag of that name                      |
 | `languageBadge` or `languageBadge="PHP"`                                               | `languageBadge`                            |
 | `lineAnchors=`, `copyLabel=`, `bracketLevels=` (1 to 6), `tabSize=` (1 to 16)          | the option of that name                    |
+| `lineAnchors` alone                                                                    | `lineAnchors: 'L'`                         |
 
-Lists may be braced, quoted or bare. Keys ignore case, `-`, `_` and a leading `:`, so `bracket-pairs` and `tab_size=4` work too. A flag is on when it stands alone or has any value but `false`. Range numbers are gutter numbers: with `showLineNumbers{10}`, `{12}` marks the line labelled 12. An info string is author text, so it never throws: unknown keys, word highlights (`/needle/`) and values an option cannot take are dropped.
+Lists may be braced, quoted or bare. Keys ignore case, `-`, `_` and a leading `:`, so `bracket-pairs` and `tab_size=4` work too. A flag is on when it stands alone or has any value but `false`. Range numbers are gutter numbers: with `showLineNumbers{10}`, `{12}` marks the line labelled 12. An info string is author text, so it never throws: unknown keys, word highlights (`/needle/`) and values an option cannot take are dropped, numbers above 999,999,999 included (`{1000000000}` marks nothing rather than a line nobody asked for).
 
 ## Laravel
 
@@ -151,10 +154,14 @@ echo 'hello';
 <x-highlight :language="$lang" :code="$snippet" :options="['wrap' => true]" />
 ```
 
-- The body of `@highlight` and `<x-highlight>` is literal code: it is cut out before Blade compiles the template, so a `<?php` line does not run and `{{ }}` or `@if` is not compiled. It is dedented.
-- The argument list is read as PHP: a string in it may hold `@highlight`, `@endhighlight` or `)`. A body is never left to Blade: when an `@highlight(` whose `@endhighlight` follows cannot be read (an unclosed bracket or string, or more than 2,000 bytes), or an `<x-highlight>` tag with a body does not end or has `<x-highlight` or `</x-highlight` in an attribute (Blade's component compiler would read it as a tag), compiling fails with `Bridge\Laravel\UnreadableHighlightException`, which names the line.
-- `@verbatim`, `{{-- --}}` and `@@highlight` are left alone.
-- Component attributes are option names, in kebab case (`line-numbers`, `copy-button`) or as written; `:code` passes code from a variable and `:options` an array. Any other attribute, `class` included, throws.
+- The body of `@highlight` and `<x-highlight>` (or `<x:highlight>`) is literal code: it is cut out before Blade compiles the template, so a `<?php` line does not run and `{{ }}` or `@if` is not compiled. It is dedented.
+- `@highlight` without an argument list is plain text; the `(` may also follow on the next line.
+- The argument list is read as PHP: a string, comment or heredoc in it may hold `@highlight`, `@endhighlight` or `)`.
+- Blocks nest, so a body may show `@highlight … @endhighlight` or `<x-highlight>…</x-highlight>` itself: a block ends at the closer that balances its opener. In a body, `@@endhighlight` and `@@highlight` are the literal text `@endhighlight` and `@highlight`, for a sample that holds one without the other.
+- A body is never left to Blade. Compiling fails with `Bridge\Laravel\UnreadableHighlightException`, which names the line, when an argument list or tag that has a closer after it cannot be read (an unclosed bracket or string, more than 2,000 bytes, a `<` outside a quoted attribute value, `<x-highlight` in an attribute), when no closer balances an opener, when a closer is left that no opener claims (which is how a body that holds its own `@endhighlight` shows itself), when a component tag is never closed, and when a block stands inside an HTML attribute value.
+- `@verbatim`, `@php … @endphp`, `{{-- --}}`, echoes (`{{ }}`, `{!! !!}`, `@{{ }}`), `<?php … ?>` and `@@highlight` are left alone.
+- Component attributes are option names, in kebab case (`line-numbers`, `copy-button`) or as written; `:code` passes code from a variable and `:options` an array. Strings are passed to the block as given and escaped once, by the highlighter. `:code` wins over a body; with both, strict mode throws. An attribute that is no option, `class` included, is ignored, or throws in strict mode.
+- `config/highlighter.php` has `strict` (default `null`, which follows `app.debug`): whether an unknown option name throws.
 - `php artisan vendor:publish --tag=highlighter-config` copies the config; `--tag=highlighter-css` copies a stylesheet per built-in theme to `public/vendor/highlighter/`.
 - In PHP: `app(CodeBlocks::class)->block($code, 'php', ['lineNumbers' => true])`.
 
@@ -182,7 +189,7 @@ $twig->addExtension(new \HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtensio
 {% endhighlight %}
 ```
 
-`new HighlighterExtension(?Highlighter $highlighter = null, array $options = [])`. The filter works without a language (plain text). The tag's body is dedented, and values printed inside it are not escaped, since the highlighter escapes the whole block. Twig still runs the body, so code that contains Twig syntax goes inside `{% verbatim %}…{% endverbatim %}`, or through the filter.
+`new HighlighterExtension(?Highlighter $highlighter = null, array $options = [], bool $strict = false)`; with `strict`, an unknown option name throws (see [Options](#options)). The filter works without a language (plain text), and takes code, language and options of any type: a null field is empty, and options that are not an array are none. The tag's body is dedented, and values printed inside it are not escaped, since the highlighter escapes the whole block. Twig still runs the body, so code that contains Twig syntax goes inside `{% verbatim %}…{% endverbatim %}`, or through the filter.
 
 ## Symfony
 
@@ -204,6 +211,7 @@ Then, optionally, configure it in `config/packages/highlighter.yaml`:
 ```yaml
 highlighter:
   theme: auto # github-dark (default), github-light, classic, auto
+  strict: true # unknown option names in templates throw; default %kernel.debug%
   options: # defaults for every block, named as in RenderOptions
     lineNumbers: true
     copyButton: true
@@ -211,7 +219,7 @@ highlighter:
 
 In templates, use the filter, tag and `highlight_css()` shown under [Twig](#twig); put `<style>{{ highlight_css() }}</style>` in the base template.
 
-It registers `Highlighter` (autowirable, and public as the `highlighter` service), `CodeBlocks`, and, when twig/twig is installed, the Twig extension tagged `twig.extension`, so TwigBundle picks it up. Option names are fixed by the configuration tree, and values are checked when the container is built; an error names the path, as in `Invalid configuration for path "highlighter.options.lineNumbers"`.
+It registers `Highlighter` (autowirable, and public as the `highlighter` service), `CodeBlocks`, and, when twig/twig is installed, the Twig extension tagged `twig.extension`, so TwigBundle picks it up. Option names are fixed by the configuration tree, and values are checked when the container is built; an error names the path and the whole value, as in `Invalid configuration for path "highlighter.options.tabSize": Highlighter option 'tabSize' takes a whole number from 1 to 16, got int 99.`
 
 ## Craft CMS
 
@@ -296,7 +304,7 @@ In an application without Statamic the second provider does nothing. This packag
 
 - The body of a tag pair is literal code: Antlers inside it is not run, and it is dedented. Antlers writes `<?` as `&lt;?` in templates that may not run PHP, and the tag turns that back.
 - The language comes from the tag (`highlight:php`), `lang` or `language`, or the mode of a Code field passed as `code` or piped into the modifier. A Code field's `<?php`, which Statamic stores as `&lt;?php`, is turned back too. No language, or an unknown one, renders as plain text.
-- Tag parameters are option names, in snake case (`line_numbers`), kebab case or as written (`lineNumbers`); `:options` passes an array and the parameters win. Any other parameter throws.
+- Tag parameters are option names, in snake case (`line_numbers`), kebab case or as written (`lineNumbers`); `:options` passes an array and the parameters win. Values Antlers turns into booleans or numbers never throw (see [Options](#options)). Any other parameter is ignored, or throws with `app.debug` on; the `strict` key of `config/highlighter.php` overrides that.
 - Modifier parameters after the language are flag names to switch on (`line_numbers`, `wrap`) or arrays of options. Antlers cannot pass `name=value` to a modifier.
 - `config/highlighter.php` sets the theme and default options for every block, Markdown and Bard included. Its `statamic` key switches the Markdown and Bard integrations off: `'statamic' => ['markdown' => false, 'bard' => false]`. The file exists in the application only once it is published: `php artisan vendor:publish --tag=highlighter-config`.
 - Bard: a code block whose `language` the highlighter knows is highlighted; one without a language, or with an unknown one, renders as before. Bard's editor sets the language from pasted `<pre><code class="language-…">` markup or a paste from VS Code.
@@ -341,7 +349,7 @@ latte:
 {$code|highlight: $lang, ...$options}
 ```
 
-`new HighlighterExtension(?Highlighter $highlighter = null, array $options = [])`.
+`new HighlighterExtension(?Highlighter $highlighter = null, array $options = [], bool $strict = false)`; with `strict`, an unknown option name throws.
 
 - The filter's first argument is the language; options follow as named arguments or arrays. The filter returns HTML that Latte prints as is; in an attribute Latte turns it into escaped text.
 - The tag's body is literal text: while it is read, Latte tags and HTML parsing are off, so `{$var}`, `{if}` and markup are code, and `{highlight php}{$x}{/highlight}` prints the text `{$x}`. Code in a variable goes through the filter. It is dedented and replaces the tag in place, indentation included. The tag works only in HTML text, not inside `<script>`, `<style>` or attributes, and not as `n:highlight`.
@@ -387,10 +395,11 @@ Kirby::plugin('acme/highlighter', [
 
 Print the stylesheet in the site's template, for example `<?= (new HelgeSverre\Highlighter\Highlighter())->styleTag() ?>` in `site/snippets/header.php`.
 
-Pico passes its Parsedown instance by reference to `onParsedownRegistered(Parsedown &$parsedown)`, so a plugin can replace it, and hand the theme the stylesheet as a Twig variable (run in Pico 2.1):
+Pico passes its Parsedown instance by reference to `onParsedownRegistered(Parsedown &$parsedown)`, so a plugin can replace it, and hand the theme the stylesheet as a Twig variable (run in Pico 2.1). The replacement must take over the site's `content_config` (`extra`, `breaks`, `escape`, `auto_urls`), which Pico had applied to the parser it replaces: without it `escape: true` is lost, and an author's `<script>` in Markdown would run.
 
 ```php
 // plugins/PicoHighlighter.php
+use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedown;
 use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedownExtra;
 use HelgeSverre\Highlighter\Highlighter;
 
@@ -400,7 +409,11 @@ class PicoHighlighter extends AbstractPicoPlugin
 
     public function onParsedownRegistered(Parsedown &$parsedown)
     {
-        $parsedown = new HighlightedParsedownExtra();
+        $config = $this->getPico()->getConfig('content_config');
+        $parsedown = $config['extra'] ? new HighlightedParsedownExtra() : new HighlightedParsedown();
+        $parsedown->setBreaksEnabled((bool) $config['breaks']);
+        $parsedown->setMarkupEscaped((bool) $config['escape']);
+        $parsedown->setUrlsLinked((bool) $config['auto_urls']);
     }
 
     public function onPageRendering(&$templateName, array &$twigVariables)
@@ -435,7 +448,7 @@ Fluid 5. In TYPO3 that means TYPO3 14 or later: TYPO3 13 ships Fluid 4. Import t
 {code -> hl:highlight(language: 'js')}
 ```
 
-- Every option is an argument of its own; `options` passes several and the named arguments win. An undeclared argument is Fluid's own error.
+- Every option is an argument of its own; `options` passes several and the named arguments win. `language`, `code`, `options` and the options take values of any type, so a field that is a number, a list or blank never fails the page. An undeclared argument is Fluid's own error; `theme` has a message of its own, since the theme is set on `<hl:styles>`. An unknown name inside `options` is ignored, unless an injected `CodeBlocks` is strict.
 - The code comes from `code`, or else from the body, dedented. Fluid still parses the body, so `{name}` in it is a variable (printed unescaped into the code, which the highlighter then escapes); braces that are not Fluid syntax, such as `{a: 1}` in JavaScript, stay code. Code that Fluid would misread belongs in `code`.
 - `<hl:styles />` prints the theme's `<style>` element; `theme="auto"` (or `github-light`, `classic`) picks a built-in theme. `<hl:css />` takes the same argument and prints the stylesheet alone. A block has no theme of its own: every theme renders the same markup, and a theme's stylesheet styles every block on the page.
 
@@ -482,28 +495,28 @@ A `<hl:highlight>` in a content element template takes its code from a field, as
 
 The column "Run" says whether the recipe was installed into the system and checked in a browser, and in which version; the others are checked against the project's current source or docs. Every recipe needs the stylesheet once per page, and says how to print it.
 
-| System                  | Run           | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Laravel `Str::markdown` | Laravel 13.43 | `Str::markdown($text, [], [app(HighlighterExtension::class)])`: the Laravel provider binds the CommonMark extension built from `config/highlighter.php`. Stylesheet: `@highlightStyles`.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| spatie/laravel-markdown | Laravel 13.43 | In `config/markdown.php`: `'code_highlighting' => ['enabled' => false]` and `'extensions' => [HighlighterExtension::class]`. Class strings are built with `new`, so they get default options; `<x-markdown>` reads the same config. Stylesheet: `@highlightStyles`.                                                                                                                                                                                                                                                                                                                                                                    |
-| HydePHP                 | Hyde 2.0      | Add `HighlighterExtension::class` to `extensions` in `config/markdown.php` (built with `new`), and the stylesheet to the head in `config/hyde.php`: `'head' => (new \HelgeSverre\Highlighter\Highlighter())->styleTag()`. Hyde 2.0 has no code-block view around fences, so the block is ours alone. Hyde's own `// filepath:` label on a fence's first line is not read; use `filename=` in the info string.                                                                                                                                                                                                                          |
-| Jigsaw                  | Jigsaw 1.8    | Needs the renderers below, not the extension: see [Jigsaw](#jigsaw).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Livewire                | Livewire 4    | Blade, so the Laravel bridge; blocks re-rendered by Livewire keep working, and the [copy button](#copy-button) script needs no re-run.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Filament                | Filament 5.12 | In an infolist: `TextEntry::make('code')->formatStateUsing(fn ($state, $record) => new HtmlString(app(CodeBlocks::class)->block($state, $record->language)))`. Stylesheet, in the panel provider: `->renderHook(PanelsRenderHook::HEAD_END, fn (): string => app(CodeBlocks::class)->styleTag())`.                                                                                                                                                                                                                                                                                                                                     |
-| Tempest                 | no            | Bind a `MarkdownConverter` with `CommonMarkCoreExtension` and `HighlighterExtension` from an `Initializer`; `<x-markdown>` resolves it from the container. Tempest's own tempest/highlight is the built-in alternative.                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Drupal 10/11            | Drupal 11.4   | A module's `*.services.yml`: a service of class `HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtension` tagged `{ name: twig.extension }`. The filter's output is not escaped again by Drupal. Stylesheet: `<style>{{ highlight_css() }}</style>` in a template.                                                                                                                                                                                                                                                                                                                                                                    |
-| Sulu                    | no            | A Symfony application: add `HighlighterBundle` to `config/bundles.php` (Sulu 3 allows Symfony ^6.4, ^7.1 or ^8). Stylesheet as under [Symfony](#symfony).                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Sculpin 4               | no            | Return `HighlighterBundle::class` from `getAdditionalSculpinBundles()` in `app/SculpinKernel.php`; Sculpin adds `twig.extension` services to its Twig. Sculpin 4 is in alpha. Stylesheet: `highlight_css()`.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| October CMS, Winter CMS | Winter 1.2    | A plugin. Winter sets `'loadDiscoveredPackages' => false`, so register the Laravel provider in the plugin's `register()`: `$this->app->register(\HelgeSverre\Highlighter\Bridge\Laravel\HighlighterServiceProvider::class);`. Then `registerMarkupTags()`: `['filters' => ['highlight' => fn ($code, $lang = '', array $options = []) => app(CodeBlocks::class)->block($code, $lang, $options)], 'functions' => ['highlight_css' => fn () => app(CodeBlocks::class)->styleTag()]]`, used as `{{ code\|highlight('php', { lineNumbers: true }) }}` and `{{ highlight_css() }}`. They take filters and functions, not extension objects. |
-| michelf/php-markdown    | michelf 2.0   | `$parser->code_block_content_func = fn (string $code, string $lang) => $highlighter->languages()->has($l = ltrim($lang, '.')) ? $highlighter->highlight($code, $l) : htmlspecialchars($code);`. `highlight()` throws for a language it does not know, and there is no `text` language to fall back to, hence the guard. The callback fills the parser's own `<pre><code>` with bare token spans: the token colours apply once `$highlighter->styleTag()` is on the page, but the block background, padding and header need `.hl-block`, so the parser's markup is not ours.                                                            |
-| cebe/markdown           | cebe 1.2      | A subclass of `GithubMarkdown` with `protected function renderCode($block) { return $this->blocks->block($block['content'], $block['language'] ?? ''); }`. Stylesheet: `$blocks->styleTag()`.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Plates                  | Plates 3.6    | `$plates->registerFunction('highlight', fn (string $code, string $lang = '') => $blocks->block($code, $lang));` and `registerFunction('highlight_css', fn () => $blocks->styleTag())`, then `<?= $this->highlight($code, 'php') ?>`. Plates does not escape function output; pass the code unescaped.                                                                                                                                                                                                                                                                                                                                  |
-| Smarty 5                | Smarty 5.9    | `$smarty->registerPlugin(Smarty\Smarty::PLUGIN_MODIFIER, 'highlight', fn ($code, $lang = '') => $blocks->block((string) $code, $lang));`. With `escape_html` on, print it with `nofilter`. Stylesheet: assign `$blocks->styleTag()` and print it with `nofilter`.                                                                                                                                                                                                                                                                                                                                                                      |
-| Yii                     | no            | Views are PHP: call `CodeBlocks` directly, or list the Twig extension in yii2-twig's `extensions` option. Stylesheet: `$blocks->styleTag()`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| System                  | Run           | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Laravel `Str::markdown` | Laravel 13.43 | `Str::markdown($text, [], [app(HighlighterExtension::class)])`: the Laravel provider binds the CommonMark extension built from `config/highlighter.php`. Stylesheet: `@highlightStyles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| spatie/laravel-markdown | Laravel 13.43 | In `config/markdown.php`: `'code_highlighting' => ['enabled' => false]` and `'extensions' => [HighlighterExtension::class]`. Class strings are built with `new`, so they get default options; `<x-markdown>` reads the same config. Stylesheet: `@highlightStyles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| HydePHP                 | Hyde 2.0      | Add `HighlighterExtension::class` to `extensions` in `config/markdown.php` (built with `new`), and the stylesheet to the head in `config/hyde.php`: `'head' => (new \HelgeSverre\Highlighter\Highlighter())->styleTag()`. Hyde 2.0 has no code-block view around fences, so the block is ours alone. Hyde removes a `// filepath:` first line from a fence before the extension sees it, so that label is lost, not shown; use `filename=` in the info string.                                                                                                                                                                                                                                                                                   |
+| Jigsaw                  | Jigsaw 1.8    | Needs the renderers below, not the extension: see [Jigsaw](#jigsaw).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Livewire                | Livewire 4    | Blade, so the Laravel bridge; blocks re-rendered by Livewire keep working, and the [copy button](#copy-button) script needs no re-run.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Filament                | Filament 5.12 | In an infolist: `TextEntry::make('code')->formatStateUsing(fn ($state, $record) => new HtmlString(app(CodeBlocks::class)->block($state, $record?->language)))`. `block()` takes a null code or language (a nullable column), as plain text. Stylesheet, in the panel provider: `->renderHook(PanelsRenderHook::HEAD_END, fn (): string => app(CodeBlocks::class)->styleTag())`.                                                                                                                                                                                                                                                                                                                                                                  |
+| Tempest                 | no            | Bind a `MarkdownConverter` with `CommonMarkCoreExtension` and `HighlighterExtension` from an `Initializer`; `<x-markdown>` resolves it from the container. Tempest's own tempest/highlight is the built-in alternative.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Drupal 10/11            | Drupal 11.4   | A module's `*.services.yml`: a service of class `HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtension` tagged `{ name: twig.extension }`. The filter's output is not escaped again by Drupal. Stylesheet: `<style>{{ highlight_css() }}</style>` in a template.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Sulu                    | no            | A Symfony application: add `HighlighterBundle` to `config/bundles.php` (Sulu 3 allows Symfony ^6.4, ^7.1 or ^8). Stylesheet as under [Symfony](#symfony).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Sculpin 4               | no            | Return `HighlighterBundle::class` from `getAdditionalSculpinBundles()` in `app/SculpinKernel.php`; Sculpin adds `twig.extension` services to its Twig. Sculpin 4 is in alpha. Stylesheet: `highlight_css()`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| October CMS, Winter CMS | Winter 1.2    | A plugin. Winter sets `'loadDiscoveredPackages' => false`, so register the Laravel provider in the plugin's `register()`: `$this->app->register(\HelgeSverre\Highlighter\Bridge\Laravel\HighlighterServiceProvider::class);`. Then `registerMarkupTags()`: `['filters' => ['highlight' => fn ($code, $lang = null, $options = []) => app(CodeBlocks::class)->block($code, $lang, is_array($options) ? $options : [])], 'functions' => ['highlight_css' => fn () => app(CodeBlocks::class)->styleTag()]]`; the parameters are untyped, so a null field is plain text rather than a type error, used as `{{ code\|highlight('php', { lineNumbers: true }) }}` and `{{ highlight_css() }}`. They take filters and functions, not extension objects. |
+| michelf/php-markdown    | michelf 2.0   | `$parser->code_block_content_func = fn (string $code, string $lang) => $highlighter->languages()->has($l = ltrim($lang, '.')) ? $highlighter->highlight($code, $l) : htmlspecialchars($code);`. `highlight()` throws for a language it does not know, and there is no `text` language to fall back to, hence the guard. The callback fills the parser's own `<pre><code>` with bare token spans: the token colours apply once `$highlighter->styleTag()` is on the page, but the block background, padding and header need `.hl-block`, so the parser's markup is not ours. So is the rest of its HTML: michelf passes raw HTML in Markdown through unless `no_markup` is set, which this recipe does not change.                                |
+| cebe/markdown           | cebe 1.2      | A subclass of `GithubMarkdown` with `protected function renderCode($block) { $info = FenceInfo::parse($block['language'] ?? ''); return $this->blocks->block($block['content'], $info->language, $info->options); }` (`Bridge\CommonMark\FenceInfo`, which needs no league/commonmark). cebe hands over the whole info string as the language, so it is read as in [CommonMark](#fence-info-strings): ` ``` php {1-3} title="x"` works. Stylesheet: `$blocks->styleTag()`.                                                                                                                                                                                                                                                                       |
+| Plates                  | Plates 3.6    | `$plates->registerFunction('highlight', fn ($code, $lang = null) => $blocks->block($code, $lang));` and `registerFunction('highlight_css', fn () => $blocks->styleTag())`, then `<?= $this->highlight($code, 'php') ?>`. Plates does not escape function output; pass the code unescaped. The parameters are untyped, so a null code or language is plain text rather than a type error.                                                                                                                                                                                                                                                                                                                                                         |
+| Smarty 5                | Smarty 5.9    | `$smarty->registerPlugin(Smarty\Smarty::PLUGIN_MODIFIER, 'highlight', fn ($code, $lang = null) => $blocks->block($code, $lang));`; `block()` takes a null or numeric code and language as they come.. With `escape_html` on, print it with `nofilter`. Stylesheet: assign `$blocks->styleTag()` and print it with `nofilter`.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Yii                     | no            | Views are PHP: call `CodeBlocks` directly, or list the Twig extension in yii2-twig's `extensions` option. Stylesheet: `$blocks->styleTag()`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ### Jigsaw
 
-Jigsaw rewrites a Markdown file before parsing it (`<?php` to `<{{'?php'}}`, `@` to `{{'@'}}`, `{{` to `@{{`, `{!!` to `@{!!`) and compiles the HTML that comes out as Blade. The highlighter then sees the rewritten code and splits those Blade expressions across token spans, so a fence that holds `<?php`, `@` (a diff's `@@` included) or `{{` breaks the build with a PHP parse error. The renderers therefore go through a wrapper that undoes the rewrite in the code and writes `@` and `{` in the HTML as character references, which Blade does not read. Registering them as renderers rather than adding the extension also keeps Jigsaw's default extensions (attributes, smart punctuation, strikethrough, tables). In `config.php`:
+Jigsaw rewrites a Markdown file before parsing it (`<?php` to `<{{'?php'}}`, `@` to `{{'@'}}`, `{{` to `@{{`, `{!!` to `@{!!`) and compiles the HTML that comes out as Blade. The highlighter then sees the rewritten code and splits those Blade expressions across token spans, so a fence that holds `<?php`, `@` (a diff's `@@` included) or `{{` breaks the build with a PHP parse error. The renderers therefore go through a wrapper that undoes the rewrite in the code and the info string, and writes `@` and `{` in the HTML as character references, which Blade does not read. A `commonmark` key in the config switches Jigsaw to its CommonMark parser, whose default extensions include smart punctuation; that curls the quotes of Jigsaw's own `{{'@'}}` rewrite, so any `@` in prose (`user@example.com`) breaks the build. The config therefore lists the other defaults (attributes, strikethrough, tables) without it. In `config.php`:
 
 ```php
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
@@ -512,6 +525,9 @@ use HelgeSverre\Highlighter\Bridge\CommonMark\InlineCodeRenderer;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
+use League\CommonMark\Extension\Attributes\AttributesExtension;
+use League\CommonMark\Extension\Strikethrough\StrikethroughExtension;
+use League\CommonMark\Extension\Table\TableExtension;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Renderer\ChildNodeRendererInterface;
 use League\CommonMark\Renderer\NodeRendererInterface;
@@ -521,7 +537,11 @@ $bladeSafe = static fn (NodeRendererInterface $inner): NodeRendererInterface => 
 
     public function render(Node $node, ChildNodeRendererInterface $childRenderer): string
     {
-        $node->setLiteral(strtr($node->getLiteral(), ["{{'@'}}" => '@', "<{{'?php'}}" => '<?php', '@{{' => '{{', '@{!!' => '{!!']));
+        $unrewrite = ["{{'@'}}" => '@', "<{{'?php'}}" => '<?php', '@{{' => '{{', '@{!!' => '{!!'];
+        $node->setLiteral(strtr($node->getLiteral(), $unrewrite));
+        if ($node instanceof FencedCode) {
+            $node->setInfo(strtr((string) $node->getInfo(), $unrewrite));
+        }
 
         return str_replace(['@', '{'], ['&#64;', '&#123;'], (string) $this->inner->render($node, $childRenderer));
     }
@@ -530,15 +550,19 @@ $blocks = new CodeBlocks(options: ['copyButton' => true]);
 
 return [
     // …
-    'commonmark' => ['renderers' => [
-        FencedCode::class => $bladeSafe(new CodeBlockRenderer($blocks)),
-        IndentedCode::class => $bladeSafe(new CodeBlockRenderer($blocks)),
-        Code::class => $bladeSafe(new InlineCodeRenderer($blocks->highlighter)),
-    ]],
+    'commonmark' => [
+        // Jigsaw's defaults without smart punctuation, which breaks its own rewrite of `@`.
+        'extensions' => [new AttributesExtension(), new StrikethroughExtension(), new TableExtension()],
+        'renderers' => [
+            FencedCode::class => $bladeSafe(new CodeBlockRenderer($blocks)),
+            IndentedCode::class => $bladeSafe(new CodeBlockRenderer($blocks)),
+            Code::class => $bladeSafe(new InlineCodeRenderer($blocks->highlighter)),
+        ],
+    ],
 ];
 ```
 
-Print the stylesheet in the layout with `{!! (new \HelgeSverre\Highlighter\Highlighter())->styleTag() !!}`. Run with Jigsaw 1.8.8, with fences holding `<?php`, `@foreach`, `{{ }}`, `{!! !!}` and a `diff-php` hunk. An indented code block gets no language, so set one with `new CodeBlockRenderer($blocks, 'php')` if it should be highlighted. The wrapper undoes the rewrite of `.md` files; a `.blade.md` file, which Jigsaw rewrites only at `<?php`, keeps any `@{{` its author wrote as `{{`.
+Print the stylesheet in the layout with `{!! (new \HelgeSverre\Highlighter\Highlighter())->styleTag() !!}`. Run with Jigsaw 1.8.8, with fences holding `<?php`, `@foreach`, `{{ }}`, `{!! !!}` and a `diff-php` hunk. An indented code block gets no language, so set one with `new CodeBlockRenderer($blocks, 'php')` if it should be highlighted. The wrapper undoes the rewrite of `.md` files; a `.blade.md` file, which Jigsaw rewrites only at `<?php`, keeps any `@{{` its author wrote as `{{`. A `.blade.md` file is compiled as Blade before its Markdown is read, so a directive in a fence there (`@foreach`) must be written `@@foreach`, as anywhere in Blade.
 
 Left out:
 
@@ -552,10 +576,13 @@ Left out:
 - Attributes other CommonMark extensions put on code nodes (for example the Attributes extension) are dropped on highlighted blocks and inline code; fallback blocks keep them.
 - Highlighted code is right-trimmed, like all input to the highlighter; in inline code that also drops a space before `{:lang}`.
 - CommonMark word highlights (`/needle/`) and the `{:.token}` inline form are not supported.
-- A Blade body cannot contain its own `@endhighlight` or `</x-highlight>`. Directive arguments and tag attributes are limited to 2,000 bytes, and an `<x-highlight>` attribute cannot contain `<x-highlight` or `</x-highlight`; with a body after them, either fails the compile.
+- A Blade body holds its own `@endhighlight` only as `@@endhighlight`, or balanced by an `@highlight` before it; an `<x-highlight>` body holds `</x-highlight>` only balanced by an opening tag, so code with a stray one goes through `:code` or the directive. Directive arguments and tag attributes are limited to 2,000 bytes, and an `<x-highlight>` attribute cannot contain `<x-highlight` or `</x-highlight`; with a body after them, any of these fails the compile rather than compiling the body. `@highlight` followed on the next line by a body that starts with `(` reads that line as arguments.
+- A Blade attribute string with an echo in it (`title="{{ $t }}"`) is escaped by Blade before the component sees it, and then again by the highlighter: pass such a value bound (`:title="$t"`).
 - An Antlers pair body, a Latte `{highlight}` body and a Fluid body cannot contain their own closing tag. In Antlers, a sample that means the literal text `&lt;?` comes out as `<?`.
-- A bad option given to the Statamic modifier is thrown only with `app.debug` on; otherwise Statamic logs it and prints the value unmodified, as it does for every modifier. The tag always throws.
+- An unknown option name given to the Statamic modifier throws only in strict mode, and then, with `app.debug` off but `strict` on, Statamic logs it and prints the value unmodified, as it does for every modifier.
 - Statamic's default Markdown parser includes the Attributes extension, whose attributes on fences are dropped as above.
 - Bard code blocks take no options: Bard stores only a language.
+- league/commonmark throws on Markdown that is not valid UTF-8 before the extension runs.
+- A `{:php}` marker in inline code inside a heading stays in the heading's slug and table-of-contents text, which other extensions build from the raw text.
 - Parsedown inline code is not highlighted (`{:lang}` is CommonMark only), and the Parsedown bridge needs Parsedown 1.8.
 - The Laravel tests use a plain container with Laravel's `ViewServiceProvider`, not a full application, and the Symfony tests run without FrameworkBundle. The Statamic tests boot Statamic in an Orchestra Testbench application with an empty Stache. The Fluid tests use standalone Fluid, not TYPO3.

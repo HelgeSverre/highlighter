@@ -11,7 +11,6 @@ use HelgeSverre\Highlighter\Highlighter;
 use Latte\Extension;
 use Latte\Runtime\Html;
 use Override;
-use Stringable;
 
 /**
  * Highlighting for Latte 3 templates (Nette and standalone):
@@ -42,11 +41,12 @@ final class HighlighterExtension extends Extension
 
     /**
      * @param array<array-key, mixed> $options defaults for every block
+     * @param bool                    $strict  whether an option name that does not exist throws; see {@see CodeBlocks}
      * @throws InvalidOptionException
      */
-    public function __construct(?Highlighter $highlighter = null, array $options = [])
+    public function __construct(?Highlighter $highlighter = null, array $options = [], bool $strict = false)
     {
-        $this->blocks = new CodeBlocks($highlighter ?? new Highlighter(), $options);
+        $this->blocks = new CodeBlocks($highlighter ?? new Highlighter(), $options, $strict);
     }
 
     /** @return array<string, callable> */
@@ -81,35 +81,28 @@ final class HighlighterExtension extends Extension
      * The `{highlight}` tag's output; the compiled template calls it.
      *
      * @param array<array-key, mixed>|null $options
-     * @throws InvalidOptionException
+     * @throws InvalidOptionException for an option name that does not exist, when strict
      */
     public function tag(string $body, mixed $language, ?array $options): Html
     {
-        return new Html($this->blocks->block(Snippet::dedent($body), self::language($language), self::options($options ?? [])));
+        return new Html($this->blocks->block(Snippet::dedent($body), $language, self::options($options ?? [])));
     }
 
     /**
      * @param array<array-key, mixed> $options named options, or arrays of them
-     * @throws InvalidOptionException
+     * @throws InvalidOptionException for an option name that does not exist, when strict
      */
     private function filter(mixed $code, mixed $language = null, mixed ...$options): Html
     {
-        if ($code instanceof Stringable) {
-            $code = (string) $code;
-        }
-        if ($code !== null && ! is_scalar($code)) {
-            throw new InvalidOptionException('The highlighter code must be a string, got ' . get_debug_type($code) . '.');
-        }
-
-        return new Html($this->blocks->block((string) $code, self::language($language), self::options($options)));
+        return new Html($this->blocks->block($code, $language, self::options($options)));
     }
 
     /**
-     * Named options as given, and the options in each array given by position.
+     * Named options as given, and the options in each array given by position. A
+     * value by position that is not an array, such as a field that is empty, is none.
      *
      * @param array<array-key, mixed> $options
      * @return array<array-key, mixed>
-     * @throws InvalidOptionException
      */
     private static function options(array $options): array
     {
@@ -117,30 +110,11 @@ final class HighlighterExtension extends Extension
         foreach ($options as $name => $value) {
             if (is_string($name)) {
                 $merged[$name] = $value;
-                continue;
+            } elseif (is_array($value)) {
+                $merged = [...$merged, ...$value];
             }
-            if (! is_array($value)) {
-                throw InvalidOptionException::value('options', $value, 'named options, or an array of them');
-            }
-            $merged = [...$merged, ...$value];
         }
 
         return $merged;
-    }
-
-    /** @throws InvalidOptionException */
-    private static function language(mixed $language): string
-    {
-        if ($language instanceof Stringable) {
-            $language = (string) $language;
-        }
-        if ($language === null) {
-            return '';
-        }
-        if (! is_string($language)) {
-            throw InvalidOptionException::language($language);
-        }
-
-        return $language;
     }
 }

@@ -135,7 +135,7 @@ Inside comments, the GitHub themes colour a doc tag the colour of their keywords
 | `copyButton: true`              | header, toolbar, copy button; `copyLabel` sets its text (default `Copy`)                      |
 | `lineNumbers: true`             | `data-line` on every line, which draws the gutter                                             |
 | `firstLine: 10`                 | numbers lines from 10, for line numbers, line anchors and every line list                     |
-| `lineAnchors: 'user-L'`         | a line anchor on every line; the prefix keeps ids unique when a page has several blocks       |
+| `lineAnchors: 'user-L'`         | a line anchor on every line; give each block on a page its own prefix, or ids repeat          |
 | `highlight: [3]`                | highlighted lines                                                                             |
 | `add: [5]`, `remove: [6]`       | added lines, removed lines                                                                    |
 | `focus: [3, 4]`                 | focused lines, and dimmed lines for every other line                                          |
@@ -150,6 +150,8 @@ Inside comments, the GitHub themes colour a doc tag the colour of their keywords
 Bracket pairs and indent guides are off by default; with both off the markup is exactly what it is without them.
 
 Line lists take whole numbers or numeric strings, counted from `firstLine`. A collapsible range is `[from, to]` or `'from-to'`, both ends included. A range that runs past the last line ends at the last line; a range that starts after it is not rendered.
+
+Header text that is empty or only whitespace counts as not set: a `title: ''` draws no header, and a blank `copyLabel` falls back to `Copy`. A long title, file name or badge wraps inside the header and stops after `--hl-header-text-lines` lines. Bidirectional override and isolate characters (U+202A to U+202E, U+2066 to U+2069) are removed from header text, so a title cannot reorder the text around it; code keeps them, since they are part of the source. A NUL byte, in code or header, is written as U+FFFD. A header that would hold nothing but the copy button is not drawn until a script shows the button.
 
 ## Custom properties
 
@@ -170,12 +172,14 @@ Chrome colours are mixed from `--hl-block-background` and `--hl-block-color`, so
 | `--hl-block-background`                         | the theme background                                                           | block background                                                                                |
 | `--hl-block-color`                              | the theme's plain text colour                                                  | block text colour                                                                               |
 | `--hl-block-margin`                             | `1em 0`                                                                        | space around the block                                                                          |
+| `--hl-block-border-radius`                      | `0`                                                                            | block corners; the header follows the top two, and a site's `pre` radius does not reach a block |
 | `--hl-header-background`                        | `--hl-block-color` mixed 6% into `--hl-block-background`                       | header background                                                                               |
 | `--hl-header-color`                             | `--hl-block-color` mixed 85% into `--hl-block-background`                      | header text                                                                                     |
 | `--hl-header-border-color`                      | `--hl-block-color` mixed 15% into `--hl-block-background`                      | the 1px rule between header and scroll area                                                     |
 | `--hl-header-padding`                           | `.5em 1em`                                                                     | header padding                                                                                  |
 | `--hl-header-gap`                               | `.75em`                                                                        | space between header items                                                                      |
 | `--hl-header-font-size`                         | `.875em`                                                                       | header text size                                                                                |
+| `--hl-header-text-lines`                        | `3`                                                                            | lines the title, file name and language badge may take before they end in an ellipsis           |
 | `--hl-language-badge-color`                     | `--hl-block-color` mixed 60% into `--hl-block-background`                      | language badge text                                                                             |
 | `--hl-toolbar-gap`                              | `.5em`                                                                         | space between toolbar items                                                                     |
 | `--hl-copy-button-background`                   | `transparent`                                                                  | copy button background                                                                          |
@@ -202,6 +206,7 @@ Chrome colours are mixed from `--hl-block-background` and `--hl-block-color`, so
 | `--hl-collapsible-summary-background`           | `--hl-block-color` at 8%                                                       | collapsible summary                                                                             |
 | `--hl-collapsible-summary-color`                | `--hl-block-color` mixed 70% into `--hl-block-background`                      | collapsible summary text                                                                        |
 | `--hl-collapsible-summary-label`                | `" lines"`                                                                     | the words after the count, as a CSS string                                                      |
+| `--hl-collapsible-summary-label-one`            | `" line"`                                                                      | the words after a count of 1                                                                    |
 | `--hl-hanging-indent`                           | `2ch`                                                                          | hanging indent in wrap mode                                                                     |
 | `--hl-line-indent`                              | `0ch` on the block; set per line by the renderer in wrap mode                  | where wrapped rows of that line start, before the hanging indent; not meant to be set by a page |
 | `--hl-scroll-tab-size`                          | `8`, the browser default                                                       | `tab-size` of the scroll area, and the tab width in `--hl-line-indent`                          |
@@ -293,7 +298,7 @@ In line mode the diff lexer also does two things the token colours alone cannot,
 
 In flat mode there are no lines to carry a state, so a diff is rendered as before: whole changed lines in the inserted and deleted colours, with no inline changes and no file language. The ANSI, JSON and font renderers get the same plain diff. The file header lines, hunk header lines and the diff token kinds exist in every mode.
 
-With `diffStats: true` the header shows how many lines of the block are added and removed, counted from the line states, so lines marked through `add` and `remove` count as well.
+With `diffStats: true` the header shows how many lines of the block are added and removed, counted from the line states, so lines marked through `add` and `remove` count as well. A block with neither shows no diff stats.
 
 ## The copy button
 
@@ -342,7 +347,7 @@ The button is un-hidden by the script rather than shown by a stylesheet rule key
 - A hunk is highlighted without the rest of its file, so a hunk that starts inside a comment or string is read as code until the comment or string ends. Context lines take their tokens from the new side.
 - Inline changes pair lines by position within a run of removed and added lines; a removed line that moved further than its partner is compared with the wrong line, and then usually shares too little to get any.
 - A combined diff (`@@@`, from a merge) and a hunk header without line counts get the plain diff colours and no inline changes, also in line mode.
-- A site's `font-size`, `line-height`, `box-shadow` and `border-radius` for `pre` still apply to a block without a header, which is a `<pre>`, and its `font-size` to the scroll area of a block with one.
+- A site's `font-size`, `line-height` and `box-shadow` for `pre` still apply to a block without a header, which is a `<pre>`, and its `font-size` to the scroll area of a block with one. Corners come from `--hl-block-border-radius` alone.
 - In a language-aware diff the marker is the first character of every line, so indent guides and the wrap-mode line indent see no leading whitespace on added and removed lines.
 - Diff stats count the whole block; a diff of several files gets one total, not one per file.
 - The language badge shows the canonical language id (`js`, not `JavaScript`). Pass a string to `languageBadge` for another label.

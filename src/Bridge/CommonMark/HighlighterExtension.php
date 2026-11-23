@@ -31,7 +31,9 @@ use Override;
  * $options apply to every block, named as in the other bridges (see
  * {@see \HelgeSverre\Highlighter\Bridge\BlockOptions}); an option the info string
  * sets wins. Unlike the info string, they come from the developer, so an unknown
- * name or a bad value fails when the extension is built.
+ * name or a bad value fails when the extension is built, as does a
+ * $defaultLanguage the highlighter does not know. An info string only ever names
+ * options that exist, so there is no strict mode to switch on here.
  *
  * Code in a language the highlighter does not know renders as CommonMark renders
  * it, escaped and unhighlighted. The renderers register above CommonMark's own,
@@ -45,23 +47,27 @@ final readonly class HighlighterExtension implements ExtensionInterface
 
     private CodeBlocks $blocks;
 
+    private CodeBlockRenderer $renderer;
+
     /**
-     * @param array<array-key, mixed> $options defaults for every block
-     * @throws InvalidOptionException
+     * @param array<array-key, mixed> $options         defaults for every block
+     * @param string|null             $defaultLanguage for indented blocks and fences without a language
+     * @throws InvalidOptionException for a bad default option, or a default language the highlighter does not know
      */
     public function __construct(
         ?Highlighter $highlighter = null,
         array $options = [],
-        private ?string $defaultLanguage = null,
+        ?string $defaultLanguage = null,
         private bool $inlineCode = true,
     ) {
         $this->blocks = new CodeBlocks($highlighter ?? new Highlighter(), $options);
+        $this->renderer = new CodeBlockRenderer($this->blocks, $defaultLanguage);
     }
 
     #[Override]
     public function register(EnvironmentBuilderInterface $environment): void
     {
-        $blocks = new CodeBlockRenderer($this->blocks, $this->defaultLanguage);
+        $blocks = $this->renderer;
         $environment->addRenderer(FencedCode::class, $blocks, self::PRIORITY);
         $environment->addRenderer(IndentedCode::class, $blocks, self::PRIORITY);
 

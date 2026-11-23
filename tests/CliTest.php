@@ -332,7 +332,8 @@ test('cli: the block options reach the span renderer, and --title fills its head
     expect($out)
         ->toContain(
             '<figure class="hl-block" data-lang="json" style="--hl-scroll-tab-size:2;--hl-indent-unit:2">',
-            '<figcaption class="hl-header"><span class="hl-title">Config &lt;v2&gt;</span><span class="hl-diff-stats">',
+            // JSON has no added or removed lines, so the diff stats show nothing.
+            '<figcaption class="hl-header"><span class="hl-title">Config &lt;v2&gt;</span></figcaption>',
             '<pre class="hl-scroll hl-wrap">',
             '<span class="hl-bracket-1">{</span>',
             '<span class="hl-bracket-2">[</span>',
@@ -340,7 +341,7 @@ test('cli: the block options reach the span renderer, and --title fills its head
         )
         ->and(cli(['-', '--lang=json', '--html-page', '--tab-size=3', '--title=Page'], '[1]')[1])
         ->toContain('<title>Page</title>', '<pre class="hl-block hl-scroll" data-lang="json" style="--hl-scroll-tab-size:3">')
-        ->not->toContain('hl-title');
+        ->not->toContain('<span class="hl-title"');
 });
 
 test('cli: --renderer=svg draws an image with the line options, the tab size and a window title', function () {

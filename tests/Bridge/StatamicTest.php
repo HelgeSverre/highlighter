@@ -113,7 +113,7 @@ test('code without a language, or in one the highlighter does not know, renders 
         ->toContain('data-lang="text"', '&lt;b&gt;');
 });
 
-test('an option the bridges do not know is an error; in the modifier, as for every modifier, only with app.debug on', function () {
+test('an option the bridges do not know is an error with app.debug on, and ignored with it off', function () {
     statamic_with(['app.debug' => true]);
 
     expect(static fn () => antlers_render('{{ highlight lang="js" class="big" }}x{{ /highlight }}'))
@@ -123,7 +123,36 @@ test('an option the bridges do not know is an error; in the modifier, as for eve
 
     statamic_with(['app.debug' => false]);
 
-    expect(antlers_render('{{ code | highlight:js:numbers }}', ['code' => 'x']))->toBe('x');
+    expect(antlers_render('{{ code | highlight:js:numbers }}', ['code' => 'x']))
+        ->toBe(new Highlighter()->block('x', 'js'))
+        ->and(antlers_render('{{ highlight:php banana="1" }}$a{{ /highlight:php }}'))
+        ->toBe(new Highlighter()->block('$a', 'php'));
+});
+
+test('the strict config wins over app.debug', function () {
+    statamic_with(['app.debug' => true, 'highlighter.strict' => false]);
+
+    expect(antlers_render('{{ highlight:php banana="1" }}$a{{ /highlight:php }}'))->toBe(new Highlighter()->block('$a', 'php'));
+
+    statamic_with(['app.debug' => false, 'highlighter.strict' => true]);
+
+    expect(static fn () => antlers_render('{{ highlight:php banana="1" }}$a{{ /highlight:php }}'))->toThrow(Exception::class, "Unknown highlighter option 'banana'");
+});
+
+test('values Antlers turns into booleans and numbers never fail the page, with app.debug on', function () {
+    statamic_with(['app.debug' => true]);
+    $data = ['caption' => true, 'zero' => 0, 'minus' => -1, 'two' => 2, 'year' => 2024, 'list' => ['1'], 'code' => ['not', 'code']];
+
+    expect(antlers_render('{{ highlight:php :title="caption" :highlight="zero" :first_line="minus" :wrap="two" }}$a{{ /highlight:php }}', $data))
+        ->toBe(new Highlighter()->block('$a', 'php'))
+        ->and(antlers_render('{{ highlight:php :title="year" :tab_size="list" :options="year" }}$a{{ /highlight:php }}', $data))
+        ->toBe(new Highlighter()->block('$a', 'php', new RenderOptions(title: '2024')))
+        ->and(antlers_render('{{ highlight :code="code" lang="php" }}', $data))
+        ->toBe(new Highlighter()->block('', 'php'))
+        ->and(antlers_render('{{ code | highlight:php }}', $data))
+        ->toBe(new Highlighter()->block('', 'php'))
+        ->and(antlers_render('{{ highlight lang=" PHP " }}$a{{ /highlight }}'))
+        ->toBe(new Highlighter()->block('$a', 'php'));
 });
 
 test('the config sets the theme and the default options for every block', function () {

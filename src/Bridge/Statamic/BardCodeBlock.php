@@ -37,7 +37,7 @@ final class BardCodeBlock extends CodeBlock
     public function renderHTML($node, $HTMLAttributes = []): ?array
     {
         $language = $node->attrs->language ?? null;
-        if (! is_string($language) || $language === '' || ! $this->blocks->highlighter->languages()->has($language)) {
+        if (! is_string($language) || ! $this->blocks->knows($language)) {
             return $this->fallback !== null ? $this->fallback->renderHTML($node, $HTMLAttributes) : parent::renderHTML($node, $HTMLAttributes);
         }
 

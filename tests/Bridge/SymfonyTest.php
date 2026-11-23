@@ -77,12 +77,20 @@ test('an option value the highlighter cannot take is rejected while the containe
 })->with([
     'a first line of 0' => [
         ['firstLine' => 0],
-        'Invalid configuration for path "highlighter.options.firstLine": Highlighter option \'firstLine\' takes a whole number of 1 or more, got int 0.',
+        'Invalid configuration for path "highlighter.options.firstLine": Highlighter option \'firstLine\' takes a whole number from 1 to 999,999,999, got int 0.',
+    ],
+    'a tab size out of range' => [
+        ['tabSize' => 99],
+        'Invalid configuration for path "highlighter.options.tabSize": Highlighter option \'tabSize\' takes a whole number from 1 to 16, got int 99.',
+    ],
+    'a stray negative in a line list' => [
+        ['highlight' => '3-4,6,-8'],
+        "Highlighter option 'highlight' takes line numbers and ranges, such as '1,3-5', got string '3-4,6,-8', in which string '-8' is not one.",
     ],
     'a flag as a word nobody knows' => [['lineNumbers' => 'maybe'], 'Invalid configuration for path "highlighter.options.lineNumbers"'],
     'a range of words' => [
         ['highlight' => 'a-b'],
-        "path \"highlighter.options.highlight\": Highlighter option 'highlight' takes a range of two whole numbers of 1 or more, such as '3-5', got string 'a-b'.",
+        "path \"highlighter.options.highlight\": Highlighter option 'highlight' takes line numbers and ranges, such as '1,3-5', got string 'a-b'.",
     ],
 ]);
 
@@ -92,4 +100,13 @@ test('the services are built on first use, not when the container boots', functi
     expect($container->initialized(Highlighter::class))->toBeFalse();
     $container->get(CodeBlocks::class);
     expect($container->initialized(Highlighter::class))->toBeTrue();
+});
+
+test('strict follows kernel.debug unless the config sets it', function () {
+    expect(symfony_kernel()->getContainer()->get(CodeBlocks::class)->strict)
+        ->toBe(symfony_kernel()->isDebug())
+        ->and(symfony_kernel(['strict' => true])->getContainer()->get(CodeBlocks::class)->strict)
+        ->toBeTrue()
+        ->and(symfony_kernel(['strict' => false])->getContainer()->get(CodeBlocks::class)->strict)
+        ->toBeFalse();
 });

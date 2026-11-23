@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Bridge\Statamic;
 
 use HelgeSverre\Highlighter\Bridge\BlockOptions;
-use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Bridge\Snippet;
 use Illuminate\Support\Str;
 use Statamic\Fields\ArrayableString;
@@ -45,14 +44,14 @@ final class AntlersCode
 
     /**
      * The code in $value, and the language a Code field picked for it ('' when
-     * there is none).
+     * there is none). A value that is not text, such as the list a Code field
+     * holds when it is misconfigured, is no code.
      *
      * A Code field's value carries its mode, and Statamic writes `<?php` in it as
      * `&lt;?php` so the code can be printed into a template unescaped. The block
      * escapes everything itself, so that one replacement is undone.
      *
      * @return array{string, string}
-     * @throws InvalidOptionException
      */
     public static function code(mixed $value): array
     {
@@ -61,45 +60,30 @@ final class AntlersCode
         }
         if ($value instanceof ArrayableString) {
             $mode = $value->extra()['mode'] ?? null;
-            $code = str_replace('&lt;?php', '<?php', (string) $value->value());
+            $code = $value->value();
+            $code = is_string($code) ? str_replace('&lt;?php', '<?php', $code) : '';
 
             return [$code, is_string($mode) ? self::MODES[$mode] ?? $mode : ''];
         }
 
-        return match (true) {
-            $value === null => ['', ''],
-            is_string($value) || is_int($value) || is_float($value) || $value instanceof Stringable => [(string) $value, ''],
-            default => throw new InvalidOptionException('The highlighter code must be a string, got ' . get_debug_type($value) . '.'),
-        };
+        return [is_string($value) || is_int($value) || is_float($value) || $value instanceof Stringable ? (string) $value : '', ''];
     }
 
-    /**
-     * A language given in a template, '' for none.
-     *
-     * @throws InvalidOptionException
-     */
-    public static function language(mixed $language): string
+    /** A language given in a template, unwrapped from a field's value; anything that is not text is none. */
+    public static function language(mixed $language): mixed
     {
-        if ($language instanceof Value) {
-            $language = $language->value();
-        }
-
-        return match (true) {
-            $language === null || $language === false => '',
-            is_string($language) => $language,
-            $language instanceof Stringable => (string) $language,
-            default => throw InvalidOptionException::language($language),
-        };
+        return $language instanceof Value ? $language->value() : $language;
     }
 
     /**
      * Block options from Antlers parameters. A name is an option name as written
      * (`lineNumbers`) or in the snake or kebab case Antlers parameters usually take
-     * (`line_numbers`, `line-numbers`); anything else is an error.
+     * (`line_numbers`, `line-numbers`). Other names are passed on as written, for
+     * {@see \HelgeSverre\Highlighter\Bridge\CodeBlocks} to ignore, or to reject
+     * when strict.
      *
      * @param iterable<array-key, mixed> $parameters
      * @return array<string, mixed>
-     * @throws InvalidOptionException
      */
     public static function options(iterable $parameters): array
     {
@@ -108,10 +92,7 @@ final class AntlersCode
         foreach ($parameters as $parameter => $value) {
             $parameter = (string) $parameter;
             $name = in_array($parameter, $names, true) ? $parameter : Str::camel($parameter);
-            if (! in_array($name, $names, true)) {
-                throw InvalidOptionException::unknown($parameter);
-            }
-            $options[$name] = $value instanceof Value ? $value->value() : $value;
+            $options[in_array($name, $names, true) ? $name : $parameter] = $value instanceof Value ? $value->value() : $value;
         }
 
         return $options;

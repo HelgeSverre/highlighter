@@ -27,6 +27,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *
  *     highlighter:
  *         theme: auto              # github-dark (default), github-light, classic, auto
+ *         strict: true             # unknown option names in templates throw; default %kernel.debug%
  *         options:                 # defaults for every block, named as in RenderOptions
  *             lineNumbers: true
  *             copyButton: true
@@ -52,6 +53,10 @@ final class HighlighterBundle extends AbstractBundle
             ->values(Themes::names())
             ->defaultValue('github-dark')
             ->end()
+            ->booleanNode('strict')
+            ->info('Whether a block option name that does not exist throws; option values never do.')
+            ->defaultValue('%kernel.debug%')
+            ->end()
             ->arrayNode('options')
             ->normalizeKeys(false)
             ->addDefaultsIfNotSet()
@@ -73,7 +78,7 @@ final class HighlighterBundle extends AbstractBundle
     }
 
     /**
-     * @param array{theme: string, options: array<string, mixed>} $config
+     * @param array{theme: string, strict: bool|string, options: array<string, mixed>} $config
      */
     #[Override]
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
@@ -93,12 +98,12 @@ final class HighlighterBundle extends AbstractBundle
         $services->alias('highlighter', Highlighter::class)->public();
 
         $services->set(CodeBlocks::class)
-            ->args([service(Highlighter::class), $options]);
+            ->args([service(Highlighter::class), $options, $config['strict']]);
 
         if (class_exists(Environment::class)) {
             $services
                 ->set(HighlighterExtension::class)
-                ->args([service(Highlighter::class), $options])
+                ->args([service(Highlighter::class), $options, $config['strict']])
                 ->tag('twig.extension');
         }
     }

@@ -42,7 +42,7 @@ final class HighlightTags extends Tags
         private readonly CodeBlocks $blocks,
     ) {}
 
-    /** @throws InvalidOptionException */
+    /** @throws InvalidOptionException for a parameter that is no option, when strict */
     public function index(): string
     {
         return $this->block(null);
@@ -64,22 +64,20 @@ final class HighlightTags extends Tags
         return $this->blocks->styleTag();
     }
 
-    /** @throws InvalidOptionException */
-    private function block(?string $language): string
+    /** @throws InvalidOptionException for a parameter that is no option, when strict */
+    private function block(?string $tagLanguage): string
     {
         $parameters = $this->params->all();
 
         [$code, $mode] = $this->isPair ? [AntlersCode::body((string) $this->content), ''] : AntlersCode::code($parameters['code'] ?? null);
-        $language ??= AntlersCode::language($parameters['lang'] ?? $parameters['language'] ?? null);
-        if ($language === '') {
+        $language = $tagLanguage ?? AntlersCode::language($parameters['lang'] ?? $parameters['language'] ?? null);
+        if (CodeBlocks::language($language) === '') {
             $language = $mode;
         }
 
+        // Anything but an array, such as a field that is empty, is no options.
         $options = $parameters['options'] ?? [];
-        if (! is_array($options)) {
-            throw InvalidOptionException::value('options', $options, 'an array of options');
-        }
-        $options = [...$options, ...AntlersCode::options(array_diff_key($parameters, array_flip(self::OWN)))];
+        $options = [...(is_array($options) ? $options : []), ...AntlersCode::options(array_diff_key($parameters, array_flip(self::OWN)))];
 
         return $this->blocks->block($code, $language, $options);
     }

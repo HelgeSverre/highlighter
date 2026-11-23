@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use HelgeSverre\Highlighter\Bridge\BlockOptions;
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
 use HelgeSverre\Highlighter\Bridge\Laravel\BladeTemplate;
+use HelgeSverre\Highlighter\Bridge\Laravel\HighlightComponent;
 use HelgeSverre\Highlighter\Bridge\Laravel\HighlighterServiceProvider;
 use HelgeSverre\Highlighter\Bridge\Laravel\UnreadableHighlightException;
 use HelgeSverre\Highlighter\Highlighter;
@@ -138,6 +140,7 @@ test('the package config fills in what the application config leaves out', funct
     expect($app->make('config')->get('highlighter'))->toBe([
         'theme' => 'github-dark',
         'options' => ['wrap' => true],
+        'strict' => null,
         'statamic' => ['markdown' => true, 'bard' => true],
     ]);
 });
@@ -214,13 +217,84 @@ test('verbatim blocks, comments and @@highlight are not treated as highlight blo
     expect(blade_render($template))->toBe("@highlight('js')a@endhighlight||@highlight('js')");
 });
 
-test('a directive without arguments or without @endhighlight is left to Blade', function () {
+test('a directive without arguments is plain text, and one without any @endhighlight is left to Blade', function () {
     expect(blade_render('@highlight a @endhighlight'))
-        ->toBe('@highlight a @endhighlight')
+        ->toBe(new Highlighter()->block('a', 'text'))
+        ->and(blade_render("@highlight\n<?php define('HIGHLIGHTER_BODY_RAN_3', true); ?>\n@endhighlight"))
+        ->toBe(new Highlighter()->block("<?php define('HIGHLIGHTER_BODY_RAN_3', true); ?>", 'text'))
+        ->and(defined('HIGHLIGHTER_BODY_RAN_3'))
+        ->toBeFalse()
         ->and(blade_render("@highlight('js') never closed"))
         ->toBe("@highlight('js') never closed")
-        ->and(blade_render('user@highlight(x)@endhighlight'))
-        ->toBe('user@highlight(x)@endhighlight');
+        ->and(blade_render('user@highlight(x) and more'))
+        ->toBe('user@highlight(x) and more');
+});
+
+test('the argument list may start after whitespace or on the next line', function () {
+    expect(blade_render("@highlight   ('js')a@endhighlight|@highlight\n('js')b@endhighlight|@highlight\r\n\t('js')c@endhighlight"))
+        ->toBe(new Highlighter()->block('a', 'js') . '|' . new Highlighter()->block('b', 'js') . '|' . new Highlighter()->block('c', 'js'));
+});
+
+test('blocks nest, so a body may show the directive itself', function () {
+    $template = "@highlight('blade')\n@highlight('js')\n<?php define('HIGHLIGHTER_BODY_RAN_4', true); ?>\n@endhighlight\ntail {{ 1 }}\n@endhighlight";
+
+    expect(blade_render($template))
+        ->toBe(new Highlighter()->block("@highlight('js')\n<?php define('HIGHLIGHTER_BODY_RAN_4', true); ?>\n@endhighlight\ntail {{ 1 }}", 'blade'))
+        ->and(defined('HIGHLIGHTER_BODY_RAN_4'))
+        ->toBeFalse();
+});
+
+test('@@endhighlight and @@highlight in a body are the literal text', function () {
+    expect(blade_render("@highlight('php')\n\$closer = '@@endhighlight'; \$opener = '@@highlight';\n@endhighlight"))
+        ->toBe(new Highlighter()->block("\$closer = '@endhighlight'; \$opener = '@highlight';", 'php'));
+});
+
+test('a body that holds its own @endhighlight fails the compile at the closer left over, and nothing after it runs', function (string $template, int $line) {
+    expect(static fn () => blade_render($template))
+        ->toThrow(
+            UnreadableHighlightException::class,
+            "The @endhighlight on line {$line} of the template closes no block. If it is part of a body, that body ended at an earlier @endhighlight: write @@endhighlight for the literal text.",
+        )
+        ->and(defined('HIGHLIGHTER_BODY_RAN_5'))
+        ->toBeFalse();
+})->with([
+    'in a string' => ["@highlight('php')\n<?php \$closer = '@endhighlight'; ?>\n<?php define('HIGHLIGHTER_BODY_RAN_5', true); ?>\n@endhighlight", 4],
+    'written after a word' => ["@highlight('php')\necho 1;x@endhighlight\n<?php define('HIGHLIGHTER_BODY_RAN_5', true); ?>\n@endhighlight", 4],
+    'after @@highlight' => ["@@highlight('php')\n{{ define('HIGHLIGHTER_BODY_RAN_5', true) }}\n@endhighlight", 3],
+]);
+
+test('an opener no closer balances fails the compile', function () {
+    expect(static fn () => blade_render("@highlight('php')\nouter\n@highlight('js')\ninner\n@endhighlight\n<?php define('HIGHLIGHTER_BODY_RAN_6', true); ?>"))
+        ->toThrow(UnreadableHighlightException::class, 'The @highlight on line 1 of the template has no @endhighlight that closes it')
+        ->and(defined('HIGHLIGHTER_BODY_RAN_6'))
+        ->toBeFalse();
+});
+
+test('a parenthesis in a comment or heredoc in the arguments does not end them', function (string $arguments, ?RenderOptions $options) {
+    expect(blade_render("@highlight({$arguments})\nx\n@endhighlight"))->toBe(new Highlighter()->block('x', 'js', $options));
+})->with([
+    'a line comment' => ["'js' // a ) here\n", null],
+    'a hash comment' => ["'js', # it's )\n['wrap' => true]", new RenderOptions(wrap: true)],
+    'a block comment' => ["'js' /* ) @endhighlight */", null],
+    'a heredoc' => ["'js', ['title' => <<<EOT\n  a) b\n  EOT]", new RenderOptions(title: 'a) b')],
+    'a nowdoc' => ["'js', ['title' => <<<'EOT'\n@endhighlight )\nEOT]", new RenderOptions(title: '@endhighlight )')],
+    'a division' => ["'js', ['tabSize' => 8/2]", new RenderOptions(tabSize: 4)],
+]);
+
+test('highlight syntax in echoes, @php blocks and PHP is left alone', function () {
+    expect(blade_render("{{ '@highlight(\"php\") x @endhighlight' }}|{!! '@endhighlight' !!}|@{{ '@highlight' }}"))
+        ->toBe('@highlight(&quot;php&quot;) x @endhighlight|@endhighlight|{{ \'@highlight\' }}')
+        ->and(blade_render("@php \$x = \"@highlight('php') y @endhighlight\"; @endphp\n{!! \$x !!}"))
+        ->toBe("@highlight('php') y @endhighlight")
+        ->and(blade_render("<?php echo '@highlight x @endhighlight'; ?>|<?PHP echo '@endhighlight'; ?>"))
+        ->toBe('@highlight x @endhighlight|@endhighlight');
+});
+
+test('a block in an HTML attribute value fails the compile', function () {
+    expect(static fn () => blade_render("<div>\n<div title=\"@highlight('php') {{ 1 }} @endhighlight\"></div>"))
+        ->toThrow(UnreadableHighlightException::class, 'The @highlight on line 2 of the template stands inside an HTML attribute value')
+        ->and(blade_render("<p>a < b</p> <p title=\"x\">@highlight('js')y@endhighlight</p>"))
+        ->toBe('<p>a < b</p> <p title="x">' . new Highlighter()->block('y', 'js') . '</p>');
 });
 
 test('directive arguments may hold @highlight, @endhighlight and brackets in strings, and the body still never runs', function () {
@@ -281,10 +355,93 @@ test('a component tag with a body that cannot be read fails instead of compiling
     'closing tag in an attribute' => ['<x-highlight language="js" title="about </x-highlight>"><?php exit; ?></x-highlight>', 'An attribute of the <x-highlight> tag on line 1'],
     'opening tag in an attribute' => ['<x-highlight language="js" title="<x-highlight">{{ 1 }}</x-highlight>', 'An attribute of the <x-highlight> tag on line 1'],
     'tag that does not end' => ["\n<x-highlight language=\"js\" <x-highlight>{{ 1 }}</x-highlight>", 'The <x-highlight> tag on line 2'],
+    'tag left open before code' => ["<x-highlight language=\"php\"\n<?php exit; ?>\n</x-highlight>", 'The <x-highlight> tag on line 1'],
+    'no closing tag' => ["<x-highlight language=\"php\">\n<?php exit; ?>\n", 'The <x-highlight> on line 1 of the template has no </x-highlight> that closes it'],
+    'a closing tag in the body' => [
+        "<x-highlight language=\"php\">\n<?php echo '</x-highlight>'; ?>\n{{ 1 }}\n</x-highlight>",
+        'The </x-highlight> on line 4 of the template closes no block',
+    ],
+    'a closing tag after a self-closing one' => [
+        "<x-highlight language=\"php\" code=\"x\" />\n{{ 1 }}\n</x-highlight>",
+        'The </x-highlight> on line 3 of the template closes no block',
+    ],
+    'in an attribute value' => ['<div title="<x-highlight>a</x-highlight>"></div>', 'The <x-highlight> on line 1 of the template stands inside an HTML attribute value'],
 ]);
-test('a component attribute that is not an option is an error', function () {
-    expect(static fn () => blade_render('<x-highlight language="js" class="big">x</x-highlight>'))
+
+test('component tags nest, so a body may show the component itself', function () {
+    $template = "<x-highlight language=\"blade\">\n<x-highlight language=\"js\">{{ 1 }}</x-highlight>\n<x-highlight code=\"a\" />\n</x-highlight>";
+
+    expect(blade_render($template))->toBe(new Highlighter()->block("<x-highlight language=\"js\">{{ 1 }}</x-highlight>\n<x-highlight code=\"a\" />", 'blade'));
+});
+
+test('the x: spelling of the component tag is read too', function () {
+    expect(blade_render('<x:highlight language="js">{{ 1 }}</x:highlight>'))->toBe(new Highlighter()->block('{{ 1 }}', 'js'));
+});
+
+test(':code wins over a body, and both are an error in strict mode', function () {
+    $template = "<x-highlight language=\"js\" :code=\"'from code'\">from body</x-highlight>";
+
+    expect(blade_render($template))
+        ->toBe(new Highlighter()->block('from code', 'js'))
+        ->and(static fn () => blade_render($template, app: laravel_app(['strict' => true])))
+        ->toThrow(ViewException::class, '<x-highlight> takes its code from :code or from its body, not both.');
+});
+test('a component attribute that is not an option is ignored, or an error in strict mode, which follows app.debug', function () {
+    expect(blade_render('<x-highlight language="js" class="big">x</x-highlight>'))
+        ->toBe(new Highlighter()->block('x', 'js'))
+        ->and(static fn () => blade_render('<x-highlight language="js" class="big">x</x-highlight>', app: laravel_app(['strict' => true])))
         ->toThrow(ViewException::class, "Unknown highlighter option 'class'");
+
+    $app = laravel_app();
+    $app->make('config')->set('app.debug', true);
+
+    expect(static fn () => blade_render("@highlight('js', ['colour' => 1])x@endhighlight", app: $app))->toThrow(ViewException::class, "Unknown highlighter option 'colour'");
+});
+
+test('the strict config wins over app.debug', function () {
+    $app = laravel_app(['strict' => false]);
+    $app->make('config')->set('app.debug', true);
+
+    expect($app->make(CodeBlocks::class)->strict)->toBeFalse();
+});
+
+test('component values of any type, null language and code included, never fail the page', function () {
+    $html = blade_render(
+        '<x-highlight :language="$none" :code="$none" :title="$flag" :highlight="$zero" :first-line="$minus" :wrap="$two" :options="$none" />'
+        . '<x-highlight language=" PHP " :code="$year" :title="$year" />',
+        ['none' => null, 'flag' => true, 'zero' => 0, 'minus' => -1, 'two' => 2, 'year' => 2024],
+        laravel_app(['strict' => true]),
+    );
+
+    expect($html)->toBe(new Highlighter()->block('', 'text') . new Highlighter()->block('2024', 'php', new RenderOptions(title: '2024')));
+});
+
+test('a blank component attribute keeps the configured default', function () {
+    expect(blade_render('<x-highlight language="js" line-numbers="" highlight="banana">x</x-highlight>', app: laravel_app(['options' => ['lineNumbers' => true]])))
+        ->toBe(new Highlighter()->block('x', 'js', new RenderOptions(lineNumbers: true)));
+});
+
+test('every block option is a component parameter, so Blade passes its value without escaping it', function () {
+    $parameters = array_map(
+        static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+        new ReflectionMethod(HighlightComponent::class, '__construct')->getParameters(),
+    );
+
+    expect($parameters)->toContain(...BlockOptions::names());
+});
+
+test('strings given as attributes are escaped exactly once in the block', function (string $text) {
+    $expected = new Highlighter()->block('x', 'js', new RenderOptions(title: $text, fileName: $text, languageBadge: $text, copyButton: true, copyLabel: $text));
+    $template =
+        '<x-highlight language="js" :title="$t" :file-name="$t" :language-badge="$t" copy-button :copy-label="$t">x</x-highlight>'
+        . '<x-highlight language="js" :code="\'x\'" :options="[\'title\' => $t, \'fileName\' => $t, \'languageBadge\' => $t, \'copyButton\' => true, \'copyLabel\' => $t]" />';
+
+    expect(blade_render($template, ['t' => $text]))->toBe($expected . $expected);
+})->with(['Tom & Jerry', '<script>alert(1)</script>', 'say "hi" & \'bye\'', '&amp; already an entity', '&lt;b&gt;']);
+
+test('a literal attribute string is escaped exactly once too', function () {
+    expect(blade_render('<x-highlight language="js" title="Tom & Jerry <b>" file-name="a&amp;b">x</x-highlight>'))
+        ->toBe(new Highlighter()->block('x', 'js', new RenderOptions(title: 'Tom & Jerry <b>', fileName: 'a&amp;b')));
 });
 
 test('code in an unknown language renders as plain text', function () {
@@ -308,11 +465,21 @@ test('the body is carried base64-encoded, so no template syntax survives in it',
 });
 
 test('stray openers scale linearly', function (string $unit) {
-    $time = static function (string $input): float {
+    // How long it takes to fail counts as much as how long it takes to pass.
+    $compiles = static function (string $input): bool {
+        try {
+            BladeTemplate::compile($input);
+
+            return true;
+        } catch (UnreadableHighlightException) {
+            return false;
+        }
+    };
+    $time = static function (string $input) use ($compiles): float {
         $best = INF;
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $start = hrtime(true);
-            BladeTemplate::compile($input);
+            $compiles($input);
             $best = min($best, (hrtime(true) - $start) / 1e6);
         }
 
@@ -364,6 +531,8 @@ test('any template compiles without warnings, and every carried body is a piece 
         "\xff",
     ];
     $strip = static fn (string $s): string => str_replace([' ', "\t", "\n", "\r"], '', $s);
+    // A body reads @@highlight and @@endhighlight as the literal text, one @ shorter.
+    $unescape = static fn (string $s): string => str_replace(['@@endhighlight', '@@highlight'], ['@endhighlight', '@highlight'], $s);
     set_error_handler(static function (int $errno, string $message): never {
         throw new ErrorException($message, 0, $errno);
     });
@@ -384,7 +553,7 @@ test('any template compiles without warnings, and every carried body is a piece 
 
                 expect($body)
                     ->toBeString()
-                    ->and(str_contains($strip($template), $strip((string) $body)))
+                    ->and(str_contains($strip($template), $strip((string) $body)) || str_contains($strip($unescape($template)), $strip((string) $body)))
                     ->toBeTrue(var_export($template, true));
             }
         }

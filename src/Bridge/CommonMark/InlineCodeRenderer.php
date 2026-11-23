@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Bridge\CommonMark;
 
+use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Renderer\SpanRenderer;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
@@ -17,8 +18,9 @@ use Stringable;
 /**
  * Highlights inline code that ends in a `{:language}` marker, the rehype-pretty-code
  * notation: `` `$user->name{:php}` `` becomes `<code class="hl-inline" data-lang="php">…</code>`
- * with the marker removed. Inline code without a marker, or with a language the
- * registry does not know, renders exactly as CommonMark renders it.
+ * with the marker removed. The language is read as in a fence ({@see CodeBlocks::language()}),
+ * so `{:language-php}` works too. Inline code without a marker, or with a language
+ * the registry does not know, renders exactly as CommonMark renders it.
  *
  * Inline code is not a block: it has no `hl-block` around it and does not take
  * `hl-code`, whose padding and full width are the block's.
@@ -49,7 +51,11 @@ final readonly class InlineCodeRenderer implements NodeRendererInterface
 
         $language = substr($literal, $marker + 2, -1);
         $languages = $this->highlighter->languages();
-        if ($language === '' || strcspn($language, " \t") !== strlen($language) || ! $languages->has($language)) {
+        if (strcspn($language, " \t") !== strlen($language)) {
+            return new CodeRenderer()->render($node, $childRenderer);
+        }
+        $language = CodeBlocks::language($language);
+        if ($language === '' || ! $languages->has($language)) {
             return new CodeRenderer()->render($node, $childRenderer);
         }
 

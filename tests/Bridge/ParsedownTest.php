@@ -38,6 +38,18 @@ test('indented code, and fences without a language, use the default language', f
     expect($parser->text("    let a;\n\n```\nlet b;\n```"))->toBe(new Highlighter()->block('let a;', 'js') . "\n" . new Highlighter()->block('let b;', 'js'));
 });
 
+test('a default language is read as a fence language is, and one the highlighter does not know fails at once', function () {
+    expect(new HighlightedParsedown(defaultLanguage: '.JS')->text('    let a;'))
+        ->toBe(new Highlighter()->block('let a;', 'js'))
+        ->and(static fn () => new HighlightedParsedown(defaultLanguage: 'klingon'))
+        ->toThrow(InvalidOptionException::class, "Unknown default language 'klingon'");
+});
+
+test('a text fence is a block of plain text, and a fence language is read as people write it', function () {
+    expect(new HighlightedParsedown()->text("```text\n<b>\n```\n\n```language-php\n\$a\n```"))
+        ->toBe(new Highlighter()->block('<b>', 'text') . "\n" . new Highlighter()->block('$a', 'php'));
+});
+
 test('highlighted blocks survive safe mode, which still escapes the author\'s own HTML', function () {
     $parser = new HighlightedParsedown()->setSafeMode(true);
 

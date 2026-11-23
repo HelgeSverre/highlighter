@@ -6,6 +6,7 @@ namespace HelgeSverre\Highlighter\Bridge\Parsedown;
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Bridge\CommonMark\FenceInfo;
+use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 
 /**
  * Highlights the code blocks of a Parsedown 1.8 parser (erusev/parsedown, and
@@ -34,11 +35,13 @@ trait HighlightsCodeBlocks
     /**
      * Start highlighting with $blocks; until this is called, code renders as
      * Parsedown renders it.
+     *
+     * @throws InvalidOptionException for a default language the highlighter does not know
      */
     public function highlightCodeWith(CodeBlocks $blocks, ?string $defaultLanguage = null): static
     {
+        $this->highlighterDefaultLanguage = $blocks->defaultLanguage($defaultLanguage);
         $this->highlighterBlocks = $blocks;
-        $this->highlighterDefaultLanguage = $defaultLanguage;
 
         return $this;
     }
@@ -97,7 +100,7 @@ trait HighlightsCodeBlocks
     {
         $code = $Block['element']['element']['text'] ?? null;
         $language = $info->language ?? $this->highlighterDefaultLanguage;
-        if ($this->highlighterBlocks === null || ! is_string($code) || $language === null || ! $this->highlighterBlocks->highlighter->languages()->has($language)) {
+        if ($this->highlighterBlocks === null || ! is_string($code) || ! $this->highlighterBlocks->knows($language)) {
             return $Block;
         }
 

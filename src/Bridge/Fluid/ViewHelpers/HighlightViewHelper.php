@@ -58,28 +58,41 @@ final class HighlightViewHelper extends AbstractViewHelper
         private readonly ?CodeBlocks $blocks = null,
     ) {}
 
+    /**
+     * The arguments that often come from content fields are `mixed`, so a value of an
+     * unexpected type (a list, a number) is read by {@see CodeBlocks} rather than
+     * rejected by Fluid's argument check.
+     */
     #[Override]
     public function initializeArguments(): void
     {
-        $this->registerArgument('language', 'string', 'The language of the code; plain text when empty or unknown', false, '');
-        $this->registerArgument('code', 'string', 'The code; the body when not given');
-        $this->registerArgument('options', 'array', 'Block options by name, as the named arguments take them', false, []);
+        $this->registerArgument('language', 'mixed', 'The language of the code; plain text when empty or unknown', false, '');
+        $this->registerArgument('code', 'mixed', 'The code; the body when not given');
+        $this->registerArgument('options', 'mixed', 'Block options by name, as the named arguments take them', false, []);
+        // Declared only to explain itself: Fluid's own error for an undeclared argument cannot say where the theme went.
+        $this->registerArgument('theme', 'mixed', 'Not an argument of a block: the theme is set once per page by <hl:styles theme="…" />');
         foreach (BlockOptions::names() as $name) {
             $this->registerArgument($name, 'mixed', "The block option {$name}");
         }
     }
 
-    /** @throws InvalidOptionException */
+    /** @throws InvalidOptionException for the theme argument, or an option name that does not exist when strict */
     #[Override]
     public function render(): string
     {
+        if (($this->arguments['theme'] ?? null) !== null) {
+            throw InvalidOptionException::blockTheme('<hl:highlight>', '<hl:styles theme="…" /> (or <hl:css theme="…" />)');
+        }
+
         $code = $this->arguments['code'] ?? null;
         if ($code === null) {
             $children = $this->renderChildren();
             $code = Snippet::dedent(is_scalar($children) || $children instanceof Stringable ? (string) $children : '');
         }
 
+        // Anything but an array, such as a field that is empty, is no options.
         $options = $this->arguments['options'] ?? [];
+        $options = is_array($options) ? $options : [];
         foreach (BlockOptions::names() as $name) {
             if (($this->arguments[$name] ?? null) === null) {
                 continue;
@@ -87,6 +100,6 @@ final class HighlightViewHelper extends AbstractViewHelper
             $options[$name] = $this->arguments[$name];
         }
 
-        return ($this->blocks ?? ($this->default ??= new CodeBlocks()))->block((string) $code, (string) ($this->arguments['language'] ?? ''), $options);
+        return ($this->blocks ?? ($this->default ??= new CodeBlocks()))->block($code, $this->arguments['language'] ?? null, $options);
     }
 }

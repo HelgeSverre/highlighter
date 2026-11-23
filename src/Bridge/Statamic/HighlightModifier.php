@@ -33,22 +33,23 @@ final class HighlightModifier extends Modifier
 
     /**
      * @param array<array-key, mixed> $params
-     * @throws InvalidOptionException
+     * @throws InvalidOptionException for a flag name that is no option, when strict
      */
     public function index(mixed $value, array $params = []): string
     {
         [$code, $mode] = AntlersCode::code($value);
         $language = AntlersCode::language(array_shift($params));
-        if ($language === '') {
+        if (CodeBlocks::language($language) === '') {
             $language = $mode;
         }
 
         $options = [];
         foreach ($params as $param) {
+            // Anything but a flag name or an array, such as a field that is empty, is no option.
             $param = match (true) {
                 is_array($param) => $param,
-                is_string($param) && $param !== '' => [$param => true],
-                default => throw InvalidOptionException::value('highlight modifier parameter', $param, 'a flag name or an array of options'),
+                is_string($param) && trim($param) !== '' => [trim($param) => true],
+                default => [],
             };
             $options = [...$options, ...AntlersCode::options($param)];
         }

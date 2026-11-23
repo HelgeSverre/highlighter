@@ -87,15 +87,23 @@ test('the tag may only stand in HTML text, and not as an attribute', function ()
         ->toThrow(CompileException::class, 'n:highlight is not supported');
 });
 
-test('an unknown option or a bad value is an error', function () {
-    expect(static fn () => latte_render("{\$c|highlight: 'js', colour: 'red'}", ['c' => 'x']))
+test('an unknown option is ignored, or an error in strict mode, and a value that cannot be read never throws', function () {
+    $strict = new HighlighterExtension(strict: true);
+
+    expect(latte_render("{\$c|highlight: 'js', colour: 'red'}", ['c' => 'x']))
+        ->toBe(new Highlighter()->block('x', 'js'))
+        ->and(static fn () => latte_render("{\$c|highlight: 'js', colour: 'red'}", ['c' => 'x'], $strict))
         ->toThrow(InvalidOptionException::class, "Unknown highlighter option 'colour'")
-        ->and(static fn () => latte_render('{highlight js, highlight: -1}x{/highlight}'))
-        ->toThrow(InvalidOptionException::class, "Highlighter option 'highlight'")
+        ->and(latte_render('{highlight js, highlight: -1, wrap: 2, title: false}x{/highlight}', extension: $strict))
+        ->toBe(new Highlighter()->block('x', 'js'))
         ->and(latte_render("{highlight js, highlight: '3-4,6,-8', tabSize: 'banana'}x{/highlight}"))
         ->toBe(new Highlighter()->block('x', 'js'))
-        ->and(static fn () => latte_render('{$c|highlight: 1}', ['c' => 'x']))
-        ->toThrow(InvalidOptionException::class, 'language must be a string');
+        ->and(latte_render('{$c|highlight: 1}', ['c' => 'x']))
+        ->toBe(new Highlighter()->block('x', 'text'))
+        ->and(latte_render("{\$c|highlight: ' PHP ', 'not options'}", ['c' => '$x']))
+        ->toBe(new Highlighter()->block('$x', 'php'))
+        ->and(latte_render('{$c|highlight: php}', ['c' => ['a']]))
+        ->toBe(new Highlighter()->block('', 'php'));
 });
 
 test('options given to the extension apply to every block, and a block\'s own win', function () {

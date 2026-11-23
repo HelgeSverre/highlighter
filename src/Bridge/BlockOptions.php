@@ -17,39 +17,65 @@ use Stringable;
  * parameters (`lineNumbers`, `firstLine`, `highlight`, `title`, `copyButton`, …),
  * read from the class itself, so every bridge accepts every option it has.
  *
- * Values are accepted in the forms templates produce:
- *  - flags as a bool, `1`/`0`, or `'true'`/`'false'`/`'1'`/`'0'`, and also
- *    `'yes'`/`'no'`/`'on'`/`'off'`; a flag that also takes a label
- *    (`languageBadge`) reads those four words as the label;
- *  - `firstLine` as an int or a digit string;
- *  - `highlight`, `add`, `remove` and `focus` as an int, a list, or a string such as
- *    `'1,3-5'`, where list items may be ranges too;
- *  - `collapse` as a list of `'from-to'` strings or `[from, to]` pairs, or a string
- *    such as `'3-5,9-12'`;
- *  - text options as strings.
- * `null` means "not set", so a component can pass every property it has.
+ * Values are read in the forms templates, content fields and query strings produce:
+ *  - flags as a bool, `1`/`0`, or `'true'`/`'false'`/`'1'`/`'0'`/`'yes'`/`'no'`/
+ *    `'on'`/`'off'` in any case; a flag that also takes a label (`languageBadge`)
+ *    reads `true`, `false`, `1` and `0` as the flag and anything else as the label;
+ *  - numbers as an int or a digit string, up to {@see MAX_NUMBER};
+ *  - text as a string, a Stringable, an int or a float;
+ *  - `lineAnchors` as an id prefix, or a flag word: on is the prefix `L`;
+ *  - `highlight`, `add`, `remove` and `focus` as an int, a string such as
+ *    `'1,3-5'`, or a list whose items are any of those;
+ *  - `collapse` as a string such as `'3-5,9-12'`, or a list of such strings and
+ *    `[from, to]` pairs.
+ * `null`, and a string of only whitespace, mean "not set".
  *
  * Line numbers are the ones in the gutter, as in RenderOptions: with
  * `firstLine: 10`, `highlight: '10-11'` marks the first two lines. A range written
  * backwards is read forwards. Ranges are clamped to the lines the block has, so
  * `'1-999999'` costs one entry per line, not a million, however often it repeats.
  *
- * A string is treated as content: it usually comes from a field an editor typed
- * into, and a typo there must not take the page down. So the part of a string
- * that cannot be read is dropped (`'3-4,6,-8'` marks lines 3, 4 and 6), a string
- * no option can take leaves the option unset, and collapse ranges written in a
- * string are merged where they overlap. {@see validate()} is strict, for options
- * set in configuration.
+ * {@see resolve()} reads the options of one block, which often come from content: a
+ * field an editor typed into, a query parameter, a CMS field that turned `true`
+ * into a boolean. So a value never throws there, whatever its type. What cannot be
+ * read is dropped, and "dropped" means "as if not given": the default stays. A
+ * list keeps the items that can be read (`'3-4,6,-8'` marks 3, 4 and 6), and
+ * collapse ranges are merged where they overlap.
  *
- * A mistake only a developer can make is an {@see InvalidOptionException}: an
- * unknown option name, or a value of a type the option cannot take (an array for
- * a flag, a negative int, a float), including what {@see RenderOptions} itself
- * rejects for such a value.
+ * {@see validate()} reads options set once in configuration the same way, and
+ * throws an {@see InvalidOptionException} for anything it cannot read instead, so a
+ * typo fails at boot. An unknown option name throws there, and in {@see resolve()}
+ * only when asked to: a name is written by a developer, never typed by an editor.
  */
 final class BlockOptions
 {
+    /** The largest line number, first line or range end read; anything larger is dropped. */
+    public const int MAX_NUMBER = 999_999_999;
+
+    /** The prefix `lineAnchors` takes when it is given as a flag that is on. */
+    public const string DEFAULT_ANCHOR_PREFIX = 'L';
+
     /** The line lists, whose ranges expand to the lines they cover. */
     private const array LINE_LISTS = ['highlight', 'add', 'remove', 'focus'];
+
+    /** The whole-number options: [least, greatest]. */
+    private const array NUMBERS = [
+        'firstLine' => [1, self::MAX_NUMBER],
+        'bracketLevels' => [1, RenderOptions::MAX_BRACKET_LEVELS],
+        'tabSize' => [1, 16],
+    ];
+
+    /** The words a flag reads, lower-cased. */
+    private const array FLAG_WORDS = [
+        'true' => true,
+        '1' => true,
+        'yes' => true,
+        'on' => true,
+        'false' => false,
+        '0' => false,
+        'no' => false,
+        'off' => false,
+    ];
 
     /** @var array<string, array{type: string, default: mixed}>|null */
     private static ?array $parameters = null;
@@ -61,65 +87,82 @@ final class BlockOptions
     }
 
     /**
-     * @param array<array-key, mixed> $options
+     * The options of one block. A value that cannot be read never throws: the
+     * value in $defaults is used instead, or the built-in default.
+     *
+     * @param array<array-key, mixed> $options  the block's own options
      * @param int                     $lineCount lines in the code, which bounds every line-list range
-     * @throws InvalidOptionException
+     * @param array<array-key, mixed> $defaults options for every block, already {@see validate()}d
+     * @param bool                    $strict   whether an unknown name in $options throws rather than being ignored
+     * @throws InvalidOptionException for an unknown name, when $strict
      */
-    public static function resolve(array $options, int $lineCount): ?RenderOptions
+    public static function resolve(array $options, int $lineCount, array $defaults = [], bool $strict = false): ?RenderOptions
     {
-        return self::read($options, $lineCount, false);
+        $parameters = self::parameters();
+        foreach (array_keys($options) as $name) {
+            if (array_key_exists((string) $name, $parameters)) {
+                continue;
+            }
+            if ($strict) {
+                throw InvalidOptionException::unknown((string) $name);
+            }
+            unset($options[$name]);
+        }
+
+        return self::read($options, $defaults, $lineCount, false);
     }
 
     /**
      * Fail on anything wrong with options set once in configuration and applied to
-     * every block later, strings included.
+     * every block later: an unknown name, or a value that cannot be read.
      *
      * @param array<array-key, mixed> $options
      * @throws InvalidOptionException
      */
     public static function validate(array $options): void
     {
-        self::read($options, 0, true);
+        foreach (array_keys($options) as $name) {
+            if (! array_key_exists((string) $name, self::parameters())) {
+                throw InvalidOptionException::unknown((string) $name);
+            }
+        }
+
+        self::read($options, [], 0, true);
     }
 
     /**
-     * @param array<array-key, mixed> $options
-     * @param bool                    $strict whether a string that cannot be read throws rather than being dropped
+     * @param array<array-key, mixed> $options  known names only
+     * @param array<array-key, mixed> $defaults known names only, every value readable
+     * @param bool                    $strict   whether a value that cannot be read throws rather than being dropped
      * @throws InvalidOptionException
      */
-    private static function read(array $options, int $lineCount, bool $strict): ?RenderOptions
+    private static function read(array $options, array $defaults, int $lineCount, bool $strict): ?RenderOptions
     {
         $parameters = self::parameters();
-        $firstLine = 1;
-        if (($options['firstLine'] ?? null) !== null) {
-            $firstLine = self::lenient($options['firstLine'], $strict, static fn (mixed $v): int => self::positive('firstLine', $v)) ?? 1;
-        }
+        $firstLine = self::pick('firstLine', $options, $defaults, $strict, static fn (mixed $v): int => self::number('firstLine', $v))[0] ?? 1;
         $lastLine = $firstLine + $lineCount - 1;
 
         $arguments = [];
-        foreach ($options as $name => $value) {
-            $name = (string) $name;
-            $parameter = $parameters[$name] ?? throw InvalidOptionException::unknown($name);
-            if ($value === null) {
+        foreach ($parameters as $name => $parameter) {
+            if ($name === 'firstLine') {
                 continue;
             }
-
-            $given = $value;
-            $value = match (true) {
-                in_array($name, self::LINE_LISTS, true) => self::lines($name, $value, $firstLine, $lastLine, $strict),
-                $name === 'collapse' => self::collapse($name, $value, $firstLine, $lastLine, $strict),
-                $parameter['type'] === 'bool' => self::lenient($value, $strict, static fn (mixed $v): bool => self::bool($name, $v)),
-                $parameter['type'] === 'int' => self::lenient($value, $strict, static fn (mixed $v): int => self::positive($name, $v)),
-                $parameter['type'] === 'string' => self::string($name, $value),
-                default => self::boolOrString($name, $value),
+            $read = match (true) {
+                in_array($name, self::LINE_LISTS, true) => static fn (mixed $v): array => self::lines($name, $v, $firstLine, $lastLine, $strict),
+                $name === 'collapse' => static fn (mixed $v): array => self::collapse($v, $firstLine, $lastLine, $strict),
+                $name === 'lineAnchors' => static fn (mixed $v): ?string => self::anchors($v),
+                array_key_exists($name, self::NUMBERS) => static fn (mixed $v): int => self::number($name, $v),
+                $parameter['type'] === 'bool' => static fn (mixed $v): bool => self::flag($name, $v),
+                $parameter['type'] === 'bool|string' => static fn (mixed $v): bool|string => self::flagOrText($name, $v),
+                default => static fn (mixed $v): string => self::text($name, $v),
             };
-            // A string RenderOptions would reject (a tab size of '99') is dropped like any other unreadable string.
-            if (! $strict && $value !== null && self::isText($given) && ! self::accepted($name, $value)) {
-                $value = null;
+            $picked = self::pick($name, $options, $defaults, $strict, $read);
+            if ($picked !== null && $picked[0] !== $parameter['default']) {
+                $arguments[$name] = $picked[0];
             }
-            if ($value !== null && $value !== $parameter['default']) {
-                $arguments[$name] = $value;
-            }
+        }
+        if ($firstLine !== 1) {
+            $arguments['firstLine'] = $firstLine;
         }
 
         // Any options at all switch a block into line mode, so none set means none
@@ -132,46 +175,51 @@ final class BlockOptions
         try {
             return new RenderOptions(...$arguments);
         } catch (InvalidRenderOptionsException $e) {
+            // Every value was checked above; this is only reached if RenderOptions
+            // gains a rule the readers do not know yet.
             throw InvalidOptionException::rejected($e);
         }
+    }
+
+    /**
+     * The value of option $name: the block's own when it can be read, else the
+     * default's. Null when neither is set; otherwise a one-item list, since null is
+     * itself a value (`lineAnchors` switched off).
+     *
+     * @param array<array-key, mixed> $options
+     * @param array<array-key, mixed> $defaults
+     * @param callable(mixed): mixed  $read     throws InvalidOptionException for a value it cannot read
+     * @return array{mixed}|null
+     * @throws InvalidOptionException when $strict and the block's value cannot be read
+     */
+    private static function pick(string $name, array $options, array $defaults, bool $strict, callable $read): ?array
+    {
+        foreach ([$options, $defaults] as $layer) {
+            $value = $layer[$name] ?? null;
+            if (self::isUnset($value)) {
+                continue;
+            }
+            try {
+                return [$read($value)];
+            } catch (InvalidOptionException $e) {
+                if ($strict) {
+                    throw $e;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** Null, or text that is only whitespace: "not set", as a blank form field is. */
+    private static function isUnset(mixed $value): bool
+    {
+        return $value === null || self::isText($value) && trim((string) $value) === '';
     }
 
     private static function isText(mixed $value): bool
     {
         return is_string($value) || $value instanceof Stringable;
-    }
-
-    /**
-     * What $read makes of a value, or null when the value is a string it cannot
-     * read and strings are forgiven.
-     *
-     * @template T
-     * @param callable(mixed): T $read
-     * @return T|null
-     */
-    private static function lenient(mixed $value, bool $strict, callable $read): mixed
-    {
-        if ($strict || ! self::isText($value)) {
-            return $read($value);
-        }
-
-        try {
-            return $read($value);
-        } catch (InvalidOptionException) {
-            return null;
-        }
-    }
-
-    /** Whether RenderOptions takes this one option on its own. */
-    private static function accepted(string $name, mixed $value): bool
-    {
-        try {
-            new RenderOptions(...[$name => $value]);
-
-            return true;
-        } catch (InvalidRenderOptionsException) {
-            return false;
-        }
     }
 
     /**
@@ -205,55 +253,122 @@ final class BlockOptions
         return self::$parameters = $parameters;
     }
 
-    private static function bool(string $name, mixed $value): bool
+    /** @throws InvalidOptionException */
+    private static function flag(string $name, mixed $value): bool
     {
-        if (self::isText($value)) {
-            $value = strtolower(trim((string) $value));
-        }
+        $flag = self::flagWord($value);
 
-        return match ($value) {
-            true, 1, '1', 'true', 'yes', 'on' => true,
-            false, 0, '0', 'false', 'no', 'off' => false,
-            default => throw InvalidOptionException::value($name, $value, 'true or false'),
+        return $flag ?? throw InvalidOptionException::value($name, $value, "true or false (also 1/0, 'yes'/'no', 'on'/'off')");
+    }
+
+    /** What $value means as a flag, or null when it is not one. */
+    private static function flagWord(mixed $value): ?bool
+    {
+        return match (true) {
+            is_bool($value) => $value,
+            $value === 1 => true,
+            $value === 0 => false,
+            self::isText($value) => self::FLAG_WORDS[strtolower(trim((string) $value))] ?? null,
+            default => null,
         };
     }
 
     /**
-     * A flag that may instead carry a label, as `languageBadge`. It takes the
-     * values every flag takes for true and false, except the words yes, no, on and
-     * off, which stay labels: a badge may well read "on".
+     * A flag that may instead carry a label, as `languageBadge`. It takes `true`,
+     * `false`, `1` and `0` as the flag, and other text as the label: a badge may
+     * well read "on" or "yes".
+     *
+     * @throws InvalidOptionException
      */
-    private static function boolOrString(string $name, mixed $value): bool|string
+    private static function flagOrText(string $name, mixed $value): bool|string
     {
-        return match ($value) {
-            true, 1, '1', 'true' => true,
-            false, 0, '0', 'false' => false,
-            default => self::string($name, $value),
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        return match (self::isText($value) ? strtolower(trim((string) $value)) : $value) {
+            1, '1', 'true' => true,
+            0, '0', 'false' => false,
+            default => self::text($name, $value),
         };
     }
 
-    private static function string(string $name, mixed $value): string
+    /**
+     * Text as given; a number is written out. A boolean is not text: printing it
+     * would show "1" or nothing.
+     *
+     * @throws InvalidOptionException
+     */
+    private static function text(string $name, mixed $value): string
     {
-        if (is_string($value) || $value instanceof Stringable) {
-            return (string) $value;
-        }
-
-        throw InvalidOptionException::value($name, $value, 'a string');
+        return match (true) {
+            self::isText($value) => (string) $value,
+            is_int($value), is_float($value) && is_finite($value) => (string) $value,
+            default => throw InvalidOptionException::value($name, $value, 'text'),
+        };
     }
 
-    private static function positive(string $name, mixed $value): int
+    /**
+     * An id prefix, or a flag: on is {@see DEFAULT_ANCHOR_PREFIX}, off is none.
+     *
+     * @throws InvalidOptionException
+     */
+    private static function anchors(mixed $value): ?string
     {
-        if (is_string($value)) {
-            $value = trim($value);
-            if ($value !== '' && strlen($value) <= 9 && strspn($value, '0123456789') === strlen($value)) {
-                $value = (int) $value;
-            }
+        $flag = self::flagWord($value);
+        if ($flag !== null) {
+            return $flag ? self::DEFAULT_ANCHOR_PREFIX : null;
         }
-        if (! is_int($value) || $value < 1) {
-            throw InvalidOptionException::value($name, $value, 'a whole number of 1 or more');
+        $prefix = self::isText($value) ? trim((string) $value) : null;
+        // The rule RenderOptions applies: the prefix goes into an id and a URL fragment.
+        if ($prefix === null || preg_match('/^[A-Za-z_][A-Za-z0-9_:.-]*$/D', $prefix) !== 1) {
+            throw InvalidOptionException::value(
+                'lineAnchors',
+                $value,
+                'an id prefix (a letter or underscore, then letters, digits, _ : . -), or true for the prefix ' . self::DEFAULT_ANCHOR_PREFIX,
+            );
         }
 
-        return $value;
+        return $prefix;
+    }
+
+    /** @throws InvalidOptionException */
+    private static function number(string $name, mixed $value): int
+    {
+        [$least, $greatest] = self::NUMBERS[$name];
+        $number = self::wholeNumber($value);
+        if ($number === null || $number < $least || $number > $greatest) {
+            throw InvalidOptionException::value($name, $value, "a whole number from {$least} to " . number_format($greatest));
+        }
+
+        return $number;
+    }
+
+    /** An int, or a string of digits, as a number up to {@see MAX_NUMBER}; null for anything else. */
+    private static function wholeNumber(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (! self::isText($value)) {
+            return null;
+        }
+        $digits = trim((string) $value);
+        if ($digits === '' || strspn($digits, '0123456789') !== strlen($digits)) {
+            return null;
+        }
+        $digits = ltrim($digits, '0');
+
+        // Longer than MAX_NUMBER: too large for any block, and for an int.
+        return strlen($digits) > 9 ? PHP_INT_MAX : (int) $digits;
+    }
+
+    /** A line number of 1 to {@see MAX_NUMBER}, or null. */
+    private static function line(mixed $value): ?int
+    {
+        $number = self::wholeNumber($value);
+
+        return $number !== null && $number >= 1 && $number <= self::MAX_NUMBER ? $number : null;
     }
 
     /**
@@ -261,27 +376,26 @@ final class BlockOptions
      * and walked once, so overlapping ones cost nothing extra.
      *
      * @return list<int>
+     * @throws InvalidOptionException
      */
     private static function lines(string $name, mixed $value, int $first, int $last, bool $strict): array
     {
-        $ranges = [];
-        foreach (self::items($name, $value) as $item) {
-            $range = self::lenient($item, $strict, static function (mixed $item) use ($name): array {
+        $ranges = self::ranges(
+            $name,
+            $value,
+            $strict,
+            static function (mixed $item): ?array {
                 if (! is_string($item) || ! str_contains($item, '-')) {
-                    $line = self::positive($name, $item);
+                    $line = self::line($item);
 
-                    return [$line, $line];
+                    return $line === null ? null : [$line, $line];
                 }
-
                 [$from, $to] = explode('-', $item, 2);
 
-                return self::range($name, $from, $to, $item);
-            });
-            if ($range !== null) {
-                $ranges[] = $range;
-            }
-        }
-        sort($ranges);
+                return self::range($from, $to);
+            },
+            "line numbers and ranges, such as '1,3-5'",
+        );
 
         $lines = [];
         $next = $first;
@@ -297,54 +411,44 @@ final class BlockOptions
 
     /**
      * Collapsible ranges, clamped to the lines from $first to $last. They stay
-     * ranges, so a long one costs nothing. Overlap is checked before clamping, so
+     * ranges, so a long one costs nothing. Ranges that overlap are merged; in
+     * configuration they are an error instead, found before clamping, so
      * {@see validate()} finds it without any code to clamp to.
      *
      * @return list<array{int, int}>
+     * @throws InvalidOptionException
      */
-    private static function collapse(string $name, mixed $value, int $first, int $last, bool $strict): array
+    private static function collapse(mixed $value, int $first, int $last, bool $strict): array
     {
-        // Ranges an editor typed are merged where they overlap; ranges a developer passed must not overlap.
-        $merge = ! $strict && self::isText($value);
-        $ranges = [];
-        foreach (self::items($name, $value) as $item) {
-            $range = self::lenient($item, $strict, static function (mixed $item) use ($name): array {
-                $ends = match (true) {
-                    is_string($item) && substr_count($item, '-') === 1 => explode('-', $item),
-                    is_array($item) && array_is_list($item) && count($item) === 2 => $item,
-                    default => throw InvalidOptionException::value($name, $item, "ranges: 'from-to' strings or [from, to] pairs, or a string like '3-5,9-12'"),
-                };
+        $ranges = self::ranges(
+            'collapse',
+            $value,
+            $strict,
+            static fn (mixed $item): ?array => match (true) {
+                is_string($item) && substr_count($item, '-') === 1 => self::range(...explode('-', $item)),
+                is_array($item) && array_is_list($item) && count($item) === 2 => self::range($item[0], $item[1]),
+                default => null,
+            },
+            "ranges: a string such as '3-5,9-12', or a list of 'from-to' strings and [from, to] pairs",
+        );
 
-                return self::range($name, $ends[0], $ends[1], $item);
-            });
-            if ($range !== null) {
-                $ranges[] = $range;
-            }
-        }
-        sort($ranges);
-
-        if ($merge) {
-            $merged = [];
-            foreach ($ranges as $range) {
-                $top = array_key_last($merged);
-                if ($top !== null && $range[0] <= $merged[$top][1]) {
-                    $merged[$top][1] = max($merged[$top][1], $range[1]);
-                } else {
-                    $merged[] = $range;
+        $merged = [];
+        foreach ($ranges as $range) {
+            $top = array_key_last($merged);
+            if ($top !== null && $range[0] <= $merged[$top][1]) {
+                if ($strict) {
+                    throw InvalidOptionException::overlap('collapse', $merged[$top], $range);
                 }
+                $merged[$top][1] = max($merged[$top][1], $range[1]);
+            } else {
+                $merged[] = $range;
             }
-            $ranges = $merged;
         }
 
         $kept = [];
-        $previous = null;
-        foreach ($ranges as $range) {
-            if ($previous !== null && $range[0] <= $previous[1]) {
-                throw InvalidOptionException::overlap($name, $previous, $range);
-            }
-            $previous = $range;
-            $from = max($range[0], $first);
-            $to = min($range[1], $last);
+        foreach ($merged as [$from, $to]) {
+            $from = max($from, $first);
+            $to = min($to, $last);
             if ($from <= $to) {
                 $kept[] = [$from, $to];
             }
@@ -353,48 +457,80 @@ final class BlockOptions
         return $kept;
     }
 
-    /**
-     * @param mixed $item the range as written, for the message when an end is not a line number
-     * @return array{int, int} the range between two line numbers, read forwards
-     */
-    private static function range(string $name, mixed $from, mixed $to, mixed $item): array
+    /** @return array{int, int}|null the range between two line numbers, read forwards */
+    private static function range(mixed $from, mixed $to): ?array
     {
-        try {
-            $from = self::positive($name, $from);
-            $to = self::positive($name, $to);
-        } catch (InvalidOptionException) {
-            throw InvalidOptionException::value($name, $item, "a range of two whole numbers of 1 or more, such as '3-5'");
+        $from = self::line($from);
+        $to = self::line($to);
+        if ($from === null || $to === null) {
+            return null;
         }
 
         return $from <= $to ? [$from, $to] : [$to, $from];
     }
 
     /**
-     * The entries of a list option: a comma-separated string, one number, or a list.
+     * The ranges a list option holds, sorted. An item $range cannot read is
+     * dropped; a value with items of which none can be read cannot be read at all.
      *
-     * @return list<mixed>
+     * @param callable(mixed): (array{int, int}|null) $range
+     * @return list<array{int, int}>
+     * @throws InvalidOptionException
      */
-    private static function items(string $name, mixed $value): array
+    private static function ranges(string $name, mixed $value, bool $strict, callable $range, string $expected): array
     {
-        if (is_int($value)) {
-            return [$value];
+        $items = self::items($value);
+        if ($items === null) {
+            throw InvalidOptionException::value($name, $value, $expected);
         }
-        if (is_string($value)) {
-            return array_values(array_filter(array_map(trim(...), explode(',', $value)), static fn (string $item): bool => $item !== ''));
+
+        $ranges = [];
+        foreach ($items as $item) {
+            $read = $range($item);
+            if ($read === null) {
+                if ($strict) {
+                    throw count($items) === 1 ? InvalidOptionException::value($name, $value, $expected) : InvalidOptionException::item($name, $value, $item, $expected);
+                }
+                continue;
+            }
+            $ranges[] = $read;
+        }
+        if ($ranges === [] && $items !== []) {
+            throw InvalidOptionException::value($name, $value, $expected);
+        }
+        sort($ranges);
+
+        return $ranges;
+    }
+
+    /**
+     * The entries of a list option: an int, a comma-separated string, or a list of
+     * those, so a list item may hold several entries itself. Text is trimmed and
+     * empty entries are left out. Null when $value is no list at all.
+     *
+     * @return list<mixed>|null
+     */
+    private static function items(mixed $value): ?array
+    {
+        if (is_int($value) || self::isText($value)) {
+            $value = [$value];
         }
         if (! is_iterable($value)) {
-            throw InvalidOptionException::value($name, $value, "lines: an int, a list, or a string like '1,3-5'");
+            return null;
         }
 
         $items = [];
         foreach ($value as $item) {
-            if (is_string($item)) {
-                $item = trim($item);
-                if ($item === '') {
-                    continue;
+            if (! self::isText($item)) {
+                $items[] = $item;
+                continue;
+            }
+            foreach (explode(',', (string) $item) as $part) {
+                $part = trim($part);
+                if ($part !== '') {
+                    $items[] = $part;
                 }
             }
-            $items[] = $item;
         }
 
         return $items;

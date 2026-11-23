@@ -31,6 +31,9 @@ use Throwable;
  */
 final class Highlighter
 {
+    /** The bidirectional embedding, override and isolate controls, U+202A to U+202E and U+2066 to U+2069. */
+    private const array HEADER_CONTROLS = ["\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"];
+
     private readonly Theme $theme;
 
     private readonly Renderer $defaultRenderer;
@@ -139,11 +142,12 @@ final class Highlighter
         }
         $scroll = $p . 'scroll' . ($options->wrap ? ' ' . $p . 'wrap' : '');
 
-        if (! $options->hasHeader()) {
+        $header = $options->hasHeader() ? $this->header($options, $id, $html) : null;
+        if ($header === null) {
             return '<pre class="' . $p . 'block ' . $scroll . '"' . $data . '>' . $html . '</pre>';
         }
 
-        return '<figure class="' . $p . 'block"' . $data . '>' . $this->header($options, $id, $html) . '<pre class="' . $scroll . '">' . $html . '</pre></figure>';
+        return '<figure class="' . $p . 'block"' . $data . '>' . $header . '<pre class="' . $scroll . '">' . $html . '</pre></figure>';
     }
 
     /**
@@ -199,19 +203,22 @@ final class Highlighter
     }
 
     /**
-     * The `<figcaption>` header: title, file name, diff stats, language badge, then the toolbar.
+     * The `<figcaption>` header: title, file name, diff stats, language badge, then
+     * the toolbar; null when none of them has anything to show. Text that is empty
+     * or only whitespace is not set, and diff stats of a block without a single
+     * added or removed line show nothing.
      *
      * @param string $code the rendered code, whose added and removed lines the diff stats count
      */
-    private function header(RenderOptions $options, string $languageId, string $code): string
+    private function header(RenderOptions $options, string $languageId, string $code): ?string
     {
         $p = $this->theme->classPrefix;
-        $header = '<figcaption class="' . $p . 'header">';
-        if ($options->title !== null) {
-            $header .= '<span class="' . $p . 'title">' . self::escape($options->title) . '</span>';
+        $header = '';
+        if (self::isSet($options->title)) {
+            $header .= '<span class="' . $p . 'title">' . self::headerText($options->title) . '</span>';
         }
-        if ($options->fileName !== null) {
-            $header .= '<span class="' . $p . 'file-name">' . self::escape($options->fileName) . '</span>';
+        if (self::isSet($options->fileName)) {
+            $header .= '<span class="' . $p . 'file-name">' . self::headerText($options->fileName) . '</span>';
         }
         if ($options->diffStats) {
             // Counted from the markup, where every line state is final. Token text is
@@ -221,30 +228,51 @@ final class Highlighter
             foreach (['added', 'removed'] as $state) {
                 $counts[$state] = (int) preg_match_all('/<span class="' . $q . 'line(?: [^"]*)? ' . $q . $state . '[ "]/', $code);
             }
-            $header .=
-                '<span class="'
-                . $p
-                . 'diff-stats"><span class="'
-                . $p
-                . 'diff-stats-added">+'
-                . $counts['added']
-                . '</span> <span class="'
-                . $p
-                . 'diff-stats-removed">-'
-                . $counts['removed']
-                . '</span></span>';
+            if (($counts['added'] + $counts['removed']) > 0) {
+                $header .=
+                    '<span class="'
+                    . $p
+                    . 'diff-stats"><span class="'
+                    . $p
+                    . 'diff-stats-added">+'
+                    . $counts['added']
+                    . '</span> <span class="'
+                    . $p
+                    . 'diff-stats-removed">-'
+                    . $counts['removed']
+                    . '</span></span>';
+            }
         }
-        if ($options->languageBadge !== false) {
-            $badge = $options->languageBadge === true ? $languageId : $options->languageBadge;
-            $header .= '<span class="' . $p . 'language-badge">' . self::escape($badge) . '</span>';
+        $badge = $options->languageBadge === true ? $languageId : $options->languageBadge;
+        if (is_string($badge) && self::isSet($badge)) {
+            $header .= '<span class="' . $p . 'language-badge">' . self::headerText($badge) . '</span>';
         }
         if ($options->copyButton) {
             // Hidden until a script wires it up, so a page without one never shows a
             // button that does nothing. docs/block-anatomy.md has the script.
-            $header .= '<div class="' . $p . 'toolbar"><button type="button" class="' . $p . 'copy-button" hidden>' . self::escape($options->copyLabel) . '</button></div>';
+            $label = self::isSet($options->copyLabel) ? $options->copyLabel : 'Copy';
+            $header .= '<div class="' . $p . 'toolbar"><button type="button" class="' . $p . 'copy-button" hidden>' . self::headerText($label) . '</button></div>';
         }
 
-        return $header . '</figcaption>';
+        return $header === '' ? null : '<figcaption class="' . $p . 'header">' . $header . '</figcaption>';
+    }
+
+    /** Whether header text is set: given, and not only whitespace. */
+    private static function isSet(?string $text): bool
+    {
+        return $text !== null && trim($text) !== '';
+    }
+
+    /**
+     * Header text, escaped. Bidirectional override and isolate controls are
+     * removed, so a title cannot reorder what the reader sees around it (code
+     * keeps them: there they are part of the source), and a NUL byte becomes
+     * U+FFFD, as the HTML parser would make it.
+     */
+    private static function headerText(string $text): string
+    {
+        // Compared as bytes, so text that is not valid UTF-8 is cleaned the same way.
+        return self::escape(str_contains($text, "\0") || str_contains($text, "\xE2") ? str_replace(self::HEADER_CONTROLS, '', str_replace("\0", "\u{FFFD}", $text)) : $text);
     }
 
     private static function escape(string $text): string

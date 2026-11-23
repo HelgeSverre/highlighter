@@ -127,15 +127,27 @@ test('the filter accepts null and numbers as code', function () {
         ->toBe(new Highlighter()->block('', 'js') . new Highlighter()->block('42', 'js'));
 });
 
-test('an unknown option fails the render with the option named', function () {
-    expect(static fn () => twig_render("{{ 'a'|highlight('js', { lineNumber: true }) }}"))
+test('an unknown option is ignored, or fails the render with the option named in strict mode', function () {
+    expect(twig_render("{{ 'a'|highlight('js', { lineNumber: true }) }}"))
+        ->toBe(new Highlighter()->block('a', 'js'))
+        ->and(static fn () => twig_render("{{ 'a'|highlight('js', { lineNumber: true }) }}", extension: new HighlighterExtension(strict: true)))
         ->toThrow(RuntimeError::class, "Unknown highlighter option 'lineNumber'");
 });
 
-test('a language that is not a string fails the render', function () {
-    expect(static fn () => twig_render('{% highlight 42 %}a{% endhighlight %}'))
-        ->toThrow(RuntimeError::class, 'must be a string, got int');
+test('values of any type never fail the render, in strict mode too', function () {
+    $strict = new HighlighterExtension(strict: true);
+
+    expect(twig_render("{{ 'a'|highlight('js', { highlight: -1, wrap: 2, title: false, tabSize: [4] }) }}", extension: $strict))
+        ->toBe(new Highlighter()->block('a', 'js'))
+        ->and(twig_render("{{ 'a'|highlight('js', 'not options') }}{% highlight 'js' with 5 %}a{% endhighlight %}", extension: $strict))
+        ->toBe(new Highlighter()->block('a', 'js') . new Highlighter()->block('a', 'js'))
+        ->and(twig_render('{% highlight 42 %}a{% endhighlight %}{{ list|highlight(list) }}', ['list' => ['a']]))
+        ->toBe(new Highlighter()->block('a', 'text') . new Highlighter()->block('', 'text'));
 });
+
+test('a language is read as people write it', function (string $language) {
+    expect(twig_render('{{ code|highlight(lang) }}', ['code' => '$a', 'lang' => $language]))->toBe(new Highlighter()->block('$a', 'php'));
+})->with([' php ', "php\n", 'PHP', 'language-php', '.php']);
 
 test('an empty or missing language renders as plain text, like an unknown one', function () {
     $plain = new CodeBlocks()->block('<a>', 'no-such-language');

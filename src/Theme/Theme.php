@@ -57,7 +57,7 @@ final class Theme
                 // Sites style pre, code, figure, figcaption and button, often as
                 // `.prose pre`: the block's own elements take every box property such
                 // rules set, by element and class, so neither wins on order alone.
-                ":is(pre,figure).{$p}block{margin:var(--{$p}block-margin);padding:0;border:0;background:var(--{$p}block-background);color:var(--{$p}block-color)"
+                ":is(pre,figure).{$p}block{margin:var(--{$p}block-margin);padding:0;border:0;border-radius:var(--{$p}block-border-radius);background:var(--{$p}block-background);color:var(--{$p}block-color)"
                     . self::font($this->plain(), [])
                     . '}',
                 ".{$p}block .{$p}scroll{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit}",
@@ -89,6 +89,9 @@ final class Theme
                 // The label is generated, so it never becomes part of copied text.
                 ".{$p}collapsible-summary::before{content:\"\\25B8\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label)}",
                 ".{$p}collapsible[open]>.{$p}collapsible-summary::before{content:\"\\25BE\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label)}",
+                // One line reads "1 line": CSS cannot pick a plural form from a number, but it can match this one.
+                ".{$p}collapsible-summary[data-line-count=\"1\"]::before{content:\"\\25B8\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label-one)}",
+                ".{$p}collapsible[open]>.{$p}collapsible-summary[data-line-count=\"1\"]::before{content:\"\\25BE\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label-one)}",
                 ".{$p}wrap{white-space:pre-wrap;overflow-wrap:anywhere}",
                 ".{$p}wrap>.{$p}code{display:block}",
                 // Inline blocks, not blocks: the newline between two block boxes would
@@ -102,7 +105,11 @@ final class Theme
                 // background spans the full line height and adjacent lines' guides meet;
                 // its own text-indent is reset, since wrap mode's would shift it.
                 ".{$p}indent{display:inline-block;white-space:pre;text-indent:0;background:linear-gradient(to right,var(--{$p}indent-guide-color) var(--{$p}indent-guide-width),transparent 0) 0 0/calc(var(--{$p}indent-unit)*1ch) 100% repeat-x}",
-                ".{$p}block>.{$p}header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--{$p}header-gap);margin:0;padding:var(--{$p}header-padding);font-size:var(--{$p}header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--{$p}header-background);color:var(--{$p}header-color);border-bottom:1px solid var(--{$p}header-border-color)}",
+                ".{$p}block>.{$p}header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--{$p}header-gap);margin:0;padding:var(--{$p}header-padding);font-size:var(--{$p}header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--{$p}header-background);color:var(--{$p}header-color);border-bottom:1px solid var(--{$p}header-border-color);border-start-start-radius:inherit;border-start-end-radius:inherit}",
+                // A header holding only the copy button, still hidden because no script runs, would be an empty bar.
+                ".{$p}block>.{$p}header:has(>.{$p}toolbar:only-child>.{$p}copy-button[hidden]:only-child){display:none}",
+                // Header text is content: a long word wraps inside the header, and a long text stops after a few lines.
+                ".{$p}title,.{$p}file-name,.{$p}language-badge{min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--{$p}header-text-lines);line-clamp:var(--{$p}header-text-lines);overflow:hidden}",
                 ".{$p}language-badge,.{$p}toolbar{margin-inline-start:auto}",
                 ".{$p}language-badge+.{$p}toolbar{margin-inline-start:0}",
                 ".{$p}language-badge{color:var(--{$p}language-badge-color)}",
@@ -297,6 +304,7 @@ final class Theme
 
         return implode('', [
             ";--{$p}block-margin:1em 0",
+            ";--{$p}block-border-radius:0",
             ";--{$p}code-padding-block:.75em",
             ";--{$p}code-padding-inline:1em",
             ";--{$p}inline-padding:.125em .375em",
@@ -307,6 +315,7 @@ final class Theme
             ";--{$p}header-padding:.5em 1em",
             ";--{$p}header-gap:.75em",
             ";--{$p}header-font-size:.875em",
+            ";--{$p}header-text-lines:3",
             ";--{$p}language-badge-color:" . $mix(60),
             ";--{$p}toolbar-gap:.5em",
             ";--{$p}copy-button-background:transparent",
@@ -329,6 +338,7 @@ final class Theme
             ";--{$p}collapsible-summary-background:color-mix(in srgb,var(--{$p}block-color) 8%,transparent)",
             ";--{$p}collapsible-summary-color:" . $mix(70),
             ";--{$p}collapsible-summary-label:\" lines\"",
+            ";--{$p}collapsible-summary-label-one:\" line\"",
             ";--{$p}hanging-indent:2ch",
             ";--{$p}line-indent:0ch",
             ";--{$p}scroll-tab-size:8",

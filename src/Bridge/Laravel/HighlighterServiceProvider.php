@@ -49,6 +49,7 @@ final class HighlighterServiceProvider extends ServiceProvider
         $this->app->singleton(CodeBlocks::class, static fn (Container $app): CodeBlocks => new CodeBlocks(
             $app->make(Highlighter::class),
             self::options($app),
+            self::strict($app),
         ));
         // Only built when asked for, so league/commonmark stays optional.
         $this->app->singleton(HighlighterExtension::class, static fn (Container $app): HighlighterExtension => new HighlighterExtension(
@@ -61,6 +62,18 @@ final class HighlighterServiceProvider extends ServiceProvider
     private static function options(Container $app): array
     {
         return (array) ($app->make('config')->get('highlighter.options') ?? []);
+    }
+
+    /**
+     * Whether an option name that does not exist throws: the config's `strict`, or
+     * when that is null, `app.debug`, so a typo fails while developing and a name
+     * an editor typed into content never takes a production page down.
+     */
+    private static function strict(Container $app): bool
+    {
+        $config = $app->make('config');
+
+        return (bool) ($config->get('highlighter.strict') ?? $config->get('app.debug', false));
     }
 
     public function boot(): void
