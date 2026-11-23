@@ -10,6 +10,10 @@ The highlighter supports two strategies for implementing language grammars:
 
 2. **Hand-written lexer** — For languages whose token structure cannot be expressed with a keyword table (e.g., PHP with its complex `<?php` tags, F# with its type variables, HTML/XML with tag structure, JSON with its context-dependent keys).
 
+A language that is a dialect of one already here is often a flavour of that lexer rather than a new one: Vue, Svelte and Astro are `MarkupLexer` with a `MarkupFlavor`, MDX is `MarkdownLexer` with `mdx: true`, JSON5 is `JsonLexer` with `relaxed: true`, TSV is `CsvLexer` with a tab delimiter, and TOML, INI and dotenv share `KeyValueLexer` through `KeyValueFlavor`.
+
+Whichever you choose, a grammar must keep the contract the test suite checks: the runs it emits concatenate to the input byte for byte for any input, it emits no empty runs, raises no warnings and never throws on content, it compares ASCII bytes only, and its time grows linearly (an unclosed opener repeated thousands of times must not make it rescan to the end of the input from every position).
+
 ## Approach 1: Keyword-Based Grammar (Recommended for Most Languages)
 
 Most programming languages can be highlighted using the `KeywordGrammar` with a `GrammarConfig`. This approach requires only declaring the language's keywords, types, constants, and other token rules — no imperative code.
@@ -51,11 +55,11 @@ Edit `src/Language/LanguageRegistry.php`:
    use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
    ```
 
-2. Register your language in the constructor:
+2. Register your language in the constructor. The built-ins register a factory, so the grammar is built only when a request uses it:
    ```php
    $this->register(
        'yourlanguage',
-       new KeywordGrammar(Configs::yourlanguage()),
+       static fn () => new KeywordGrammar(Configs::yourlanguage()),
        ['ylang'],                          // aliases
        ['yl', 'ylang']                     // file extensions
    );
@@ -63,25 +67,24 @@ Edit `src/Language/LanguageRegistry.php`:
 
 ### Step 3: Test It
 
-Create a test file in `tests/`:
+Languages added since the first batch each have their own test file under `tests/Grammar/Languages/` (for example `ZigTest.php`, `ScalaTest.php`). Such a file pins whole token streams as one `kind:text | kind:text` string with plain runs left out, and ends with the lossless, hostile-input and scaling tests (see Testing Tips). The existing files tokenize with a grammar instance through a small local helper; once the language is registered, `tokens()` from `tests/Pest.php` does the same through the registry:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-use HelgeSverre\Highlighter\Highlighter;
-
-test('yourlanguage highlights correctly', function () {
-    $hl = new Highlighter();
-    $code = 'function example() { return 42; }';
-    $result = $hl->highlight($code, 'yourlanguage');
-
-    expect($result)->toBe('<span class="hl-keyword">function</span> <span class="hl-function">example</span>() { <span class="hl-keyword">return</span> <span class="hl-number">42</span>; }');
-});
+test('yourlanguage tokenizes', function (string $code, string $expected) {
+    expect(tokens('yourlanguage', $code))->toBe($expected);
+})->with([
+    'a function' => [
+        'function example() { return 42; }',
+        'keyword:function | function:example | punctuation:( | punctuation:) | punctuation:{ | keyword:return | number:42 | punctuation:; | punctuation:}',
+    ],
+]);
 ```
 
-Run the test with `./vendor/bin/pest tests/YourLanguageTest.php`.
+Run it with `php85 vendor/bin/pest tests/Grammar/Languages/YourLanguageTest.php` (the project needs PHP 8.5).
 
 ### Example: CSS
 
@@ -199,11 +202,13 @@ Edit `src/Language/LanguageRegistry.php`:
    ```php
    $this->register(
        'yourlanguage',
-       new YourLanguageLexer(),
+       static fn () => new YourLanguageLexer(),
        ['ylang'],                          // aliases
        ['yl', 'ylang']                     // file extensions
    );
    ```
+
+A lexer that embeds another language (a shell command, a script body, an HTTP body) takes `?LanguageRegistry $languages = null` in its constructor and looks the language up with `$this->languages?->tryGet('bash')`, so it still works, without the embedded colours, when built on its own. Register it with a non-static closure that passes the registry: `fn () => new YourLanguageLexer($this)`. `DockerfileLexer` and `MakefileLexer` show how to splice an embedded grammar's runs back in through `RegionSplicer`.
 
 ### Key Considerations for Hand-Written Lexers
 
@@ -302,13 +307,19 @@ The `GrammarConfig` constructor accepts these parameters:
 | `capitalizedCalls`       | `bool`                       | A capitalized name that is called is a function unless it follows `new`, and a capitalized member is a property (C#)?                                                                                                         | `false`             |
 | `equalsNames`            | `bool`                       | A name before a single `=` is a property when it opens its line or follows `{` or `,` (HCL attributes)?                                                                                                                       | `false`             |
 | `pathQualifiers`         | `bool`                       | A name directly before `::` is a type (C++ `std::`, Rust `fs::`)?                                                                                                                                                             | `false`             |
-| `interpolatedNames`      | `bool`                       | Inside an interpolating string, is `$name` a variable (Kotlin, Dart)?                                                                                                                                                         |
-| `heredocs`               | `bool`                       | Do `<<ID`, `<<-ID` and `<<~ID` open a string that ends at a line reading `ID` (Ruby, HCL)?                                                                                                                                    |
-| `percentLiterals`        | `bool`                       | Are `%w[…]`, `%i(…)`, `%q{…}`, `%r{…}` and `%(…)` strings (Ruby)?                                                                                                                                                             |
-| `typedefs`               | `bool`                       | Are names declared by `typedef …;` and `using name = …;` types wherever they appear (C, C++)?                                                                                                                                 |
-| `typeSuffixes`           | `list<string>`               | Suffixes that make a name a type, e.g. `['_t']`                                                                                                                                                                               |
-| `nestedComments`         | `bool`                       | Do block comments nest (Rust, Swift, Kotlin, Dart)?                                                                                                                                                                           |
+| `interpolatedNames`      | `bool`                       | Inside an interpolating string, is `$name` a variable (Kotlin, Dart)?                                                                                                                                                         | `false`             |
+| `heredocs`               | `bool`                       | Do `<<ID`, `<<-ID` and `<<~ID` open a string that ends at a line reading `ID` (Ruby, HCL)?                                                                                                                                    | `false`             |
+| `percentLiterals`        | `bool`                       | Are `%w[…]`, `%i(…)`, `%q{…}`, `%r{…}` and `%(…)` strings (Ruby)?                                                                                                                                                             | `false`             |
+| `typedefs`               | `bool`                       | Are names declared by `typedef …;` and `using name = …;` types wherever they appear (C, C++)?                                                                                                                                 | `false`             |
+| `typeSuffixes`           | `list<string>`               | Suffixes that make a name a type, e.g. `['_t']`                                                                                                                                                                               | `[]`                |
+| `nestedComments`         | `bool`                       | Do block comments nest (Rust, Swift, Kotlin, Dart)?                                                                                                                                                                           | `false`             |
 | `selectors`              | `bool`                       | CSS: selectors before a rule's `{`, `--custom` properties, unlisted property names?                                                                                                                                           | `false`             |
+| `lineDocComments`        | `list<string>`               | The `lineComments` openers whose comments are doc comments; an opener ending in `/` followed by another `/` stays a plain comment (`////`) (Rust, Zig `['///', '//!']`)                                                       | `[]`                |
+| `colonLabels`            | `bool`                       | With `colonNames`: `name:` before `{`, `while`, `for`, `switch` or `inline`, and the name after `break :` or `continue :`, are annotations (Zig `blk: { break :blk 1; }`)?                                                    | `false`             |
+| `quotedIdentifiers`      | `string`                     | One byte that, directly before a `"…"` closed on the same line, makes the two one variable token (Zig `@"weird name"`); `''` for none                                                                                         | `''`                |
+| `interpolatorPrefixes`   | `bool`                       | A name glued to `"` or `"""` makes the string interpolate (Scala `s"$x"`, `sql"""…"""`), with escapes off after `raw`; `$$` and `$"` are escapes; a string with no name before it never interpolates. Needs `interpolation`   | `false`             |
+| `backtickNames`          | `bool`                       | A backticked name is one token up to its closing backtick on the line, spaces included, and never a keyword (Scala `` `type` ``)? Needs the backtick in `extraIdentifierChars`                                                | `false`             |
+| `blockCalls`             | `bool`                       | With `functionCalls`: a member name directly before `{` is a call (Scala `xs.map { x => x }`)?                                                                                                                                | `false`             |
 
 ## TokenKind Reference
 
@@ -336,6 +347,9 @@ These are the semantic token types the highlighter recognizes:
 | `Annotation`     | Annotations                 | `hl-annotation`     |
 | `Inserted`       | Added lines in a diff       | `hl-inserted`       |
 | `Deleted`        | Removed lines in a diff     | `hl-deleted`        |
+| `DiffHeader`     | Diff file header text       | `hl-diff-header`    |
+| `DiffPath`       | Path in a diff file header  | `hl-diff-path`      |
+| `DiffRange`      | Hunk range in a diff        | `hl-diff-range`     |
 
 ## Testing Tips
 
@@ -345,7 +359,11 @@ These are the semantic token types the highlighter recognizes:
 
 3. **Test edge cases**: Empty strings, unterminated strings, nested structures, etc.
 
-4. **Add a sample**: add `examples/sample.<ext>` and list it in `samples()` in `tests/Pest.php`. `tests/Grammar/LosslessTest.php` then checks your grammar against every sample and a set of hostile inputs: it must emit every input byte exactly once, emit no empty runs, raise no warnings, and terminate.
+4. **Test what must stay uncoloured**: negative cases (a keyword used as a name, an apostrophe that is not a quote) matter as much as positive ones.
+
+5. **Add a sample**: add `examples/sample.<ext>` and list it in `samples()` in `tests/Pest.php`, in the same position as the language in the registry: `tests/Grammar/LosslessTest.php` checks that `ids()` equals the sample keys. It then checks your grammar against every sample and a set of hostile inputs: it must emit every input byte exactly once, emit no empty runs, raise no warnings, and terminate.
+
+6. **Prove it stays linear**: a scaling test tokenizes a construct opener (an unclosed string, comment or bracket) repeated to 8 KB and to 32 KB, best of three, and fails when the larger takes more than 10 times as long. `tests/Grammar/Languages/ZigTest.php` shows the pattern. The shared scanner has a second test at 32 KB against 256 KB for constructs that can go quadratic on one very long line.
 
 ## File Extensions and Aliases
 
@@ -362,7 +380,9 @@ This allows highlighting by:
 - File extension: `$highlighter->languages()->detect('script.js')` returns `'js'`
 - File name: `$highlighter->languages()->detect('Dockerfile.dev')` returns `'dockerfile'`
 
-An extension may contain dots, and the longest registered one wins: `detect('view.blade.php')` returns `'blade'`, not `'php'`.
+An extension may contain dots, and the longest registered one wins: `detect('view.blade.php')` returns `'blade'`, not `'php'`. A registered extension wins over a file name stem: `detect('httpd.dev.conf')` returns `'ini'`, because `conf` is an INI extension. To claim one exact file ahead of its extension, register the whole name: `'nginx.conf'`, `'httpd.conf'` and `'tsconfig.json'` are registered that way, so `detect('nginx.conf')` returns `'nginx'`.
+
+Every registered language except `diff` also gets a derived id, `diff-<id>` (for example `diff-php`): a diff whose lines are read as that language. It needs no registration, and `ids()` does not list it.
 
 ## Performance Considerations
 

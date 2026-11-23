@@ -15,7 +15,7 @@
 
 #### Summary
 
-A clean, extensible, and fast syntax highlighter for PHP 8.5 with swappable renderers (HTML span, retro font, ANSI, JSON) and co-existing language strategies.
+A clean, extensible, and fast syntax highlighter for PHP 8.5 with swappable renderers (HTML span, retro font, ANSI, JSON, SVG, PNG), co-existing language strategies, and bridges for CommonMark, Laravel, Twig, Symfony and Craft CMS.
 
 #### How to Build
 
@@ -49,7 +49,7 @@ A clean, extensible, and fast syntax highlighter for PHP 8.5 with swappable rend
 #### Notes
 
 - The project requires PHP 8.5+ due to usage of modern features like property hooks and `clone with`.
-- `just` is used as the primary task runner, wrapping Composer and PHP commands.
+- `just` is used as the primary task runner, wrapping Composer and PHP commands. Recipes call `php` unless `PHP` is set; where the default `php` is older than 8.5, run them as `PHP=php85 just test`.
 - The web demo is a single-page application located in the `public/` directory.
 
 ---
@@ -64,5 +64,6 @@ A clean, extensible, and fast syntax highlighter for PHP 8.5 with swappable rend
 
 ## Notes
 
-- The `bin/highlight` script is the main entry point for CLI usage.
-- Supported languages include php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, and sema.
+- The `bin/highlight` script is the CLI entry point, a thin launcher over `src/Cli/Command.php`; `docs/cli.md` lists its flags.
+- The 57 supported languages are php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix and latex (`highlight --list`).
+- The SVG and PNG renderers need ext-mbstring; PNG also needs ext-gd with FreeType and a font file.

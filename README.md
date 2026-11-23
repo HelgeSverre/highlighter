@@ -2,13 +2,15 @@
 
 A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 
-- **Swappable renderers** — the same token stream renders to HTML `<span>` + CSS, retro inline `<font>`, ANSI for the terminal, or JSON for tooling. Implement one interface for anything else.
-- **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
+- **Swappable renderers** — the same token stream renders to HTML `<span>` + CSS, retro inline `<font>`, ANSI for the terminal, JSON for tooling, or an SVG or PNG image. Implement one interface for anything else.
+- **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML, …) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
 - **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
+- **Complete code blocks** — line numbers, highlighted, added and focused lines, a header with title, file name and copy button, line anchors, collapsible ranges, wrapping, bracket pairs and indent guides, all styled through CSS custom properties. Diffs are highlighted in the language of the file they change, with the changed words marked.
+- **Framework bridges** — CommonMark, Laravel (Blade), Twig, Symfony and Craft CMS.
 
-Ships out of the box with 37 languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema**.
+Ships out of the box with 57 languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex**.
 
-> Requires **PHP >= 8.5**.
+> Requires **PHP >= 8.5**. The SVG and PNG renderers also need ext-mbstring, and PNG needs ext-gd with FreeType.
 
 ## Install
 
@@ -24,7 +26,7 @@ use HelgeSverre\Highlighter\Highlighter;
 $highlighter = new Highlighter();
 
 echo $highlighter->styleTag();            // <style>…</style> — once per page
-echo $highlighter->block($code, 'php');   // <pre class="hl-code" data-lang="php"><code>…</code></pre>
+echo $highlighter->block($code, 'php');   // <pre class="hl-block hl-scroll" data-lang="php"><code class="hl-code">…</code></pre>
 ```
 
 Need the pieces instead?
@@ -34,7 +36,7 @@ $highlighter->highlight($code, 'php');    // just the inner HTML, for your own <
 $highlighter->css();                      // the raw stylesheet, for your asset pipeline
 ```
 
-The stylesheet is complete: token colors, the `.hl-code` container (background and text color), line-mode rules, and the dark palette of a dual theme. Markup and stylesheet come from the same theme, so they cannot drift apart.
+The stylesheet is complete: token colors, the block (background and text color), every part a block can have, and the dark palette of a dual theme. Every color and spacing is a CSS custom property declared at zero specificity, so a page restyles a block by setting properties on `.hl-block` (`--hl-keyword-color`, `--hl-code-padding-inline`, …). Markup and stylesheet come from the same theme, so they cannot drift apart.
 
 ```php
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
@@ -52,12 +54,14 @@ echo Highlighter::forTerminal()->highlight($code, 'php');
 
 Every renderer implements `Renderer` (`open()` / `write(TokenKind, string)` / `flush()`), owns its own escaping, and appends to an internal buffer.
 
-| Renderer       | Output                                         | Use for                              |
-| -------------- | ---------------------------------------------- | ------------------------------------ |
-| `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)  | Web pages, paired with `Theme::$css` |
-| `FontRenderer` | Inline `<font color="…">` from the theme       | Self-contained HTML, no stylesheet   |
-| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16 / none | CLIs and terminal output             |
-| `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`           | Editors, tests, your own exporter    |
+| Renderer       | Output                                         | Use for                                |
+| -------------- | ---------------------------------------------- | -------------------------------------- |
+| `SpanRenderer` | `<span class="hl-keyword">…</span>` (default)  | Web pages, paired with `Theme::$css`   |
+| `FontRenderer` | Inline `<font color="…">` from the theme       | Self-contained HTML, no stylesheet     |
+| `AnsiRenderer` | ANSI SGR escapes — truecolor / 256 / 16 / none | CLIs and terminal output               |
+| `JsonRenderer` | `[{"kind":"keyword","text":"…"}, …]`           | Editors, tests, your own exporter      |
+| `SvgRenderer`  | A standalone SVG image                         | Slides, social cards, docs without CSS |
+| `PngRenderer`  | PNG bytes, drawn with GD and a font you supply | Anywhere an image of code is wanted    |
 
 Writing your own is the whole point of the seam:
 
@@ -74,32 +78,69 @@ final class MarkdownRenderer implements Renderer
 }
 ````
 
-### Line numbers, highlighting & diffs
+### Code blocks
 
-Pass `RenderOptions` to `block()` for line mode — each line is wrapped so it can carry a gutter number and decoration classes. Diff/focus are expressed as plain line-number lists; the renderer turns them into CSS classes (the engine never learns about presentation). Multi-line tokens are split so every line is self-contained.
+Pass `RenderOptions` to `block()` for line mode: each line is wrapped so it can carry a gutter number, an anchor and line-state classes. Line states are plain line-number lists; the renderer turns them into classes (the engine never learns about presentation). Multi-line tokens are split so every line is self-contained.
 
 ```php
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 
 echo $highlighter->block($code, 'php', new RenderOptions(
     lineNumbers: true,
-    highlight: [3],          // emphasized lines
-    add: [5], remove: [6],   // diff + / -
-    focus: [3, 4],           // keep sharp; all other lines get `hl-dim`
+    highlight: [3],          // highlighted lines
+    add: [5], remove: [6],   // added and removed lines
+    focus: [3, 4],           // every other line is dimmed
 ));
-// => <span class="hl-line hl-highlight hl-focus" data-line="3">…</span>
+// => <span class="hl-line hl-highlighted hl-focused" data-line="3">…</span>
 ```
 
-Lines are separated by real newlines and gutter numbers are CSS-generated, so copying the code gives back the source exactly. For inner HTML only, use `new SpanRenderer($theme, $options)`.
+More options build the rest of the block. [Block anatomy](docs/block-anatomy.md) names every part, its classes and its custom properties:
+
+| Option                                             | Adds                                                                             |
+| -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `title`, `fileName`, `languageBadge`, `copyButton` | a header; the block becomes a `<figure>` with a `<figcaption class="hl-header">` |
+| `lineAnchors: 'user-L'`                            | `id="user-L12"` on every line, so `#user-L12` links to line 12                   |
+| `collapse: ['10-40', [60, 70]]`                    | ranges folded into `<details class="hl-collapsible">`                            |
+| `wrap: true`                                       | long lines wrap with a hanging indent instead of scrolling                       |
+| `bracketPairs: true`, `bracketLevels`              | `()`, `[]`, `{}` coloured by nesting depth; unmatched closers marked             |
+| `indentGuides: true`                               | a guide at every indent level; the indent unit is detected from the code         |
+| `tabSize: 4`                                       | the tab width of the block                                                       |
+| `diffStats: true`                                  | `+3 -1` in the header                                                            |
+
+The copy button is rendered `hidden` and no JavaScript ships; [Block anatomy](docs/block-anatomy.md#the-copy-button) has the few lines that wire it. Lines are separated by real newlines, and gutter numbers and the collapsed-range label are CSS-generated, so copying the code gives back the source exactly. For inner HTML only, use `new SpanRenderer($theme, $options)`.
+
+Coming from an earlier build: the `<pre>` was `hl-code` and is now `hl-block hl-scroll` (with `hl-code` on the `<code>`), the line states are `hl-highlighted`, `hl-added`, `hl-removed`, `hl-focused` and `hl-dimmed`, and `--hl-gutter` is `--hl-gutter-width`. The full table is in [Block anatomy](docs/block-anatomy.md#renamed-from-earlier-versions).
+
+### Diffs
+
+`block($diff, 'diff', new RenderOptions())` marks the lines itself: added, removed, file header and hunk header lines get their own classes, the words that changed between a removed and an added line are wrapped in `hl-inline-change`, and each file's lines are highlighted in that file's language, detected from its `---`/`+++` paths. `diff-php` (any `diff-<lang>`) reads the whole diff as one language. The header text has its own token kinds: `diff-header`, `diff-path` and `diff-range`. In flat mode and in the other renderers a diff is coloured line by line as before. See [Diffs](docs/diffs.md).
+
+### Images
+
+`SvgRenderer` draws a standalone SVG and `PngRenderer` a PNG (ext-gd with FreeType, and a TTF/OTF font file you pass; none is bundled). Both take line numbers, highlighted, added, removed and focused lines from `RenderOptions`, and an optional window title bar from `ImageOptions`:
+
+```php
+use HelgeSverre\Highlighter\Renderer\{ImageOptions, PngRenderer, RenderOptions, SvgRenderer};
+use HelgeSverre\Highlighter\Theme\Themes;
+
+$svg = $highlighter->highlight($code, 'php', new SvgRenderer(
+    Themes::githubDark(),
+    new RenderOptions(lineNumbers: true, highlight: [2]),
+    new ImageOptions(windowTitle: 'hello.php'),
+));
+$png = $highlighter->highlight($code, 'php', new PngRenderer(Themes::githubDark(), '/path/to/Mono.ttf', scale: 2));
+```
+
+Layout, options and limits (no emoji or font fallback in PNG, among others) are in [Images](docs/images.md).
 
 ### Small markup, fast pages
 
-A browser pays for every element, so `SpanRenderer` emits as few as it can: plain text is bare, adjacent runs of the same kind share a span, and — given a theme — kinds that theme styles exactly like plain text (punctuation, in the built-in themes) get no span at all. Across the bundled samples that is 15–60% fewer elements than one span per token (most land between a third and a half). `new SpanRenderer()` without a theme keeps a span for every kind, for when you write the CSS yourself.
+A browser pays for every element, so `SpanRenderer` emits as few as it can: plain text is bare, adjacent runs of the same kind share a span, and — given a theme — kinds that theme styles exactly like plain text (punctuation, in the built-in themes) get no span at all. Across the bundled samples that is 15–60% fewer elements than one span per token (most land between a third and a half). `new SpanRenderer()` without a theme keeps a span for every kind, for when you write the CSS yourself. Bracket pairs and indent guides add spans, so they are off by default; with both off the markup is exactly what it is without them.
 
 For pages with many or very long code blocks, let the browser skip off-screen ones:
 
 ```css
-.hl-code {
+.hl-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 20em;
 }
@@ -117,34 +158,46 @@ AnsiRenderer::fromEnvironment($theme);             // NO_COLOR / FORCE_COLOR / C
 ColorDepth::forStream(STDOUT);                     // …and no color when the stream is not a terminal
 ```
 
-Control bytes in the source (ESC, BEL, …) are printed as visible symbols, so highlighted input can never drive the terminal.
+Control bytes in the source (ESC, BEL, …) are printed as visible symbols, so highlighted input can never drive the terminal. The ANSI, JSON and font renderers take no `RenderOptions`: they render tokens only.
 
 ## Languages
 
 Two strategies co-exist behind one `Grammar` interface. The choice per language is about whether a keyword table can express the language's tokens:
 
-| Language(s)                                                                                                       | Strategy                           | Why                                                           |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------- |
-| js, ts, jsx, css, scss, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, hcl, dart | `KeywordGrammar` + config          | Declarative data is enough (jsx adds element scanning)        |
-| php                                                                                                               | `PhpLexer` (`token_get_all`)       | Use the engine's own correct tokenizer                        |
-| html, xml                                                                                                         | `MarkupLexer`                      | Tag/attribute structure; `<script>`/`<style>` nest js/css     |
-| blade, twig                                                                                                       | `BladeLexer`, `TwigLexer`          | HTML with template constructs spliced in; Blade nests PHP     |
-| json                                                                                                              | `JsonLexer`                        | Keys and string values differ only by position                |
-| yaml                                                                                                              | `YamlLexer`                        | Indentation, block scalars and plain scalars decide the kinds |
-| bash                                                                                                              | `ShellLexer`                       | Command position, expansions, heredocs and quoting rules      |
-| dockerfile, makefile                                                                                              | `DockerfileLexer`, `MakefileLexer` | Line-oriented instructions and rules; commands nest bash      |
-| toml, ini, env                                                                                                    | `KeyValueLexer`                    | Keys, sections and values by position, one flavor each        |
-| diff                                                                                                              | `DiffLexer`                        | The first character of a line decides everything              |
-| sema                                                                                                              | `SemaLexer`                        | A Lisp: a symbol's meaning is its position in a list          |
-| fsharp                                                                                                            | `FSharpLexer`                      | `'a'` vs `'a`, nested comments, … (see below)                 |
-| markdown                                                                                                          | `MarkdownLexer`                    | Block/inline structure; fenced code nests other grammars      |
+| Language(s)                                                                                                                             | Strategy                                | Why                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- |
+| js, ts, jsx, css, scss, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, hcl, dart, zig, protobuf, scala | `KeywordGrammar` + config               | Declarative data is enough (jsx adds element scanning)                      |
+| php                                                                                                                                     | `PhpLexer` (`token_get_all`)            | Use the engine's own correct tokenizer                                      |
+| html, xml                                                                                                                               | `MarkupLexer`                           | Tag/attribute structure; `<script>`/`<style>` nest js/css                   |
+| vue, svelte, astro                                                                                                                      | `MarkupLexer` with a `MarkupFlavor`     | HTML plus each framework's expressions and directives, nested as js/ts/jsx  |
+| blade, twig                                                                                                                             | `BladeLexer`, `TwigLexer`               | HTML with template constructs spliced in; Blade nests PHP                   |
+| json, json5                                                                                                                             | `JsonLexer` (json5 in its relaxed mode) | Keys and string values differ only by position                              |
+| yaml                                                                                                                                    | `YamlLexer`                             | Indentation, block scalars and plain scalars decide the kinds               |
+| bash                                                                                                                                    | `ShellLexer`                            | Command position, expansions, heredocs and quoting rules                    |
+| powershell                                                                                                                              | `PowerShellLexer`                       | Expandable strings, here-strings, `-operators` and `Verb-Noun` commands     |
+| dockerfile, makefile                                                                                                                    | `DockerfileLexer`, `MakefileLexer`      | Line-oriented instructions and rules; commands nest bash                    |
+| toml, ini, env                                                                                                                          | `KeyValueLexer`                         | Keys, sections and values by position, one flavor each                      |
+| csv, tsv                                                                                                                                | `CsvLexer`                              | Fields by position: the header row, quoted fields, whole-field numbers      |
+| nginx, apache                                                                                                                           | `NginxLexer`, `ApacheLexer`             | A directive's arguments mean what the directive says; regexes are strings   |
+| http                                                                                                                                    | `HttpLexer`                             | Request or status line, headers, then a body nested by its `Content-Type`   |
+| diff                                                                                                                                    | `DiffLexer`                             | The first character of a line decides; hunks nest the file's language       |
+| regex                                                                                                                                   | `RegexLexer`                            | Escapes, classes, groups and quantifiers have their own syntax              |
+| sema                                                                                                                                    | `SemaLexer`                             | A Lisp: a symbol's meaning is its position in a list                        |
+| fsharp                                                                                                                                  | `FSharpLexer`                           | `'a'` vs `'a`, nested comments, … (see below)                               |
+| elixir, nix                                                                                                                             | `ElixirLexer`, `NixLexer`               | Strings and code nest inside each other (`"#{f("#{x}")}"`, `"${f "${x}"}"`) |
+| haskell                                                                                                                                 | `HaskellLexer`                          | `--` is a comment only as a run of dashes; `::` decides what a name is      |
+| r                                                                                                                                       | `RLexer`                                | Dotted names, `%op%` operators, raw strings, argument names in calls        |
+| latex                                                                                                                                   | `LatexLexer`                            | Text and math mode; verbatim environments                                   |
+| markdown, mdx                                                                                                                           | `MarkdownLexer` (mdx as a mode)         | Block/inline structure; fenced code nests other grammars                    |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
 ` ```php ` — is handed to that language's grammar and streamed into the same
 renderer, so embedded code is highlighted as itself (an unknown language is left as
-a plain string). That's the whole architecture in miniature: one renderer, many grammars.
+a plain string). YAML (`---`) and TOML (`+++`) front matter is read as YAML and TOML. MDX adds `import`/`export` blocks, JSX tags and `{expressions}`, read as jsx, with Markdown between the tags. That's the whole architecture in miniature: one renderer, many grammars.
 
 **Templates keep their host language.** Blade and Twig are HTML with constructs spliced in, so `<div class="a {{ $b }} c">` is still one attribute value and a `<style>` block is still CSS. Blade expressions, directive arguments and `@php` blocks are highlighted as PHP; Twig expressions get their own tokens (filters, tests, `#{…}` interpolation). CSS at-rules such as `@media`, and attribute shorthands such as `@click`, are not mistaken for directives. A file named `*.blade.php` is detected as Blade.
+
+**Components read their framework's syntax.** Vue `{{ }}` and directive values (`v-if`, `:prop`, `@click`), Svelte `{expression}` and `{#if}`/`{:else}`/`{/if}` blocks, and Astro's `---` front matter (as TypeScript) and `{expression}` (as JSX) are highlighted as code; `lang` on `<script>` and `<style>` picks the language.
 
 **Shell and YAML are read by position.** In a shell script a word is a command, an argument, an assignment or a keyword depending on where it stands; expansions (`$x`, `${…}`, `$(…)`) are highlighted inside double quotes and unquoted heredocs. In YAML a scalar is a key when a separating colon follows it, and a number or constant only when the whole scalar is one.
 
@@ -172,11 +225,11 @@ $highlighter->languages()->register('rust', $rust, aliases: ['rs'], extensions: 
 echo $highlighter->highlight($rustCode, 'rust');
 
 $highlighter->languages()->detect('src/main.rs'); // 'rust'
-$highlighter->languages()->detect('Dockerfile.dev'); // 'dockerfile' (by name; also Makefile, .env.local)
+$highlighter->languages()->detect('Dockerfile.dev'); // 'dockerfile' (by name; also Makefile, .env.local, .htaccess)
 $highlighter->languages()->idOf('rs');             // 'rust'
 ```
 
-Grammars may also be registered as a factory (`fn () => new MyLexer()`), built on first use; the built-ins are, so a new `Highlighter` costs nothing for languages a request never touches.
+Grammars may also be registered as a factory (`fn () => new MyLexer()`), built on first use; the built-ins are, so a new `Highlighter` costs nothing for languages a request never touches. [Adding a language](docs/adding-a-language.md) has the full `GrammarConfig` reference.
 
 ## Themes
 
@@ -194,11 +247,11 @@ echo $highlighter->styleTag();   // .code-keyword{…} — and the markup uses c
 echo $highlighter->theme()->css; // the same stylesheet, straight from the theme (a property hook)
 ```
 
-Themes are immutable; `withStyle()` returns a modified copy. Colors and the class prefix are validated (`InvalidThemeException`), since they end up inside HTML, CSS and ANSI escapes.
+Themes are immutable; `withStyle()` returns a modified copy. Colors and the class prefix are validated (`InvalidThemeException`), since they end up inside HTML, CSS and ANSI escapes. Each built-in theme also brings six bracket-pair colors and an unmatched-bracket color; a custom `Theme` takes `bracketColors` and `unmatchedBracketColor`.
 
 ### Dual light/dark themes
 
-Combine two themes into one whose stylesheet carries both palettes — token colors and the `.hl-code` background alike. The dark palette activates by OS preference (`@media (prefers-color-scheme: dark)`) or under a `.hl-dark` class (on any ancestor, or on the block itself) — no second render, no JavaScript. (The light palette is the active one for the ANSI/font renderers.)
+Combine two themes into one whose stylesheet carries both palettes — token colors and the block background alike. The dark palette activates by OS preference (`@media (prefers-color-scheme: dark)`) or under a `.hl-dark` class (on any ancestor, or on the block itself) — no second render, no JavaScript. (The light palette is the active one for the ANSI, font and image renderers.)
 
 ```php
 use HelgeSverre\Highlighter\Theme\{Themes, DarkMode};
@@ -209,22 +262,40 @@ $theme = Themes::dual(Themes::githubLight(), Themes::githubDark(), DarkMode::Css
 echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override block
 ```
 
+## Framework bridges
+
+| Bridge     | Use                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| CommonMark | `$environment->addExtension(new HighlighterExtension())`: fenced, indented and `` `inline{:php}` `` code      |
+| Laravel    | auto-discovered: `@highlight('php') … @endhighlight`, `<x-highlight language="php">`, `@highlightStyles`      |
+| Twig       | `$twig->addExtension(new HighlighterExtension())`: `\|highlight('php')`, `{% highlight %}`, `highlight_css()` |
+| Symfony    | `HighlighterBundle`, configured under `highlighter:` with `theme` and default `options`                       |
+| Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                  |
+
+Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has the setup, the info-string table and the limits. The framework packages are not dependencies: require the one you use.
+
 ## Errors
 
-Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all. Concrete types (`UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`, `InvalidRenderOptionsException`) extend `InvalidArgumentException`. They are all configuration errors — an unknown language id, a malformed grammar config, an unsafe color, a line number below 1 — raised where the mistake is made; the content being highlighted never causes one.
+Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all.
+
+- `UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`, `InvalidRenderOptionsException` and `InvalidImageOptionsException` extend `InvalidArgumentException`. They are configuration errors — an unknown language id, a malformed grammar config, an unsafe color, a line number below 1, overlapping collapsible ranges — raised where the mistake is made; the content being highlighted never causes one.
+- `HelgeSverre\Highlighter\Bridge\InvalidOptionException` (also an `InvalidArgumentException`) is an unknown option or a bad value given to a framework bridge.
+- `ImageRenderException` extends `RuntimeException`: the PNG renderer found no GD with FreeType, could not read its font, would exceed its pixel limit, or failed to encode the image.
 
 ## CLI
 
 ```sh
-highlight src/App.php                       # language from the extension, ANSI output
-highlight notes.fsx --theme=classic
-highlight style.css --renderer=span > out.html   # <style> + <pre>, viewable as is
+highlight src/App.php                              # language from the file name, ANSI output
+highlight src/App.php -p --line-numbers --highlight-lines=10-14
 cat data.json | highlight - --lang=json
-highlight app.js --color=always | less -R
-highlight --list                            # languages, renderers, themes
+highlight src/App.php --html-page --output=App.html
+highlight -r src --html-page --out-dir=build       # one page per file
+highlight src/App.php --renderer=svg --title=App.php > App.svg
+highlight src/App.php --renderer=png --font=DejaVuSansMono.ttf --output=App.png
+highlight --list                                   # languages, renderers, themes
 ```
 
-Color is on only when writing to a terminal (`--color=auto`), honoring `NO_COLOR` and `FORCE_COLOR`. Exit status: `0` success, `1` the input could not be read or highlighted, `2` invalid command line.
+Renderers `ansi` (default), `span`, `font`, `json`, `svg` and `png`; line options (`--line-numbers`, `--first-line`, `--highlight-lines`, `--add-lines`, `--remove-lines`, `--focus-lines`); block options for HTML (`--bracket-pairs`, `--indent-guides`, `--wrap`, `--diff-stats`, `--tab-size`, `--title`); several files, directories (`-r`), `--output`, `--out-dir` and a pager (`-p`). Color is on only when writing to a terminal (`--color=auto`), honoring `NO_COLOR` and `FORCE_COLOR`. Exit status: `0` success, `1` an input could not be read, highlighted or written, `2` invalid command line. Every flag is in [Command line](docs/cli.md).
 
 ## Web demo
 
@@ -263,17 +334,16 @@ The one deliberate cost is a single virtual call per _run_ (not per character) t
 
 ## PHP 8.5 / 8.4 features used (and why)
 
-| Feature                    | Where                                              | Why it fits                                   |
-| -------------------------- | -------------------------------------------------- | --------------------------------------------- |
-| `clone with` (8.5)         | `Style`, `Theme` withers                           | Immutable value objects with ergonomic copies |
-| `array_last()` (8.5)       | `JsonLexer` nesting stack                          | Read the top without mutating                 |
-| `#[\NoDiscard]` (8.5)      | `Highlighter::highlight()`, every `with*()`        | Discarding the result is always a bug         |
-| Pipe operator `\|>` (8.5)  | `Support\Source::normalize()`                      | The transform reads in the order it runs      |
-| `array_first()` (8.5)      | CLI argument handling                              | Intent-revealing, non-mutating                |
-| Property hooks (8.4)       | `Theme::$css`                                      | Computed, read as data                        |
-| `new` without parens (8.4) | call sites throughout                              | Less noise                                    |
-| Enums (8.1)                | `TokenKind`, `ColorDepth`, `DarkMode`              | Closed sets of options                        |
-| `readonly` classes (8.2)   | `Style`, `GrammarConfig`, `RenderOptions`, `Token` | Immutability by construction                  |
+| Feature                    | Where                                                              | Why it fits                                   |
+| -------------------------- | ------------------------------------------------------------------ | --------------------------------------------- |
+| `clone with` (8.5)         | `Style`, `Theme` withers                                           | Immutable value objects with ergonomic copies |
+| `array_last()` (8.5)       | `JsonLexer` nesting stack                                          | Read the top without mutating                 |
+| `#[\NoDiscard]` (8.5)      | `Highlighter::highlight()`, every `with*()`                        | Discarding the result is always a bug         |
+| Pipe operator `\|>` (8.5)  | `Support\Source::normalize()`                                      | The transform reads in the order it runs      |
+| Property hooks (8.4)       | `Theme::$css`                                                      | Computed, read as data                        |
+| `new` without parens (8.4) | call sites throughout                                              | Less noise                                    |
+| Enums (8.1)                | `TokenKind`, `ColorDepth`, `DarkMode`, `MarkupFlavor`              | Closed sets of options                        |
+| `readonly` classes (8.2)   | `Style`, `GrammarConfig`, `RenderOptions`, `ImageOptions`, `Token` | Immutability by construction                  |
 
 ## Benchmarks
 
@@ -301,23 +371,28 @@ Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the
 | jsx      | 4.0 ms       | 7.3 ms            | 2,808 / 1,944          | 60% / 55%                           |
 | json     | 3.5 ms       | 5.2 ms            | 4,368 / 2,821          | 91% / 75%                           |
 | yaml     | 2.5 ms       | 4.6 ms            | 2,331 / 2,730          | 91% / 53%                           |
-| markdown | 2.3 ms       | 2.0 ms            | 1,643 / 1,060          | 46% / 36%                           |
+| markdown | 2.2 ms       | 2.1 ms            | 1,556 / 1,034          | 51% / 32%                           |
 | python   | 5.0 ms       | 9.4 ms            | 3,654 / 2,358          | 70% / 55%                           |
 | go       | 5.5 ms       | 12.5 ms           | 2,835 / 5,586          | 66% / 68%                           |
-| rust     | 4.8 ms       | 13.4 ms           | 3,302 / 6,175          | 70% / 81%                           |
+| rust     | 4.9 ms       | 13.3 ms           | 3,380 / 6,175          | 72% / 81%                           |
 | sql      | 4.8 ms       | 7.5 ms            | 3,906 / 2,358          | 92% / 61%                           |
 | bash     | 6.2 ms       | 6.9 ms            | 5,301 / 2,812          | 89% / 69%                           |
 | sema     | 4.6 ms       | 13.6 ms           | 2,495 / 2,292          | 74% / 76%                           |
 
-The other 19 languages are not compared; on the same ~30 KB they take:
+The other 39 languages are not compared; on the same ~30 KB they take:
 
-| Language | Time   | Language   | Time   | Language | Time   | Language | Time   |
-| -------- | ------ | ---------- | ------ | -------- | ------ | -------- | ------ |
-| scss     | 3.5 ms | toml       | 2.9 ms | ini      | 2.6 ms | env      | 1.7 ms |
-| ruby     | 5.1 ms | java       | 3.7 ms | kotlin   | 5.1 ms | swift    | 4.8 ms |
-| c        | 5.2 ms | cpp        | 5.4 ms | csharp   | 4.3 ms | lua      | 4.8 ms |
-| graphql  | 4.7 ms | dockerfile | 3.9 ms | makefile | 5.5 ms | hcl      | 4.1 ms |
-| diff     | 1.1 ms | dart       | 4.8 ms | fsharp   | 3.0 ms |          |        |
+| Language | Time   | Language   | Time   | Language   | Time   | Language | Time   |
+| -------- | ------ | ---------- | ------ | ---------- | ------ | -------- | ------ |
+| scss     | 3.5 ms | toml       | 2.9 ms | ini        | 2.6 ms | env      | 1.7 ms |
+| ruby     | 5.1 ms | java       | 3.7 ms | kotlin     | 5.1 ms | swift    | 4.8 ms |
+| c        | 5.2 ms | cpp        | 5.4 ms | csharp     | 4.3 ms | lua      | 4.8 ms |
+| graphql  | 4.7 ms | dockerfile | 3.9 ms | makefile   | 5.5 ms | hcl      | 4.1 ms |
+| diff     | 1.1 ms | dart       | 4.8 ms | fsharp     | 3.0 ms | vue      | 5.4 ms |
+| svelte   | 5.9 ms | astro      | 4.2 ms | mdx        | 5.1 ms | json5    | 3.0 ms |
+| csv      | 2.8 ms | tsv        | 3.5 ms | elixir     | 5.7 ms | zig      | 5.7 ms |
+| haskell  | 4.8 ms | r          | 6.3 ms | powershell | 4.6 ms | protobuf | 4.4 ms |
+| regex    | 6.8 ms | nginx      | 2.5 ms | apache     | 2.1 ms | http     | 2.7 ms |
+| scala    | 6.1 ms | nix        | 6.4 ms | latex      | 2.7 ms |          |        |
 
 A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.10 ms (tempest: ~0.48 ms).
 

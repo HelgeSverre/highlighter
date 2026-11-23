@@ -5,10 +5,16 @@ This directory contains guides and reference documentation for the PHP Syntax Hi
 ## Guides
 
 - [Adding a New Language](adding-a-language.md) — How to add syntax highlighting for a new language
+- [Framework bridges](bridges.md) — CommonMark, Laravel, Twig, Symfony and Craft CMS
+- [Command line](cli.md) — Every flag of `bin/highlight`
 
 ## Reference
 
+- [Block anatomy](block-anatomy.md) — Every part of a rendered code block: classes, data attributes, custom properties and the options that create them
+- [Diffs](diffs.md) — Line states, inline changes, language-aware diffs and the diff token kinds
+- [Images](images.md) — The SVG and PNG renderers
 - [JSON Implementation](json-implementation.md) — Details on how JSON highlighting was implemented
+- [Code cleanup record](code-cleanup.md) — Findings, fixes and the known limits of every language and feature
 
 ## See Also
 
