@@ -336,6 +336,18 @@ The hot path borrows its shape from the single-pass rewrite in [tempestphp/markd
 
 The one deliberate cost is a single virtual call per _run_ (not per character) to keep renderers swappable — runs are far fewer than characters, and the run-scanning more than pays for it.
 
+### Caching
+
+The library has no cache, on purpose. A 40-line snippet highlights in about 0.1 ms and a Markdown page with 40 fenced blocks in about 0.35 ms, which is close to what reading a cached copy from disk costs (about 0.01 ms per block). Turn on OPcache first: without it, loading the classes costs more than the highlighting.
+
+Caching pays off only when whole source files are rendered on every request: 30 KB takes 3 to 6 ms. Wrap the call in the cache you already have, with a key made of everything that changes the output (language, code, theme, options, and the library version, since output changes between releases):
+
+```php
+$key = 'hl:' . hash('xxh3', implode("\0", [$version, 'github-dark', $language, $code]));
+
+$html = Cache::rememberForever($key, fn () => $highlighter->highlight($code, $language));
+```
+
 ## PHP 8.5 / 8.4 features used (and why)
 
 | Feature                    | Where                                                              | Why it fits                                   |
