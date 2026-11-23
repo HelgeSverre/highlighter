@@ -18,10 +18,15 @@ use HelgeSverre\Highlighter\TokenKind;
  *     numbers, dates, booleans, arrays and inline tables are told apart; keys may be
  *     dotted and quoted. An open array or inline table continues on the next line,
  *     and an array that is never closed ends where the next key or table header starts.
- *   - INI has no value syntax: everything after `=` or `:` up to the end of the line
- *     is the value, and only a value that is a number or a boolean word as a whole
- *     is shown as one. Comments start a line; a `;` further in is part of the value.
- *     A quoted string that opens the value is a run of its own, whatever is inside it.
+ *   - INI has no specification, only dialects: php.ini, Python's configparser, git
+ *     config, systemd units, EditorConfig, my.cnf, Java properties. This reads what
+ *     they have in common and what each adds, where the additions do not contradict
+ *     each other: `;` and `#` comments, also after a value when a blank precedes them;
+ *     `[section]` and `[section "subsection"]`; `=` or `:` between key and value; keys
+ *     without a value; quoted strings anywhere in a value; `${NAME}`, `$NAME` and
+ *     `%(name)s` references; values that continue on deeper-indented lines or after a
+ *     trailing backslash; `!include`. A value is a number (also `128M`, `30s`), a
+ *     boolean word or a constant expression (`E_ALL & ~E_NOTICE`) only as a whole.
  *   - dotenv is shell assignment: `NAME=value`, optionally after `export`, with
  *     `$NAME` and `${NAME}` interpolated everywhere but inside single quotes.
  *
@@ -58,8 +63,19 @@ final class KeyValueLexer implements Grammar
     /** A TOML date, time or date-time, with an optional offset. */
     private const string TOML_DATE = '/^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?)?|[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?)(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?$/D';
 
-    /** An INI value that is a number as a whole. */
-    private const string INI_NUMBER = '/^[+-]?(?:0x[0-9A-Fa-f]+|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)$/D';
+    /** An INI value that is a number as a whole, with an optional size, time or percent unit (`128M`, `1.5GB`, `30s`, `5min`). */
+    private const string INI_NUMBER = '/^[+-]?(?:0x[0-9A-Fa-f]+|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+| ?(?:[KMGTkmgt]i?[Bb]?|[Bb]|ms|us|s|sec|min|h|d|w|%))?)$/D';
+
+    /** An INI value that is an expression of constants: `E_ALL & ~E_DEPRECATED`, or one name with an underscore. */
+    private const string INI_EXPRESSION = '/^[~!( ]*[A-Z][A-Z0-9]*_[A-Z0-9_]*[) ]*$|^[~!( ]*[A-Z][A-Z0-9_]*[) ]*(?:[&|^][~!( ]*[A-Z][A-Z0-9_]*[) ]*)+$/D';
+
+    /** Splits value text at its references (`${NAME}`, `%(name)s`, `$NAME`) and, in double quotes, at `\"` and `\\`. */
+    private const string INI_REFERENCE = '/(\$\{[^}\n]{0,200}\}|%\([A-Za-z0-9_.\-]{1,100}\)[sd]|\$[A-Z_][A-Z0-9_]+)/';
+
+    private const string INI_QUOTED = '/(\$\{[^}\n]{0,200}\}|%\([A-Za-z0-9_.\-]{1,100}\)[sd]|\$[A-Z_][A-Z0-9_]+|\\\\["\\\\])/';
+
+    /** A continuation line that reads as a key of its own: `name =`, `name: `. */
+    private const string INI_KEY_LIKE = '/[A-Za-z0-9_.\-]+[ \t]*(?:=(?!=)|:[ \t])/A';
 
     /** The INI words for a boolean or nothing, matched in any casing. */
     private const array INI_CONSTANTS = [
@@ -70,6 +86,7 @@ final class KeyValueLexer implements Grammar
         'yes' => true,
         'no' => true,
         'null' => true,
+        'none' => true,
     ];
 
     public function __construct(
@@ -362,32 +379,41 @@ final class KeyValueLexer implements Grammar
         return preg_match(self::TOML_NUMBER, $word) === 1 || preg_match(self::TOML_DATE, $word) === 1 ? TokenKind::Number : TokenKind::Plain;
     }
 
-    /** One INI line from its first byte: a comment, a section header or a key with its value. */
+    /** One INI line from its first byte: a comment, a section header, or a key with its value and the lines that continue it. */
     private function iniLine(string $code, int $pos, Renderer $out): int
     {
         $char = $code[$pos];
         if ($char === ';' || $char === '#') {
             return $this->restOfLine($code, $pos, $out, TokenKind::Comment);
         }
+        if ($char === '!') {
+            // my.cnf `!include path`; any other `!` line is a Java properties comment.
+            $word = strcspn($code, " \t\r\n", $pos);
+            if (! in_array(substr($code, $pos, $word), ['!include', '!includedir'], true)) {
+                return $this->restOfLine($code, $pos, $out, TokenKind::Comment);
+            }
+            $out->write(TokenKind::Keyword, substr($code, $pos, $word));
 
+            return $this->iniValue($code, $this->blank($code, $pos + $word, $out), false, $out);
+        }
         if ($char === '[') {
-            $close = $pos + strcspn($code, "]\n", $pos);
-            if (($code[$close] ?? '') !== ']') {
-                return $this->restOfLine($code, $pos, $out, TokenKind::Plain);
-            }
-
-            $out->write(TokenKind::Punctuation, '[');
-            if ($close > ($pos + 1)) {
-                $out->write(TokenKind::Type, substr($code, $pos + 1, $close - $pos - 1));
-            }
-            $out->write(TokenKind::Punctuation, ']');
-
-            return $this->restOfLine($code, $close + 1, $out, TokenKind::Plain);
+            return $this->iniHeader($code, $pos, $out);
         }
 
-        $separator = $pos + strcspn($code, "=:\n", $pos);
-        if ($separator === $pos || ($code[$separator] ?? "\n") === "\n") {
+        $separator = $this->iniSeparator($code, $pos);
+        if ($separator === $pos) {
             return $this->restOfLine($code, $pos, $out, TokenKind::Plain);
+        }
+        if ($separator < 0) {
+            // A key without a value (`skip-networking`): one word, alone or before a comment.
+            $word = strcspn($code, " \t\r\n", $pos);
+            $next = $code[$pos + $word + strspn($code, " \t\r", $pos + $word)] ?? "\n";
+            if ($next !== "\n" && $next !== ';' && $next !== '#') {
+                return $this->restOfLine($code, $pos, $out, TokenKind::Plain);
+            }
+            $out->write(TokenKind::Property, substr($code, $pos, $word));
+
+            return $this->iniTail($code, $pos + $word, $out);
         }
 
         $key = rtrim(substr($code, $pos, $separator - $pos), " \t");
@@ -395,37 +421,231 @@ final class KeyValueLexer implements Grammar
         $this->blank($code, $pos + strlen($key), $out);
         $out->write(TokenKind::Operator, $code[$separator]);
 
-        // The value is the rest of the line without the blanks around it.
         $start = $this->blank($code, $separator + 1, $out);
+        $empty = str_contains("\r\n", $code[$start] ?? "\n");
+        $end = $this->iniValue($code, $start, true, $out);
 
-        // A quoted string that opens the value and closes on its line is read first,
-        // so that a `;` or `#` inside it is text. What follows it is still value text.
-        $quote = $code[$start] ?? '';
-        $close = $quote === '"' || $quote === "'" ? $this->quoteEnd($code, $start) : -1;
-        if ($close >= 0) {
-            $out->write(TokenKind::String, substr($code, $start, $close - $start));
-            $start = $this->blank($code, $close, $out);
+        // Lines indented deeper than the key continue its value (configparser). After a
+        // value that is not empty, a line that reads as a key of its own does not.
+        $indent = 0;
+        while ($indent < $pos && ($code[$pos - $indent - 1] === ' ' || $code[$pos - $indent - 1] === "\t")) {
+            $indent++;
+        }
+        while (($code[$end] ?? '') === "\n") {
+            $depth = strspn($code, " \t", $end + 1);
+            $at = $end + 1 + $depth;
+            $first = $code[$at] ?? "\n";
+            if ($depth <= $indent || $first === "\n" || $first === "\r" || $first === '[') {
+                break;
+            }
+            $comment = $first === ';' || $first === '#';
+            if (! $comment && ! $empty && preg_match(self::INI_KEY_LIKE, $code, $match, 0, $at) === 1) {
+                break;
+            }
+            $out->write(TokenKind::Plain, substr($code, $end, $at - $end));
+            $end = $comment ? $this->restOfLine($code, $at, $out, TokenKind::Comment) : $this->iniValue($code, $at, false, $out);
         }
 
-        $value = rtrim(substr($code, $start, strcspn($code, "\n", $start)), " \t\r");
-        if ($value !== '') {
-            $out->write($close >= 0 ? TokenKind::String : $this->iniValueKind($value), $value);
-        }
-
-        return $this->restOfLine($code, $start + strlen($value), $out, TokenKind::Plain);
+        return $end;
     }
 
-    /** A whole INI value is a number or a boolean word; anything else, quoted or not, is a string. */
-    private function iniValueKind(string $value): TokenKind
+    /**
+     * The offset of the separator of the key at $pos, or -1 when its line has none.
+     * It is the first `=` or `:`, except that a colon inside a key (`core:name = x`)
+     * gives way to the `=` after it.
+     */
+    private function iniSeparator(string $code, int $pos): int
     {
-        if (strlen($value) > self::MAX_LITERAL) {
-            return TokenKind::String;
+        $separator = $pos + strcspn($code, "=:\n", $pos);
+        $char = $code[$separator] ?? "\n";
+        if ($char === "\n") {
+            return -1;
         }
-        if (array_key_exists(strtolower($value), self::INI_CONSTANTS)) {
-            return TokenKind::Constant;
+        if ($char === ':' && ! str_contains(" \t\r\n", $code[$separator + 1] ?? "\n")) {
+            $rest = strcspn($code, "=\n", $separator);
+            if (($code[$separator + $rest] ?? "\n") === '=' && strpbrk(rtrim(substr($code, $separator, $rest), " \t"), " \t") === false) {
+                return $separator + $rest;
+            }
         }
 
-        return preg_match(self::INI_NUMBER, $value) === 1 ? TokenKind::Number : TokenKind::String;
+        return $separator;
+    }
+
+    /** A section header: `[name]`, git's `[name "subsection"]`, EditorConfig's `[*.{js,ts}]`. */
+    private function iniHeader(string $code, int $pos, Renderer $out): int
+    {
+        $line = substr($code, $pos, strcspn($code, "\n", $pos));
+        // The last bracket closes it, so a glob may hold brackets of its own: `[*.[ch]]`.
+        $close = strrpos($line, ']');
+        if ($close === false) {
+            return $this->restOfLine($code, $pos, $out, TokenKind::Plain);
+        }
+
+        $out->write(TokenKind::Punctuation, '[');
+        $inner = substr($line, 1, $close - 1);
+        $quote = strpos($inner, '"');
+        if ($quote !== false && $quote > 0 && str_ends_with($inner, '"') && strlen($inner) > ($quote + 1)) {
+            $name = rtrim(substr($inner, 0, $quote), " \t");
+            if ($name !== '') {
+                $out->write(TokenKind::Type, $name);
+            }
+            if (strlen($name) < $quote) {
+                $out->write(TokenKind::Plain, substr($inner, strlen($name), $quote - strlen($name)));
+            }
+            $out->write(TokenKind::String, substr($inner, $quote));
+        } elseif ($inner !== '') {
+            $out->write(TokenKind::Type, $inner);
+        }
+        $out->write(TokenKind::Punctuation, ']');
+
+        return $this->iniTail($code, $pos + $close + 1, $out);
+    }
+
+    /** What may follow a header or a key without a value: blanks, then a comment or plain text. */
+    private function iniTail(string $code, int $pos, Renderer $out): int
+    {
+        $pos = $this->blank($code, $pos, $out);
+        $char = $code[$pos] ?? "\n";
+
+        return $this->restOfLine($code, $pos, $out, $char === ';' || $char === '#' ? TokenKind::Comment : TokenKind::Plain);
+    }
+
+    /**
+     * A value from $pos to the end of its line: quoted strings, value text with its
+     * references, and a comment where `;` or `# ` follows a blank. A backslash that
+     * ends the line carries the value onto the next one when that line is indented.
+     * A value that is one piece of text may be a number, a boolean word or an
+     * expression of constants ($whole); a continuation line never is.
+     */
+    private function iniValue(string $code, int $pos, bool $whole, Renderer $out): int
+    {
+        /** @var list<array{TokenKind, string}> $runs */
+        $runs = [];
+        // Kind null marks value text that has not been classified yet.
+        $pieces = [];
+        $i = $pos;
+        $from = $pos;
+        $comment = false;
+        // A quote that did not close on this line: no later one of its kind will either.
+        $open = '';
+        while (true) {
+            $i += strcspn($code, "\"';#\n", $i);
+            $char = $code[$i] ?? "\n";
+            if ($char === "\n") {
+                $tail = $i - ($i > $from && $code[$i - 1] === "\r" ? 1 : 0);
+                $continues = $tail > $from && $code[$tail - 1] === '\\' && ($code[$tail - 2] ?? '') !== '\\' && str_contains(" \t", $code[$i + 1] ?? "\n");
+                if (! $continues) {
+                    break;
+                }
+                $pieces[] = [null, substr($code, $from, $tail - 1 - $from)];
+                $pieces[] = [TokenKind::StringEscape, '\\'];
+                $next = $i + 1 + strspn($code, " \t", $i + 1);
+                $pieces[] = [TokenKind::Plain, substr($code, $tail, $next - $tail)];
+                $i = $next;
+                $from = $next;
+                $whole = false;
+                continue;
+            }
+            if ($char === '"' || $char === "'") {
+                $end = str_contains($open, $char) ? -1 : $this->quoteEnd($code, $i);
+                if ($end < 0) {
+                    $open .= $char;
+                    $i++;
+                    continue;
+                }
+                $pieces[] = [null, substr($code, $from, $i - $from)];
+                $pieces[] = [$char === '"' ? TokenKind::String : TokenKind::AttributeValue, substr($code, $i, $end - $i)];
+                $i = $end;
+                $from = $end;
+                continue;
+            }
+            // `;` or `#` after a blank, or opening the value — but `#fff` is a value.
+            $before = $i === $pos || $code[$i - 1] === ' ' || $code[$i - 1] === "\t";
+            if ($before && ($char === ';' || str_contains(" \t\r\n", $code[$i + 1] ?? "\n"))) {
+                $comment = true;
+                break;
+            }
+            $i++;
+        }
+
+        $text = substr($code, $from, $i - $from);
+        $trimmed = rtrim($text, " \t\r");
+        $pieces[] = [null, $trimmed];
+        $pieces = array_values(array_filter($pieces, static fn (array $piece): bool => $piece[1] !== ''));
+
+        if ($whole && count($pieces) === 1 && $pieces[0][0] === null && strlen($trimmed) <= self::MAX_LITERAL) {
+            $runs = $this->iniLiteral($trimmed);
+        }
+        if ($runs === []) {
+            foreach ($pieces as [$kind, $piece]) {
+                if ($kind === TokenKind::Plain || $kind === TokenKind::StringEscape) {
+                    $runs[] = [$kind, $piece];
+                    continue;
+                }
+                // AttributeValue stands in for a single-quoted string, which is raw.
+                $parts = $kind === TokenKind::AttributeValue
+                    ? [$piece]
+                    : preg_split($kind === null ? self::INI_REFERENCE : self::INI_QUOTED, $piece, -1, PREG_SPLIT_DELIM_CAPTURE);
+                foreach ($parts ?: [$piece] as $index => $part) {
+                    if ($part === '') {
+                        continue;
+                    }
+                    $partKind = match (true) {
+                        ($index % 2) === 0 => TokenKind::String,
+                        $part[0] === '\\' => TokenKind::StringEscape,
+                        default => TokenKind::Variable,
+                    };
+                    $last = count($runs) - 1;
+                    if ($last >= 0 && $runs[$last][0] === $partKind) {
+                        $runs[$last][1] .= $part;
+                        continue;
+                    }
+                    $runs[] = [$partKind, $part];
+                }
+            }
+        }
+        foreach ($runs as [$kind, $run]) {
+            $out->write($kind, $run);
+        }
+        if (strlen($trimmed) < strlen($text)) {
+            $out->write(TokenKind::Plain, substr($text, strlen($trimmed)));
+        }
+
+        return $comment ? $this->restOfLine($code, $i, $out, TokenKind::Comment) : $i;
+    }
+
+    /**
+     * The runs of a value that is a literal as a whole: a boolean word, a number, or
+     * an expression of constants. Empty when it is none of these.
+     *
+     * @return list<array{TokenKind, string}>
+     */
+    private function iniLiteral(string $value): array
+    {
+        if (array_key_exists(strtolower($value), self::INI_CONSTANTS)) {
+            return [[TokenKind::Constant, $value]];
+        }
+        if (preg_match(self::INI_NUMBER, $value) === 1) {
+            return [[TokenKind::Number, $value]];
+        }
+        if (preg_match(self::INI_EXPRESSION, $value) !== 1) {
+            return [];
+        }
+
+        $runs = [];
+        foreach (preg_split('/([A-Z][A-Z0-9_]*|[()]| +)/', $value, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+            $runs[] = [
+                match (true) {
+                    $part[0] === ' ' => TokenKind::Plain,
+                    $part === '(', $part === ')' => TokenKind::Punctuation,
+                    $part[0] >= 'A' && $part[0] <= 'Z' => TokenKind::Constant,
+                    default => TokenKind::Operator,
+                },
+                $part,
+            ];
+        }
+
+        return $runs;
     }
 
     /**

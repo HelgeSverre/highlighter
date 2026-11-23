@@ -166,6 +166,8 @@ Fixed on `main`, each with tests; fuzz and timing harnesses re-run clean.
 
 - **Limits of the new languages, closed.** Six more `GrammarConfig` options: `interpolatedNames` (Kotlin and Dart `"$name"`), an `interpolation` opener may end with `(` (Swift `"\\(x)"`), `stringPrefixes` accepts `$` and `@` (C# `$"{x}"`, `@"C:\\dir"`, which may span lines), `heredocs` (Ruby and HCL: the opener is a string, the rest of its line is code, the body interpolates unless its identifier is single-quoted, several openers on a line queue their bodies), `percentLiterals` (Ruby `%w[…]`, `%i(…)`, `%q{…}`, `%r{…}`, `%(…)` with nesting brackets), `typedefs` and `typeSuffixes` (C and C++: names declared by `typedef` and `using x =` are types wherever they appear, and so is any name ending in `_t`), and `nestedComments` (Rust, Swift, Kotlin, Dart). In the hand-written lexers: a Dockerfile heredoc opener inside quotes is text; a Makefile target-specific assignment (`prog: CFLAGS += -g`) is read as an assignment, `\\#` is not a comment and neither is `#` inside `$(…)`; an unclosed TOML array stops at the next key or table header; an INI value in quotes is one string.
 
+- **INI, read as it is written in practice.** There is no INI specification, so `KeyValueLexer` reads the union of the common dialects (php.ini, Python configparser, git config, systemd units, EditorConfig, my.cnf, Java properties): inline comments after a blank (`#fff` stays a value), `[section "subsection"]` and glob headers (`[*.[ch]]`), keys without a value, quoted strings anywhere in a value with `\\"` and `\\\\` as escapes, `${NAME}`, `$NAME` and `%(name)s` references, values continued on deeper-indented lines or after a trailing backslash, `!include`, numbers with units (`256M`, `30s`) and constant expressions (`E_ALL & ~E_DEPRECATED`).
+
 ### Unresolved
 
 | Item                                                                                 | Impact                                                                                     | Why left                                                                                                                                                |
@@ -184,7 +186,8 @@ Not a gap: `SpanRenderer` fed directly emits no empty last line for a trailing n
 | Ruby, HCL: an unquoted heredoc identifier without `-` or `~` must be upper case | `<<eos` is read as a shift | `x <<y` is a shift far more often |
 | Dockerfile: only quoting hides a heredoc opener | `<<EOF` inside `$(…)` or after a shell `#` still opens a heredoc | the instruction is scanned before the shell reads it |
 | Makefile: an assignment after a static-pattern colon is a rule | in `a: %.o: X = 1` the assignment is plain | only the first colon is examined |
-| INI: text after a quoted value is a string | in `name = "a" ; note` the note is not a comment | inline comments are not part of the INI flavor read here |
+| INI has no specification; the reader takes the common ground of its dialects | a `;` after a blank starts a comment, which Samba and systemd read as value text; a deeper-indented line continues a value, which only configparser does | php.ini, git config and my.cnf comment that way, and no dialect that lacks the rule relies on its absence in practice |
+| INI: a backslash continues a value only onto an indented line | a Java properties value continued on an unindented line ends at the backslash | a Windows path that ends in a backslash (`dir = C:\logs\`) must not swallow the next key |
 | C#: format specifiers in an interpolation are code | in `{total:N2}` the `N2` is colored as a type | the specifier is read with the expression |
 
 ## Sweep B — module depth

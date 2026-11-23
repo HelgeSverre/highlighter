@@ -155,9 +155,9 @@ test('toml tokenizes', function (string $code, string $expected) {
 test('ini tokenizes', function (string $code, string $expected) {
     expect(kv_tokens(KeyValueFlavor::Ini, $code))->toBe($expected);
 })->with([
-    'a comment starts a line with ; or #; after a value they are part of it' => [
+    'a comment starts a line with ; or #, or follows a value after a blank' => [
         "; one\n  # two\nkey = a ; b # c",
-        'comment:; one | comment:# two | property:key | operator:= | string:a ; b # c',
+        'comment:; one | comment:# two | property:key | operator:= | string:a | comment:; b # c',
     ],
     'a section header: brackets are punctuation, the name is a type' => [
         "[database]\n[a b.c]",
@@ -175,21 +175,53 @@ test('ini tokenizes', function (string $code, string $expected) {
         "a = true\nb = OFF\nc = Yes\nd = no\ne = null\nf = on\ng = False\nh = nope\ni = true story",
         'property:a | operator:= | constant:true | property:b | operator:= | constant:OFF | property:c | operator:= | constant:Yes | property:d | operator:= | constant:no | property:e | operator:= | constant:null | property:f | operator:= | constant:on | property:g | operator:= | constant:False | property:h | operator:= | string:nope | property:i | operator:= | string:true story',
     ],
-    'an unclosed section, a separator with no key and a bare word are plain lines' => [
-        "[open\n= x\n: y\nword\n[ok]",
+    'an unclosed section, a separator with no key and a line of several words are plain lines' => [
+        "[open\n= x\n: y\ntwo words\n[ok]",
         'punctuation:[ | type:ok | punctuation:]',
     ],
     'a key with no value, and an unterminated quote, which is still a string' => [
         "key =\nk = 'open",
         'property:key | operator:= | property:k | operator:= | string:\'open',
     ],
-    'a quoted string that opens the value is one string, comment characters and all; the rest is value text' => [
+    'a quoted string keeps its comment characters; an escaped quote or backslash in double quotes is an escape' => [
         "name = \"a ; b\" ; note\npath = 'x # y'\ns = \"say \\\"hi\\\" ; ok\" tail\nn = \"5\" 7\ne = \"\"",
-        'property:name | operator:= | string:"a ; b" | string:; note | property:path | operator:= | string:\'x # y\' | property:s | operator:= | string:"say \"hi\" ; ok" | string:tail | property:n | operator:= | string:"5" | string:7 | property:e | operator:= | string:""',
+        'property:name | operator:= | string:"a ; b" | comment:; note | property:path | operator:= | string:\'x # y\' | property:s | operator:= | string:"say  | string-escape:\" | string:hi | string-escape:\" | string: ; ok" tail | property:n | operator:= | string:"5" 7 | property:e | operator:= | string:""',
     ],
-    'a quote that is not closed on its line, or does not open the value, is read as before' => [
+    'a quote that is not closed on its line is value text; a Windows path in quotes has no escapes' => [
         "a = \"open ; x\nb = 'open # y\nc = x \"q ; r\" z\nd = \"C:\\dir\\\"",
-        'property:a | operator:= | string:"open ; x | property:b | operator:= | string:\'open # y | property:c | operator:= | string:x "q ; r" z | property:d | operator:= | string:"C:\dir\"',
+        'property:a | operator:= | string:"open | comment:; x | property:b | operator:= | string:\'open | comment:# y | property:c | operator:= | string:x "q ; r" z | property:d | operator:= | string:"C:\dir\"',
+    ],
+    'an inline comment needs a blank before it; a hash also needs one after it' => [
+        "a = b;c\nb = x ;c\nc = #fff\nd = x #y\ne = x # y\nf = ; none\ng = # none\nh = a;b # c",
+        'property:a | operator:= | string:b;c | property:b | operator:= | string:x | comment:;c | property:c | operator:= | string:#fff | property:d | operator:= | string:x #y | property:e | operator:= | string:x | comment:# y | property:f | operator:= | comment:; none | property:g | operator:= | comment:# none | property:h | operator:= | string:a;b | comment:# c',
+    ],
+    'numbers with a size, time or percent unit; a constant expression; a single constant with an underscore' => [
+        "a = 128M\nb = 1.5GB\nc = 30s\nd = 5 min\ne = 50%\nf = 12 monkeys\ng = E_ALL & ~E_NOTICE\nh = LC_ALL\ni = README\nj = (A | B) ^ C\nk = none",
+        'property:a | operator:= | number:128M | property:b | operator:= | number:1.5GB | property:c | operator:= | number:30s | property:d | operator:= | number:5 min | property:e | operator:= | number:50% | property:f | operator:= | string:12 monkeys | property:g | operator:= | constant:E_ALL | operator:& | operator:~ | constant:E_NOTICE | property:h | operator:= | constant:LC_ALL | property:i | operator:= | string:README | property:j | operator:= | punctuation:( | constant:A | operator:| | constant:B | punctuation:) | operator:^ | constant:C | property:k | operator:= | constant:none',
+    ],
+    'references in value text and double quotes, not in single quotes' => [
+        "a = \${HOME}/x\nb = %(base)s/lib\nc = \"\$USER \${a.b}\"\nd = '\${raw}'\ne = pa\$word 100% \$x",
+        'property:a | operator:= | variable:${HOME} | string:/x | property:b | operator:= | variable:%(base)s | string:/lib | property:c | operator:= | string:" | variable:$USER | string:  | variable:${a.b} | string:" | property:d | operator:= | string:\'${raw}\' | property:e | operator:= | string:pa$word 100% $x',
+    ],
+    'section headers: a subsection, a glob with brackets, a comment after it' => [
+        "[remote \"origin\"]\n[*.[ch]]\n[*.{js,ts}]\n[core] ; c\n[a] tail\n[\"q\"]",
+        'punctuation:[ | type:remote | string:"origin" | punctuation:] | punctuation:[ | type:*.[ch] | punctuation:] | punctuation:[ | type:*.{js,ts} | punctuation:] | punctuation:[ | type:core | punctuation:] | comment:; c | punctuation:[ | type:a | punctuation:] | punctuation:[ | type:"q" | punctuation:]',
+    ],
+    'a key without a value, alone or before a comment; my.cnf includes; a properties comment' => [
+        "skip-networking\nquick # fast\n!include /etc/my.cnf.d\n!includedir /etc/conf.d ; all\n! a comment",
+        'property:skip-networking | property:quick | comment:# fast | keyword:!include | string:/etc/my.cnf.d | keyword:!includedir | string:/etc/conf.d | comment:; all | comment:! a comment',
+    ],
+    'a colon inside a key gives way to the equals sign after it' => [
+        "core:name = x\na:b=c\nhost: a=b\ncmd:run --a=b\nport:587",
+        'property:core:name | operator:= | string:x | property:a:b | operator:= | string:c | property:host | operator:: | string:a=b | property:cmd | operator:: | string:run --a=b | property:port | operator:: | number:587',
+    ],
+    'deeper-indented lines continue a value; a line that reads as a key ends a value that is not empty' => [
+        "deps =\n    requests>=2.0\n    name==1.0  # pinned\n    # note\n    key = value\nnext = 1\ntext = one\n  two\n  three = 3\n[s]\n\ta = 1\n\tb = 2",
+        'property:deps | operator:= | string:requests>=2.0 | string:name==1.0 | comment:# pinned | comment:# note | string:key = value | property:next | operator:= | number:1 | property:text | operator:= | string:one | string:two | property:three | operator:= | number:3 | punctuation:[ | type:s | punctuation:] | property:a | operator:= | number:1 | property:b | operator:= | number:2',
+    ],
+    'a backslash at the end of a line continues the value when the next line is indented' => [
+        "run = a \\\n    b \\\n    c\ndir = C:\\logs\\\nnext = 1\nesc = a \\\\\n  b",
+        'property:run | operator:= | string:a  | string-escape:\\ | string:b  | string-escape:\\ | string:c | property:dir | operator:= | string:C:\\logs\\ | property:next | operator:= | number:1 | property:esc | operator:= | string:a \\\\ | string:b',
     ],
 ]);
 
@@ -252,11 +284,10 @@ test('blanks at the end of a value stay outside its token', function () {
         'plain: ',
         'string:"b ; c"',
         'plain:  ',
-        'string:; d',
-        "plain: \r",
+        "comment:; d \r",
         "plain:\n",
     ]);
-    expect($texts(KeyValueFlavor::Ini, "a = 'b' \r\n"))->toBe(['property:a', 'plain: ', 'operator:=', 'plain: ', "string:'b'", 'plain: ', "plain:\r", "plain:\n"]);
+    expect($texts(KeyValueFlavor::Ini, "a = 'b' \r\n"))->toBe(['property:a', 'plain: ', 'operator:=', 'plain: ', "string:'b'", "plain: \r", "plain:\n"]);
     expect($texts(KeyValueFlavor::Env, "A=b c \r\n"))->toBe(['variable:A', 'operator:=', 'string:b c', "plain: \r", "plain:\n"]);
     expect($texts(KeyValueFlavor::Env, 'A=b  # c'))->toBe(['variable:A', 'operator:=', 'string:b', 'plain:  ', 'comment:# c']);
 });
@@ -395,6 +426,16 @@ test('adversarial input scales linearly', function (KeyValueFlavor $flavor, stri
     'ini: quotes in a value' => [KeyValueFlavor::Ini, 'a="'],
     'ini: quoted values, a line each' => [KeyValueFlavor::Ini, "a=\"x\" ; y\n"],
     'ini: escaped quotes in a quoted value' => [KeyValueFlavor::Ini, '\\"', 'a="'],
+    'ini: unclosed quotes of both kinds' => [KeyValueFlavor::Ini, '"\'', 'a='],
+    'ini: unclosed references' => [KeyValueFlavor::Ini, '${', 'a='],
+    'ini: unclosed percent references' => [KeyValueFlavor::Ini, '%(a', 'a='],
+    'ini: comment candidates without a blank' => [KeyValueFlavor::Ini, ';#', 'a=x'],
+    'ini: continuation lines' => [KeyValueFlavor::Ini, "\n  x", 'a='],
+    'ini: backslash continuations' => [KeyValueFlavor::Ini, "x \\\n  ", 'a='],
+    'ini: indented keys' => [KeyValueFlavor::Ini, "\n  a = b"],
+    'ini: brackets in a header' => [KeyValueFlavor::Ini, '[]'],
+    'ini: colons before an equals sign' => [KeyValueFlavor::Ini, 'a:'],
+    'ini: constant expressions' => [KeyValueFlavor::Ini, 'A & ', 'a='],
     'env: unclosed variable braces' => [KeyValueFlavor::Env, '${a'],
     'env: unclosed variable braces in a quoted value' => [KeyValueFlavor::Env, 'A="${a'],
     'env: dollar signs' => [KeyValueFlavor::Env, 'A=$'],
