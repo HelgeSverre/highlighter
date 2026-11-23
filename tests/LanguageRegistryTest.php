@@ -119,7 +119,7 @@ test('re-registering an id replaces its grammar for every alias', function () {
     $registry->register('js', grammar_of(TokenKind::Comment));
     $highlighter = new Highlighter($registry);
 
-    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(57);
+    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(58);
 });
 
 test('diff-<language> is a diff read in that language, for every language but diff itself', function () {
@@ -194,4 +194,19 @@ test('an alias that names an existing language replaces it, with its aliases and
         ->toBe('<span class="hl-type">x</span>')
         ->and($registry->detect('a.mts'))
         ->toBe('typescript');
+});
+
+test('text is plain text: one run, under the names people write for it, and no reason to stop colouring a heredoc', function () {
+    $highlighter = new Highlighter();
+
+    expect($highlighter->highlight('if (true) "x" 1', 'text'))
+        ->toBe('if (true) &quot;x&quot; 1')
+        ->and($highlighter->languages()->idOf('plaintext'))
+        ->toBe('text')
+        ->and($highlighter->languages()->idOf('txt'))
+        ->toBe('text')
+        ->and($highlighter->languages()->detect('deploy.log'))
+        ->toBe('text')
+        ->and($highlighter->highlight("<?php \$a = <<<TEXT\nhello\nTEXT;", 'php'))
+        ->toContain('<span class="hl-string">');
 });

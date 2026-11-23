@@ -55,7 +55,9 @@ final class EmbeddedCode
         self::$grammars ??= new WeakMap();
         $known = self::$grammars[$languages] ?? [];
         if (! array_key_exists($name, $known)) {
-            $known[$name] = $languages->tryGet($name) ?? false;
+            // Plain text is no reason to stop colouring a string as a string.
+            $grammar = $languages->tryGet($name);
+            $known[$name] = $grammar === null || $grammar instanceof PlainLexer ? false : $grammar;
             self::$grammars[$languages] = $known;
         }
 

@@ -28,6 +28,7 @@ use HelgeSverre\Highlighter\Grammar\MarkupLexer;
 use HelgeSverre\Highlighter\Grammar\NginxLexer;
 use HelgeSverre\Highlighter\Grammar\NixLexer;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
+use HelgeSverre\Highlighter\Grammar\PlainLexer;
 use HelgeSverre\Highlighter\Grammar\PowerShellLexer;
 use HelgeSverre\Highlighter\Grammar\RegexLexer;
 use HelgeSverre\Highlighter\Grammar\RLexer;
@@ -137,6 +138,7 @@ final class LanguageRegistry
         $this->register('scala', fn () => new KeywordGrammar(Configs::scala(), $this), ['sc'], ['scala', 'sc']);
         $this->register('nix', static fn () => new NixLexer(), [], ['nix']);
         $this->register('latex', static fn () => new LatexLexer(), ['tex'], ['tex', 'ltx', 'sty', 'cls']);
+        $this->register('text', static fn () => new PlainLexer(), ['plain', 'plaintext', 'txt'], ['txt', 'text', 'log']);
     }
 
     /**

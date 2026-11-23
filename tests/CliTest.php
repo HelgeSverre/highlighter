@@ -50,7 +50,7 @@ test('cli: --list and --help name every language, renderer and theme', function 
         ->toBe([0, 0])
         ->and($list)
         ->toBe(
-            "Languages:\n  php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex\nRenderers:\n  ansi, span, font, json, svg, png\nThemes:\n  github-dark, github-light, classic, auto\n",
+            "Languages:\n  php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex, text\nRenderers:\n  ansi, span, font, json, svg, png\nThemes:\n  github-dark, github-light, classic, auto\n",
         )
         ->and($help)
         ->toContain('github-dark, github-light, classic, auto', 'ansi, span, font, json, svg, png', '--color=<when>')

@@ -71,6 +71,7 @@ const EXAMPLE_EXT = [
     'scala' => 'scala',
     'nix' => 'nix',
     'latex' => 'tex',
+    'text' => 'txt',
 ];
 
 const RENDERERS = [

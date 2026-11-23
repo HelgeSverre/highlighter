@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Bridge;
 
-use HelgeSverre\Highlighter\Grammar\Grammar;
+use HelgeSverre\Highlighter\Grammar\PlainLexer;
 use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
-use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\Support\Source;
 use HelgeSverre\Highlighter\Theme\Theme;
 use HelgeSverre\Highlighter\Theme\Themes;
-use HelgeSverre\Highlighter\TokenKind;
 use NoDiscard;
-use Override;
 
 /**
  * What the framework bridges share: a {@see Highlighter}, default options from the
@@ -106,15 +103,7 @@ final class CodeBlocks
     {
         if ($this->plain === null) {
             $languages = new LanguageRegistry();
-            $languages->register('text', new class implements Grammar {
-                #[Override]
-                public function tokenize(string $code, Renderer $out): void
-                {
-                    if ($code !== '') {
-                        $out->write(TokenKind::Plain, $code);
-                    }
-                }
-            });
+            $languages->register('text', new PlainLexer());
             $this->plain = new Highlighter($languages, $this->highlighter->theme());
         }
 

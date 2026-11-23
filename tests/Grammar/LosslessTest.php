@@ -204,7 +204,8 @@ test('every language is lossless on every sample and hostile input', function ()
 test('every built-in language has a sample that produces highlighted tokens', function (string $language, string $sample) {
     $kinds = array_unique(array_map(static fn (Token $run) => $run->kind->value, new Highlighter()->tokens($sample, $language)));
 
-    expect(count($kinds))->toBeGreaterThanOrEqual(5);
+    // Plain text is the one language with nothing to highlight.
+    expect(count($kinds))->toBeGreaterThanOrEqual($language === 'text' ? 1 : 5);
 })->with(static fn () => array_map(static fn (string $id, string $sample) => [$id, $sample], array_keys(samples()), samples()));
 
 test('the built-in languages are exactly the documented set', function () {

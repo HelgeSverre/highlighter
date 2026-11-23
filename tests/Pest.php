@@ -133,6 +133,7 @@ function samples(): array
         'scala' => 'scala',
         'nix' => 'nix',
         'latex' => 'tex',
+        'text' => 'txt',
     ];
 
     return array_map(static fn (string $extension): string => (string) file_get_contents(dirname(__DIR__) . '/examples/sample.' . $extension), $files);

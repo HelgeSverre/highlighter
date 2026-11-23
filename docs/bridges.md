@@ -55,7 +55,7 @@ What only a developer can get wrong still throws `HelgeSverre\Highlighter\Bridge
 
 Options set once (in a constructor or a config file) apply to every block, and a block's own options win. They are checked strictly when they are set, strings included, so a typo in configuration fails at once: `BlockOptions::validate()` does this for the bridges.
 
-A language the highlighter does not know renders as plain, escaped text in the same block markup, with `data-lang="text"`, rather than failing the page, since in a template the language often comes from content. The exception is CommonMark, which hands such a block back to CommonMark's own renderer.
+A language the highlighter does not know renders as plain, escaped text in the same block markup, as the `text` language (`data-lang="text"`), rather than failing the page, since in a template the language often comes from content. The exception is CommonMark, which hands such a block back to CommonMark's own renderer.
 
 `Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true])`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`. `->withTheme($theme)` gives the same blocks, default options included, in another theme.
 

@@ -1,0 +1,7 @@
+Deploy log, 2026-11-23
+
+  12:01  build started
+  12:03  412 tests passed
+  12:04  released v1.4.0 to production
+
+Nothing here is code: no keywords, "strings" or 123 numbers are coloured.
