@@ -85,10 +85,11 @@ test('an opener that is never closed keeps its depth class', function () {
     expect(bracket_depths(bracket_block('f(a, [b', 'js')))->toBe('1:( 2:[');
 });
 
-test('brackets inside strings, comments and regexes are other token kinds and stay uncoloured', function () {
+test('brackets inside strings and comments are other token kinds and stay uncoloured, while a regex literal pairs its own', function () {
     $html = bracket_block("f('(', \"[\", /[(]/, `{`) // )\n/* } */", 'js');
 
-    expect(bracket_depths($html))->toBe('1:( 1:)');
+    // The class of the regex is a bracket pair of the pattern; the `(` inside it is a literal.
+    expect(bracket_depths($html))->toBe('1:( 2:[ 2:] 1:)');
 });
 
 test('a punctuation run that holds a bracket among other characters is split, the rest keeping its own run', function () {

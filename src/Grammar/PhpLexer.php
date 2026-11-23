@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -12,6 +13,7 @@ use function array_shift;
 use function count;
 use function in_array;
 use function is_array;
+use function ltrim;
 use function preg_match;
 use function preg_match_all;
 use function restore_error_handler;
@@ -19,7 +21,9 @@ use function set_error_handler;
 use function str_contains;
 use function strcspn;
 use function strlen;
+use function strpos;
 use function strrchr;
+use function strrpos;
 use function strspn;
 use function strtolower;
 use function substr;
@@ -72,6 +76,10 @@ use const T_WHITESPACE;
  * Snippets without an open tag are tokenized as if prefixed with `<?php`, so you
  * can highlight a bare function body. Tokenizing is lenient (no parse step), so
  * partial/invalid code still highlights.
+ *
+ * Given the registry, a heredoc or nowdoc whose label names a language
+ * (`<<<SQL`, `<<<'HTML'`) is read as that language, its interpolations as PHP,
+ * and so is the pattern in the first argument of a `preg_*` call: see {@see EmbeddedCode}.
  */
 final class PhpLexer implements Grammar
 {
@@ -85,6 +93,29 @@ final class PhpLexer implements Grammar
 
     /** The tokens the loop writes itself, or not at all. */
     private const array RARE = [T_COMMENT => true, T_DOC_COMMENT => true, T_ENCAPSED_AND_WHITESPACE => true];
+
+    /** With the registry, the strings may hold code too. */
+    private const array RARE_EMBEDDING = self::RARE + [T_START_HEREDOC => true, T_CONSTANT_ENCAPSED_STRING => true];
+
+    /** The functions whose first argument is a pattern. `preg_quote` takes text, and `preg_replace_callback_array` an array. */
+    private const array PATTERN_FUNCTIONS = [
+        'preg_match' => true,
+        'preg_match_all' => true,
+        'preg_replace' => true,
+        'preg_replace_callback' => true,
+        'preg_filter' => true,
+        'preg_split' => true,
+        'preg_grep' => true,
+    ];
+
+    /** The closing delimiter of a pattern, by its opening one where the two differ. */
+    private const array BRACKET_DELIMITERS = ['(' => ')', '[' => ']', '{' => '}', '<' => '>'];
+
+    /** What may delimit a pattern: any byte but a letter, a digit, a backslash and whitespace. */
+    private const string DELIMITER_BYTES = '/#~!@%|+,;:=`-_^*&.?(){}[]<>\'"';
+
+    /** @var array<int, true> */
+    private readonly array $rare;
 
     /** How many more tokens the reads of parameter lists may look at in this input. */
     private int $budget = 0;
@@ -109,7 +140,24 @@ final class PhpLexer implements Grammar
         'null' => true,
     ];
 
+    public function __construct(
+        private readonly ?LanguageRegistry $languages = null,
+    ) {
+        $this->rare = $languages === null ? self::RARE : self::RARE_EMBEDDING;
+    }
+
     public function tokenize(string $code, Renderer $out): void
+    {
+        // A heredoc of PHP inside PHP comes back to this instance.
+        $outer = $this->budget;
+        try {
+            $this->tokenizeCode($code, $out);
+        } finally {
+            $this->budget = $outer;
+        }
+    }
+
+    private function tokenizeCode(string $code, Renderer $out): void
     {
         $prepended = ! $this->hasOpenTag($code);
         $tokens = $this->lexTemplate($prepended ? '<?php ' . $code : $code);
@@ -121,16 +169,26 @@ final class PhpLexer implements Grammar
 
         $count = count($tokens);
         $this->budget = (4 * $count) + 4096;
+        $rare = $this->rare;
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
-                // One test for the rare tokens: comments, and the empty string the engine emits inside "$a[ 1]".
-                if (array_key_exists($token[0], self::RARE)) {
-                    if ($token[0] !== T_ENCAPSED_AND_WHITESPACE) {
-                        CommentScan::write($out, $token[1], $token[0] === T_DOC_COMMENT ? TokenKind::DocComment : TokenKind::Comment, DocDialect::PhpDoc);
+                // One test for the rare tokens: comments, strings that may hold code, and the empty string the engine emits inside "$a[ 1]".
+                if (array_key_exists($token[0], $rare)) {
+                    $id = $token[0];
+                    if ($id === T_COMMENT || $id === T_DOC_COMMENT) {
+                        CommentScan::write($out, $token[1], $id === T_DOC_COMMENT ? TokenKind::DocComment : TokenKind::Comment, DocDialect::PhpDoc);
                         continue;
                     }
-                    if ($token[1] === '') {
+                    if ($id === T_START_HEREDOC) {
+                        $i = $this->heredoc($tokens, $i, $count, $out);
+                        continue;
+                    }
+                    if ($id === T_CONSTANT_ENCAPSED_STRING) {
+                        if (($tokens[$i - 1] ?? null) === '(' && $this->pattern($tokens, $i, $out)) {
+                            continue;
+                        }
+                    } elseif ($token[1] === '') {
                         continue;
                     }
                 }
@@ -140,6 +198,96 @@ final class PhpLexer implements Grammar
                 $out->write($this->classifyLiteral($token), $token);
             }
         }
+    }
+
+    /**
+     * A heredoc from its opener at $index: as a string, or, when its label names a
+     * language, with its body read as that language and its interpolations as PHP.
+     * Returns the index of its last body token, so the closing label is the loop's.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function heredoc(array &$tokens, int $index, int $count, Renderer $out): int
+    {
+        $opener = $tokens[$index];
+        $out->write(TokenKind::String, $opener[1]);
+        // `<<<SQL`, `<<<"SQL"`, `<<<'SQL'`, `b<<<SQL`, each with the line break after it.
+        $label = substr($opener[1], (int) strpos($opener[1], '<<<') + 3);
+        $grammar = EmbeddedCode::grammar($this->languages, trim($label, "\"' \t\r\n"));
+        if ($grammar === null) {
+            return $index;
+        }
+
+        // The body: its text is the language's, every other token a hole of PHP.
+        $content = '';
+        $holes = [];
+        $last = $index;
+        for ($i = $index + 1; $i < $count; $i++) {
+            $token = $tokens[$i];
+            if (is_array($token) && $token[0] === T_END_HEREDOC) {
+                break;
+            }
+            $last = $i;
+            if (is_array($token) && $token[0] === T_ENCAPSED_AND_WHITESPACE) {
+                $content .= $token[1];
+                continue;
+            }
+            $text = is_array($token) ? $token[1] : $token;
+            if ($text === '') {
+                continue;
+            }
+            $kind = is_array($token) ? $this->classifyToken($token[0], $text, $tokens, $i) : $this->classifyLiteral($text);
+            $at = strlen($content);
+            $content .= $text;
+            $hole = count($holes) - 1;
+            // A hole is every token from one piece of text to the next: `{$a['b']}` is one.
+            if ($hole >= 0 && $holes[$hole][1] === $at) {
+                $holes[$hole][1] = strlen($content);
+                $holes[$hole][2][] = [$kind, $text];
+            } else {
+                $holes[] = [$at, strlen($content), [[$kind, $text]]];
+            }
+        }
+        EmbeddedCode::write($grammar, $content, 0, strlen($content), $out, $holes);
+
+        return $last;
+    }
+
+    /**
+     * The string at $index, directly after the `(` of a `preg_*` call, when it holds
+     * a delimited pattern (`'/\d+/i'`, `'#^a#'`, `'{x}'`): its quote, delimiters and
+     * modifiers as a string, the pattern between them as a regex. False when it is
+     * not one, and the loop writes it.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function pattern(array $tokens, int $index, Renderer $out): bool
+    {
+        $name = $tokens[$index - 2] ?? null;
+        if (! is_array($name) || ! array_key_exists(strtolower(ltrim($name[1], '\\')), self::PATTERN_FUNCTIONS)) {
+            return false;
+        }
+        $text = $tokens[$index][1];
+        $quote = $text[0];
+        $length = strlen($text);
+        $open = $text[1] ?? $quote;
+        if ($quote !== "'" && $quote !== '"' || $length < 4 || $open === $quote || strspn($open, self::DELIMITER_BYTES) === 0) {
+            return false;
+        }
+        $close = strrpos($text, self::BRACKET_DELIMITERS[$open] ?? $open, -2);
+        // The modifiers after the closing delimiter are letters, and nothing else stands there.
+        if ($close === false || $close < 2 || strspn($text, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', $close + 1) !== ($length - $close - 2)) {
+            return false;
+        }
+        $grammar = EmbeddedCode::grammar($this->languages, 'regex');
+        if ($grammar === null) {
+            return false;
+        }
+        $out->write(TokenKind::String, substr($text, 0, 2));
+        EmbeddedCode::write($grammar, $text, 2, $close, $out);
+        $out->write(TokenKind::String, substr($text, $close));
+
+        return true;
     }
 
     /**

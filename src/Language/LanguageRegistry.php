@@ -61,7 +61,7 @@ final class LanguageRegistry
 
     public function __construct()
     {
-        $this->register('php', static fn () => new PhpLexer(), ['php8'], ['php', 'phtml']);
+        $this->register('php', fn () => new PhpLexer($this), ['php8'], ['php', 'phtml']);
         // Passing $this lets templates, <script>/<style> bodies, fenced code blocks and
         // shell commands delegate to the language they contain.
         $this->register('blade', fn () => new BladeLexer($this), [], ['blade.php']);
@@ -70,9 +70,9 @@ final class LanguageRegistry
         $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
         $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
         $this->register('scss', static fn () => new KeywordGrammar(Configs::scss()), ['sass'], ['scss']);
-        $this->register('js', static fn () => new KeywordGrammar(Configs::javascript()), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
-        $this->register('ts', static fn () => new KeywordGrammar(Configs::typescript()), ['typescript'], ['ts', 'mts', 'cts']);
-        $this->register('jsx', static fn () => new KeywordGrammar(Configs::jsx()), ['tsx'], ['jsx', 'tsx']);
+        $this->register('js', fn () => new KeywordGrammar(Configs::javascript(), $this), ['javascript', 'node'], ['js', 'mjs', 'cjs']);
+        $this->register('ts', fn () => new KeywordGrammar(Configs::typescript(), $this), ['typescript'], ['ts', 'mts', 'cts']);
+        $this->register('jsx', fn () => new KeywordGrammar(Configs::jsx(), $this), ['tsx'], ['jsx', 'tsx']);
         $this->register('json', static fn () => new JsonLexer(), [], ['json']);
         $this->register('yaml', static fn () => new YamlLexer(), ['yml'], ['yaml', 'yml']);
         $this->register('toml', static fn () => new KeyValueLexer(KeyValueFlavor::Toml), [], ['toml']);
@@ -84,12 +84,12 @@ final class LanguageRegistry
         );
         $this->register('env', static fn () => new KeyValueLexer(KeyValueFlavor::Env), ['dotenv'], ['env'], ['env']);
         $this->register('markdown', fn () => new MarkdownLexer($this), ['md'], ['md', 'markdown', 'mdown', 'mkd']);
-        $this->register('python', static fn () => new KeywordGrammar(Configs::python()), ['py'], ['py', 'pyi', 'pyw']);
-        $this->register('ruby', static fn () => new KeywordGrammar(Configs::ruby()), ['rb'], ['rb', 'rake', 'gemspec'], ['gemfile', 'rakefile']);
-        $this->register('go', static fn () => new KeywordGrammar(Configs::go()), ['golang'], ['go']);
-        $this->register('rust', static fn () => new KeywordGrammar(Configs::rust()), ['rs'], ['rs']);
-        $this->register('java', static fn () => new KeywordGrammar(Configs::java()), [], ['java']);
-        $this->register('kotlin', static fn () => new KeywordGrammar(Configs::kotlin()), ['kt'], ['kt', 'kts']);
+        $this->register('python', fn () => new KeywordGrammar(Configs::python(), $this), ['py'], ['py', 'pyi', 'pyw']);
+        $this->register('ruby', fn () => new KeywordGrammar(Configs::ruby(), $this), ['rb'], ['rb', 'rake', 'gemspec'], ['gemfile', 'rakefile']);
+        $this->register('go', fn () => new KeywordGrammar(Configs::go(), $this), ['golang'], ['go']);
+        $this->register('rust', fn () => new KeywordGrammar(Configs::rust(), $this), ['rs'], ['rs']);
+        $this->register('java', fn () => new KeywordGrammar(Configs::java(), $this), [], ['java']);
+        $this->register('kotlin', fn () => new KeywordGrammar(Configs::kotlin(), $this), ['kt'], ['kt', 'kts']);
         $this->register('swift', static fn () => new KeywordGrammar(Configs::swift()), [], ['swift']);
         $this->register('c', static fn () => new KeywordGrammar(Configs::c()), ['h'], ['c', 'h']);
         $this->register('cpp', static fn () => new KeywordGrammar(Configs::cpp()), ['c++', 'cxx', 'cc'], ['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx']);
@@ -97,10 +97,10 @@ final class LanguageRegistry
         $this->register('lua', static fn () => new KeywordGrammar(Configs::lua()), [], ['lua']);
         $this->register('sql', static fn () => new KeywordGrammar(Configs::sql()), ['mysql', 'pgsql', 'postgres', 'sqlite'], ['sql']);
         $this->register('graphql', static fn () => new KeywordGrammar(Configs::graphql()), ['gql'], ['graphql', 'gql']);
-        $this->register('bash', static fn () => new ShellLexer(), ['sh', 'shell', 'zsh'], ['sh', 'bash', 'zsh']);
+        $this->register('bash', fn () => new ShellLexer($this), ['sh', 'shell', 'zsh'], ['sh', 'bash', 'zsh']);
         $this->register('dockerfile', fn () => new DockerfileLexer($this), ['docker', 'containerfile'], ['dockerfile', 'containerfile'], ['dockerfile', 'containerfile']);
         $this->register('makefile', fn () => new MakefileLexer($this), ['make'], ['mk', 'mak'], ['makefile', 'gnumakefile']);
-        $this->register('hcl', static fn () => new KeywordGrammar(Configs::hcl()), ['terraform', 'tf'], ['hcl', 'tf', 'tfvars']);
+        $this->register('hcl', fn () => new KeywordGrammar(Configs::hcl(), $this), ['terraform', 'tf'], ['hcl', 'tf', 'tfvars']);
         $this->register('diff', fn () => new DiffLexer($this), ['patch'], ['diff', 'patch']);
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
@@ -134,7 +134,7 @@ final class LanguageRegistry
             ['htaccess', 'httpd', 'apache2', 'httpd.conf', 'apache2.conf'],
         );
         $this->register('http', fn () => new HttpLexer($this), ['rest'], ['http', 'rest']);
-        $this->register('scala', static fn () => new KeywordGrammar(Configs::scala()), ['sc'], ['scala', 'sc']);
+        $this->register('scala', fn () => new KeywordGrammar(Configs::scala(), $this), ['sc'], ['scala', 'sc']);
         $this->register('nix', static fn () => new NixLexer(), [], ['nix']);
         $this->register('latex', static fn () => new LatexLexer(), ['tex'], ['tex', 'ltx', 'sty', 'cls']);
     }

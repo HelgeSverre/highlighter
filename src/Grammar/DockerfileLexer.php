@@ -113,7 +113,7 @@ final class DockerfileLexer implements Grammar
         }
 
         $keyword = strtoupper(substr($code, $pos, $word));
-        [$lineEnd, $end, $comments, $terminator] = $this->extent($code, $pos, $len, array_key_exists($keyword, self::HEREDOCS));
+        [$lineEnd, $end, $comments, $terminator, $tags] = $this->extent($code, $pos, $len, array_key_exists($keyword, self::HEREDOCS));
 
         // ONBUILD wraps another instruction, which follows on the same line.
         do {
@@ -161,6 +161,12 @@ final class DockerfileLexer implements Grammar
             $out->write(TokenKind::Plain, "\n");
             $pos++;
         }
+        // `COPY <<PY /app/main.py`: one file whose tag names its language.
+        $grammar = count($tags) === 1 && $pos < $terminator ? EmbeddedCode::grammar($this->languages, $tags[0][1]) : null;
+        if ($grammar !== null) {
+            EmbeddedCode::write($grammar, $code, $pos, $terminator, $out);
+            $pos = $terminator;
+        }
         if ($pos < $end) {
             $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
         }
@@ -186,9 +192,9 @@ final class DockerfileLexer implements Grammar
      * on the next line, and comment lines in between belong to it. Heredoc openers
      * add the lines up to each terminator.
      *
-     * @return array{int, int, list<array{int, int}>, int} end of the instruction's own lines, end including
-     *                                                     heredoc bodies, the [start, end] of each comment line,
-     *                                                     and where the last heredoc's terminator line starts
+     * @return array{int, int, list<array{int, int}>, int, list<array{bool, string}>} end of the instruction's own lines,
+     *                                                     end including heredoc bodies, the [start, end] of each comment line,
+     *                                                     where the last heredoc's terminator line starts, and the openers
      */
     private function extent(string $code, int $pos, int $len, bool $heredocs): array
     {
@@ -236,7 +242,7 @@ final class DockerfileLexer implements Grammar
             }
         }
 
-        return [$lineEnd, $eol, $comments, $terminator];
+        return [$lineEnd, $eol, $comments, $terminator, $tags];
     }
 
     /**

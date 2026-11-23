@@ -27,7 +27,10 @@ use HelgeSverre\Highlighter\TokenKind;
  */
 final class ApacheLexer implements Grammar
 {
-    private const string ALNUM = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    /** ASCII letters: `ctype_alpha()` follows the locale, which may call a byte of a UTF-8 character one. */
+    private const string LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    private const string ALNUM = self::LETTERS . '0123456789';
 
     /** What a section tag name or the name inside `${...}` may hold. */
     private const string NAME = self::ALNUM . '_:.-';
@@ -109,7 +112,7 @@ final class ApacheLexer implements Grammar
                     $pos += 1 + $slash + $name;
                     continue;
                 }
-                if (ctype_alpha($char)) {
+                if (strspn($char, self::LETTERS) === 1) {
                     $word = strcspn($code, " \t\r\n\\", $pos);
                     $out->write(TokenKind::Keyword, substr($code, $pos, $word));
                     $directive = strtolower(substr($code, $pos, $word));

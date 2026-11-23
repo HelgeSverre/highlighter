@@ -16,6 +16,27 @@ use HelgeSverre\Highlighter\Grammar\GrammarConfig;
  */
 final class Configs
 {
+    /**
+     * The tags of tagged templates whose language is certain: lit's `html`, `svg` and
+     * `css`, styled-components and emotion, graphql-tag, and the SQL builders
+     * (`sql` of postgres.js, slonik and Prisma).
+     */
+    private const array TEMPLATE_TAGS = [
+        'sql' => 'sql',
+        'html' => 'html',
+        'svg' => 'xml',
+        'css' => 'css',
+        'styled.' => 'css',
+        'styled(' => 'css',
+        'keyframes' => 'css',
+        'createGlobalStyle' => 'css',
+        'injectGlobal' => 'css',
+        'gql' => 'graphql',
+        'graphql' => 'graphql',
+        'md' => 'markdown',
+        'markdown' => 'markdown',
+    ];
+
     /** @return list<string> */
     private static function words(string $list): array
     {
@@ -48,6 +69,9 @@ final class Configs
             arrowParameters: '=>',
             // @param {string} name
             docTags: 'jsdoc',
+            // sql`SELECT …`, styled.div`color: red`, /* html */ `<p>…</p>`
+            templateTags: self::TEMPLATE_TAGS,
+            templateComments: true,
         );
     }
 
@@ -94,6 +118,8 @@ final class Configs
             arrowParameters: '=>',
             // TSDoc: @param name, @returns {Type}
             docTags: 'jsdoc',
+            templateTags: self::TEMPLATE_TAGS,
+            templateComments: true,
         );
     }
 
@@ -235,6 +261,8 @@ final class Configs
             // def f(a, b: int = 1, *args, **kwargs), lambda x, y=0: …
             parameterNames: 'last',
             lambdaKeywords: ['lambda'],
+            // re.compile(r"^(?P<name>\w+)$")
+            regexCalls: ['re.compile', 're.match', 're.fullmatch', 're.search', 're.sub', 're.subn', 're.split', 're.findall', 're.finditer'],
         );
     }
 
@@ -266,6 +294,8 @@ final class Configs
             functionDeclarators: ['func'],
             // func (s *Server) Handle(w http.ResponseWriter, a, b int)
             parameterNames: 'first',
+            // regexp.MustCompile(`^\d+$`)
+            regexCalls: ['regexp.MustCompile', 'regexp.Compile', 'regexp.MustCompilePOSIX', 'regexp.CompilePOSIX', 'regexp.MatchString'],
         );
     }
 
@@ -308,6 +338,8 @@ final class Configs
             // fn f(mut x: i32, (a, b): (i32, i32)), |acc, x| acc + x
             parameterNames: 'colon',
             pipeParameters: true,
+            // Regex::new(r"^\d+$")
+            regexCalls: ['Regex::new', 'RegexBuilder::new'],
         );
     }
 
@@ -376,6 +408,8 @@ final class Configs
             decorators: true,
             // @param name, @throws IOException, {@link Foo}
             docTags: 'javadoc',
+            // IntelliJ's `// language=SQL` before a text block
+            languageComments: true,
         );
     }
 
@@ -413,6 +447,8 @@ final class Configs
             nestedComments: true,
             // KDoc: @param name, @throws IllegalStateException
             docTags: 'javadoc',
+            // IntelliJ's `// language=SQL` before a string
+            languageComments: true,
         );
     }
 
@@ -653,6 +689,8 @@ final class Configs
             arrowParameters: '=>',
             // Scaladoc: @param name, @tparam A
             docTags: 'javadoc',
+            // doobie's sql"…" and fr"…", circe's json"""…"""
+            templateTags: ['sql' => 'sql', 'fr' => 'sql', 'json' => 'json'],
         );
     }
 

@@ -259,7 +259,7 @@ final class RegexLexer implements Grammar
                 $j = $this->braced($code, $j, $to, '{', '}', 8) ?: $j + $this->hexRun($code, $j, $to, 4);
                 break;
             case $d === 'p' || $d === 'P':
-                $j = $this->braced($code, $j, $to, '{', '}', 40) ?: ($j < $to && ctype_alpha($code[$j]) ? $j + 1 : $j);
+                $j = $this->braced($code, $j, $to, '{', '}', 40) ?: ($j < $to && strspn($code, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', $j, 1) === 1 ? $j + 1 : $j);
                 break;
             case $d === 'N' || $d === 'o':
                 $j = $this->braced($code, $j, $to, '{', '}', 40) ?: $j;

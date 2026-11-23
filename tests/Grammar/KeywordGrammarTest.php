@@ -26,7 +26,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: regex literals versus division' => [
         'js',
         "s.replace(/'\\/[/]/g, x); a = b / c / d; if (/re/.test(y)) {}",
-        "punctuation:. | function:replace | punctuation:( | string:/'\\/[/]/g | punctuation:, | punctuation:) | punctuation:; | operator:= | operator:/ | operator:/ | punctuation:; | keyword:if | punctuation:( | string:/re/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:) | punctuation:{ | punctuation:}",
+        "punctuation:. | function:replace | punctuation:( | string:/ | string-escape:\\/ | punctuation:[ | punctuation:] | string:/g | punctuation:, | punctuation:) | punctuation:; | operator:= | operator:/ | operator:/ | punctuation:; | keyword:if | punctuation:( | string:/ | string:/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:) | punctuation:{ | punctuation:}",
     ],
     'js: operators stop at comments; an open string stops at the line break' => [
         'js',
@@ -41,7 +41,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: a regex glued to an operator, at the start of input, and after a keyword' => [
         'js',
         "/start/.test(s); if (!/^\\d+$/.test(a) || !/^\\w+$/.test(b)) return /re/g",
-        'string:/start/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:; | keyword:if | punctuation:( | operator:! | string:/^\\d+$/ | punctuation:. | function:test | punctuation:( | punctuation:) | operator:|| | operator:! | string:/^\\w+$/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:) | keyword:return | string:/re/g',
+        'string:/ | string:/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:; | keyword:if | punctuation:( | operator:! | string:/ | keyword:^ | string-escape:\\d | operator:+ | keyword:$ | string:/ | punctuation:. | function:test | punctuation:( | punctuation:) | operator:|| | operator:! | string:/ | keyword:^ | string-escape:\\w | operator:+ | keyword:$ | string:/ | punctuation:. | function:test | punctuation:( | punctuation:) | punctuation:) | keyword:return | string:/ | string:/g',
     ],
     'ts: division after a value is never a regex' => [
         'ts',
@@ -61,7 +61,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: template strings and regex literals work as in js' => [
         'ts',
         "const t = `a\n\${b}`; t.match(/x/)",
-        "keyword:const | operator:= | string:`a\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:. | function:match | punctuation:( | string:/x/ | punctuation:)",
+        "keyword:const | operator:= | string:`a\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:. | function:match | punctuation:( | string:/ | string:/ | punctuation:)",
     ],
     'dart: double-quoted triple strings, spaced calls, empty block comment, radix numbers' => [
         'dart',
@@ -421,7 +421,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ruby: symbols, instance and global variables, interpolation, keyword arguments, a regex and a block comment' => [
         'ruby',
         "class Cart\n  attr_reader :items\n  def initialize(currency: :nok) = @items = []\n  def to_s = \"#{@items.size} items\\n\" + 'raw #{x}'\nend\n\$stdout.puts Shop::Cart.new(currency: :eur) if x =~ /^p/ && @@count > MAX\n=begin\nnotes\n=end",
-        "keyword:class | type:Cart | keyword:attr_reader | constant::items | keyword:def | function-definition:initialize | punctuation:( | parameter:currency | operator:: | constant::nok | punctuation:) | operator:= | variable:@items | operator:= | punctuation:[ | punctuation:] | keyword:def | function-definition:to_s | operator:= | string:\" | punctuation:#{ | variable:@items | punctuation:. | property:size | punctuation:} | string: items | string-escape:\\n | string:\" | operator:+ | string:'raw #{x}' | keyword:end | variable:\$stdout | punctuation:. | property:puts | type:Shop | operator::: | type:Cart | punctuation:. | function:new | punctuation:( | property:currency | operator:: | constant::eur | punctuation:) | keyword:if | operator:=~ | string:/^p/ | operator:&& | variable:@@count | operator:> | constant:MAX | comment:=begin\nnotes\n=end",
+        "keyword:class | type:Cart | keyword:attr_reader | constant::items | keyword:def | function-definition:initialize | punctuation:( | parameter:currency | operator:: | constant::nok | punctuation:) | operator:= | variable:@items | operator:= | punctuation:[ | punctuation:] | keyword:def | function-definition:to_s | operator:= | string:\" | punctuation:#{ | variable:@items | punctuation:. | property:size | punctuation:} | string: items | string-escape:\\n | string:\" | operator:+ | string:'raw #{x}' | keyword:end | variable:\$stdout | punctuation:. | property:puts | type:Shop | operator::: | type:Cart | punctuation:. | function:new | punctuation:( | property:currency | operator:: | constant::eur | punctuation:) | keyword:if | operator:=~ | string:/ | keyword:^ | string:/ | operator:&& | variable:@@count | operator:> | constant:MAX | comment:=begin\nnotes\n=end",
     ],
     'lua: long comments and long strings, methods, builtins and operators' => [
         'lua',
@@ -476,7 +476,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ruby: a heredoc body interpolates and ends at its identifier' => [
         'ruby',
         "sql = <<~SQL\n  select #{cols}\nSQL\nputs sql",
-        "operator:= | string:<<~SQL | string:\n  select  | punctuation:#{ | punctuation:} | string:\nSQL | function:puts",
+        "operator:= | string:<<~SQL | string:\n | keyword:select | punctuation:#{ | punctuation:} | string:SQL | function:puts",
     ],
     'ruby: two heredocs on a line, a quoted one is raw; a shift is not a heredoc' => [
         'ruby',
@@ -486,7 +486,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ruby: percent literals nest their brackets; a modulo is an operator' => [
         'ruby',
         "a = %w[one two] + %i(a b)\nb = x % y\nc = %q{a {b} c}; d = %r{^/a/}i; e = %(str)\nputs %w[a b], count%width",
-        'operator:= | string:%w[one two] | operator:+ | string:%i(a b) | operator:= | operator:% | operator:= | string:%q{a {b} c} | punctuation:; | operator:= | string:%r{^/a/}i | punctuation:; | operator:= | string:%(str) | function:puts | string:%w[a b] | punctuation:, | operator:%',
+        'operator:= | string:%w[one two] | operator:+ | string:%i(a b) | operator:= | operator:% | operator:= | string:%q{a {b} c} | punctuation:; | operator:= | string:%r{ | keyword:^ | string:}i | punctuation:; | operator:= | string:%(str) | function:puts | string:%w[a b] | punctuation:, | operator:%',
     ],
     'hcl: a heredoc interpolates' => [
         'hcl',

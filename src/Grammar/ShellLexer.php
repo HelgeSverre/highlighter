@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -25,6 +26,10 @@ use HelgeSverre\Highlighter\TokenKind;
  * a construct and the closer pops it when it is met, so nested and unterminated
  * input is read once, in linear time. Every run is cut from the current position,
  * so every byte is emitted exactly once.
+ *
+ * Given the registry, a heredoc whose delimiter names a language (`<<SQL`,
+ * `<<'PY'`) is read as that language, its expansions as shell: its body is the one
+ * stretch that is looked ahead through, once, for its terminator line.
  */
 final class ShellLexer implements Grammar
 {
@@ -85,6 +90,7 @@ final class ShellLexer implements Grammar
     private const int IN_STRING = 64; // PARAMETER: inside a string, where a single quote is literal
     private const int LINE_START = 128; // HEREDOC: at the start of a body line, where the terminator may stand
     private const int OPENING = 256; // QUOTED: the opening quote has not been emitted yet
+    private const int ENDLESS = 512; // HEREDOC: the body of an embedded heredoc, read without its terminator line
 
     /** Reserved words, recognized where a command may start => what the word after them is. */
     private const array KEYWORDS = [
@@ -149,8 +155,21 @@ final class ShellLexer implements Grammar
 
     private int $flags = self::WORD_START;
 
+    public function __construct(
+        private readonly ?LanguageRegistry $languages = null,
+    ) {}
+
     public function tokenize(string $code, Renderer $out): void
     {
+        // Shell that comes back to this instance from inside its own input (a heredoc of
+        // a language that holds shell) is read by a copy, with state of its own.
+        if ($this->out !== null) {
+            $copy = clone $this;
+            $copy->out = null;
+            $copy->tokenize($code, $out);
+
+            return;
+        }
         $this->code = $code;
         $this->pos = 0;
         $this->out = $out;
@@ -256,6 +275,13 @@ final class ShellLexer implements Grammar
                 if ($this->heredocAt < count($this->heredocs)) {
                     // The body of a heredoc announced on this line starts here.
                     $this->emit(TokenKind::Plain, $pos + 1);
+                    $grammar = EmbeddedCode::grammar($this->languages, $this->heredocs[$this->heredocAt][0]);
+                    if ($grammar !== null) {
+                        $this->embedHeredoc($grammar, ...$this->heredocs[$this->heredocAt]);
+                        $this->heredocAt++;
+
+                        return;
+                    }
                     if ($this->push(self::HEREDOC)) {
                         $this->depth = $this->heredocAt;
                         $this->flags = self::LINE_START;
@@ -762,10 +788,11 @@ final class ShellLexer implements Grammar
         $pos = $this->pos;
         $end = $pos;
         $lineStart = ($this->flags & self::LINE_START) !== 0;
-        $this->flags = 0;
+        $this->flags &= self::ENDLESS;
+        $endless = $this->flags !== 0;
 
         while (true) {
-            if ($lineStart) {
+            if ($lineStart && ! $endless) {
                 $at = $strip ? $end + strspn($code, "\t", $end) : $end;
                 $stop = $at + $size;
                 // Only a line as long as the delimiter is compared, so the check costs no more than the line.
@@ -811,6 +838,93 @@ final class ShellLexer implements Grammar
             default:
                 $this->emit(TokenKind::String, $pos + 1); // unreachable: the loop above stops only at the three above
         }
+    }
+
+    /**
+     * A heredoc body that starts here, with a delimiter that names a language: up to
+     * its terminator line as code in $grammar, then that line as a string. Unless the
+     * delimiter is quoted, its expansions are holes of shell in that code.
+     */
+    private function embedHeredoc(Grammar $grammar, string $delimiter, bool $strip, bool $raw): void
+    {
+        $code = $this->code;
+        $len = strlen($code);
+        $size = strlen($delimiter);
+        $start = $this->pos;
+        $line = $start;
+        $terminator = $len;
+        $stop = $len;
+        while ($line < $len) {
+            $at = $strip ? $line + strspn($code, "\t", $line) : $line;
+            if ((($at + $size) === $len || ($code[$at + $size] ?? '') === "\n") && substr_compare($code, $delimiter, $at, $size) === 0) {
+                $terminator = $line;
+                $stop = $at + $size;
+                break;
+            }
+            $line += strcspn($code, "\n", $line) + 1;
+        }
+
+        $content = substr($code, $start, $terminator - $start);
+        $holes = [];
+        if (! $raw && $content !== '') {
+            [$recorder, $spans] = self::bodyRuns($content);
+            $holes = $recorder->holes(0, $spans);
+        }
+        if ($this->out !== null) {
+            EmbeddedCode::write($grammar, $content, 0, strlen($content), $this->out, $holes);
+        }
+        $this->pos = $terminator;
+        $this->emit(TokenKind::String, $stop);
+    }
+
+    /**
+     * The runs of a heredoc body read as a body, and the [start, end] of each stretch
+     * of them that is not text: the expansions and command substitutions.
+     *
+     * @return array{RunRecorder, list<array{int, int}>}
+     */
+    private static function bodyRuns(string $body): array
+    {
+        $recorder = new RunRecorder();
+        $lexer = new self();
+        $lexer->code = $body;
+        $lexer->out = $recorder;
+        $lexer->mode = self::HEREDOC;
+        $lexer->heredocs = [['', false, false]];
+        $lexer->flags = self::ENDLESS;
+
+        $spans = [];
+        $hole = -1; // where the stretch of code being read began
+        $len = strlen($body);
+        while ($lexer->pos < $len) {
+            $start = $lexer->pos;
+            $runs = count($recorder->runs);
+            $text = $lexer->mode === self::HEREDOC && $lexer->stack === [];
+            match ($lexer->mode) {
+                self::QUOTED => $lexer->quoted(),
+                self::HEREDOC => $lexer->heredoc(),
+                self::PARAMETER => $lexer->parameter(),
+                self::ARITHMETIC => $lexer->arithmetic(),
+                default => $lexer->command(),
+            };
+            // Text is what the body itself writes as text; anything that opened a construct is code.
+            $text = $text && $lexer->mode === self::HEREDOC && $lexer->stack === [];
+            for ($i = $runs; $text && $i < count($recorder->runs); $i++) {
+                $kind = $recorder->runs[$i][0];
+                $text = $kind === TokenKind::String || $kind === TokenKind::StringEscape;
+            }
+            if (! $text && $hole < 0) {
+                $hole = $start;
+            } elseif ($text && $hole >= 0) {
+                $spans[] = [$hole, $start];
+                $hole = -1;
+            }
+        }
+        if ($hole >= 0) {
+            $spans[] = [$hole, $len];
+        }
+
+        return [$recorder, $spans];
     }
 
     /** `"`: the quote itself leaves with the first piece of the string. */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -49,6 +50,10 @@ use const PHP_INT_MAX;
  * strings and comments as whole runs; each run is streamed straight to the renderer.
  * No intermediate token objects, no per-keyword regex. Every input byte is emitted
  * exactly once.
+ *
+ * Given the registry, strings that say what language they hold are read as that
+ * language: tagged templates, heredocs with a language for a label, regex literals,
+ * and the strings the config's comments and calls mark ({@see EmbeddedCode}).
  */
 final class KeywordGrammar implements Grammar
 {
@@ -120,6 +125,7 @@ final class KeywordGrammar implements Grammar
 
     public function __construct(
         private readonly GrammarConfig $config,
+        private readonly ?LanguageRegistry $languages = null,
     ) {
         $this->identChars = self::LETTERS . self::DIGITS . $config->extraIdentifierChars;
         $this->identStart = self::LETTERS . $config->extraIdentifierChars;
@@ -240,6 +246,10 @@ final class KeywordGrammar implements Grammar
         $interpolatorPrefixes = $cfg->interpolatorPrefixes;
         $backtickNames = $cfg->backtickNames;
         $wordHooks = $prefixes !== '' || $backtickNames;
+        $regexMethods = $cfg->regexMethods;
+        $regexCalls = $regexMethods !== [] && $this->languages !== null;
+        // The string a comment or a call marks as code: [grammar, from, until], the offsets where it may open.
+        $tag = null;
         $afterWord = $rawArguments || $interpolatorPrefixes;
         $colonLabels = $cfg->colonLabels;
         $punctuationOnly = $this->punctuationOnly;
@@ -317,7 +327,7 @@ final class KeywordGrammar implements Grammar
                 }
 
                 if ($special !== '' && str_contains($special, $char)) {
-                    $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $out);
+                    $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $out, $tag);
                     if ($end !== $pos) {
                         $pos = $end;
                         continue;
@@ -328,7 +338,7 @@ final class KeywordGrammar implements Grammar
                 if ($prefixSymbols !== '' && str_contains($prefixSymbols, $char)) {
                     $run = strspn($code, $prefixSymbols, $pos, 2);
                     if (($code[$pos + $run] ?? '') === '"') {
-                        $pos = $this->consumePrefixed($code, $pos, $len, substr($code, $pos, $run), $out);
+                        $pos = $this->consumePrefixed($code, $pos, $len, substr($code, $pos, $run), $out, $tag === null ? null : self::tagged($tag, $pos));
                         continue;
                     }
                 }
@@ -346,7 +356,10 @@ final class KeywordGrammar implements Grammar
                     $hashes = strspn($code, '#', $pos + 1);
                     if (($code[$pos + 1 + $hashes] ?? '') === '"') {
                         $close = '"' . str_repeat('#', $hashes);
-                        $pos = $this->consumeDelimited($code, $pos, $len, $hashes + 2, $close, '', TokenKind::String, $out);
+                        $grammar = $tag === null ? null : self::tagged($tag, $pos);
+                        $pos = $grammar === null
+                            ? $this->consumeDelimited($code, $pos, $len, $hashes + 2, $close, '', TokenKind::String, $out)
+                            : $this->embedQuoted($grammar, $code, $pos, $len, $hashes + 2, $close, '', false, false, $out);
                         continue;
                     }
                 }
@@ -367,7 +380,7 @@ final class KeywordGrammar implements Grammar
                     $word = substr($code, $pos, $wordLen);
                     // `f"…"`, `rb'…'`: letters directly before a quote belong to the string (with no prefixes, strspn is 0).
                     if ($wordLen < 4 && strspn($word, $prefixes) === $wordLen && str_contains('"\'', $code[$pos + $wordLen] ?? ' ')) {
-                        $pos = $this->consumePrefixed($code, $pos, $len, $word, $out);
+                        $pos = $this->consumePrefixed($code, $pos, $len, $word, $out, $tag === null ? null : self::tagged($tag, $pos));
                         continue;
                     }
                 } else {
@@ -478,12 +491,19 @@ final class KeywordGrammar implements Grammar
                     }
                 }
                 $lastWordAt = $wordAt;
+                // `re.compile(r"…")`: the argument is a pattern.
+                if ($regexCalls && $kind === TokenKind::Function && array_key_exists($word, $regexMethods) && ($code[$pos] ?? '') === '(') {
+                    $tag = $this->regexCall($code, $pos) ?? $tag;
+                }
                 if ($afterWord) {
-                    // `s"…"`, `sql"""…"""`: a plain name glued to a quote interpolates; `raw` has no escapes.
+                    // `s"…"`, `sql"""…"""`: a plain name glued to a quote interpolates; `raw` has no escapes; a tag makes it code.
                     if ($interpolatorPrefixes && $kind === TokenKind::Plain && ($code[$pos] ?? '') === '"') {
                         $close = substr_compare($code, '"""', $pos, 3) === 0 ? '"""' : '"';
                         $single = $close === '"';
-                        $pos = $this->consumeQuoted($code, $pos, $len, strlen($close), $close, $word === 'raw' ? '' : $cfg->escape, $single, true, $out, ! $single, true);
+                        $grammar = $this->tagGrammar($cfg->templateTags[$word] ?? null);
+                        $pos = $grammar === null
+                            ? $this->consumeQuoted($code, $pos, $len, strlen($close), $close, $word === 'raw' ? '' : $cfg->escape, $single, true, $out, ! $single, true)
+                            : $this->embedQuoted($grammar, $code, $pos, $len, strlen($close), $close, $cfg->escape, $single, true, $out, ! $single, true);
                     } elseif ($rawArguments && ($code[$pos] ?? '') === '(' && in_array(strtolower($word), $cfg->rawArguments, true)) {
                         $pos = $this->consumeRawArgument($code, $pos, $out);
                     }
@@ -842,10 +862,22 @@ final class KeywordGrammar implements Grammar
     /**
      * Try the constructs that share a first byte with operators and punctuation:
      * comments, strings and regex literals. Returns the new position, or $pos
-     * unchanged when nothing matched.
+     * unchanged when nothing matched. $tag is the string a comment or a call has
+     * marked as code ({@see tagged()}); a comment here may mark the next one.
+     *
+     * @param array{Grammar, int, int}|null $tag
      */
-    private function consumeSpecial(string $code, int $pos, int $len, int $keywordEnd, int &$noRegexBefore, int &$noAttributeBefore, int &$noLineBreakFrom, Renderer $out): int
-    {
+    private function consumeSpecial(
+        string $code,
+        int $pos,
+        int $len,
+        int $keywordEnd,
+        int &$noRegexBefore,
+        int &$noAttributeBefore,
+        int &$noLineBreakFrom,
+        Renderer $out,
+        ?array &$tag,
+    ): int {
         $cfg = $this->config;
 
         if ($cfg->heredocs && $code[$pos] === '<') {
@@ -903,6 +935,9 @@ final class KeywordGrammar implements Grammar
             $isDoc =
                 $cfg->lineDocComments !== [] && in_array($token, $cfg->lineDocComments, true) && ! (str_ends_with($token, '/') && ($code[$pos + strlen($token)] ?? '') === '/');
             CommentScan::write($out, substr($code, $pos, $end - $pos), $isDoc ? TokenKind::DocComment : TokenKind::Comment, $cfg->docDialect);
+            if ($cfg->languageComments && $this->languages !== null) {
+                $tag = $this->commentTag($code, $pos + strlen($token), $end, $end) ?? $tag;
+            }
 
             return $end;
         }
@@ -918,9 +953,16 @@ final class KeywordGrammar implements Grammar
         }
 
         foreach ($cfg->blockComments as [$open, $close]) {
-            if (substr_compare($code, $open, $pos, strlen($open)) === 0) {
-                return $this->consumeComment($code, $pos, $len, $open, $close, TokenKind::Comment, $out);
+            if (substr_compare($code, $open, $pos, strlen($open)) !== 0) {
+                continue;
             }
+            $end = $this->consumeComment($code, $pos, $len, $open, $close, TokenKind::Comment, $out);
+            // `/* language=SQL */` before a string.
+            if ($cfg->languageComments && $this->languages !== null && substr_compare($code, $close, $end - strlen($close), strlen($close)) === 0) {
+                $tag = $this->commentTag($code, $pos + strlen($open), $end - strlen($close), $end) ?? $tag;
+            }
+
+            return $end;
         }
 
         foreach ($cfg->longStrings as [$open, $close]) {
@@ -935,25 +977,30 @@ final class KeywordGrammar implements Grammar
             }
             // `"""a "b""""`: a closer of three or more equal bytes ends at the last of a longer run.
             $atRunEnd = strlen($delimiter) >= 3 && strspn($delimiter, $delimiter[0]) === strlen($delimiter);
+            $grammar = $tag === null ? null : self::tagged($tag, $pos);
+            if ($grammar !== null) {
+                return $this->embedQuoted($grammar, $code, $pos, $len, strlen($delimiter), $delimiter, '', false, false, $out, $atRunEnd);
+            }
 
             return $this->consumeDelimited($code, $pos, $len, strlen($delimiter), $delimiter, '', TokenKind::String, $out, $atRunEnd);
         }
 
         // Multi-line strings first, so `'''` wins over `'`.
         foreach ($cfg->multilineStrings as $delimiter) {
-            if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) === 0) {
-                return $this->consumeQuoted(
-                    $code,
-                    $pos,
-                    $len,
-                    strlen($delimiter),
-                    $delimiter,
-                    $cfg->escape,
-                    false,
-                    $cfg->interpolation !== null && $cfg->stringPrefixes === '',
-                    $out,
-                );
+            if (substr_compare($code, $delimiter, $pos, strlen($delimiter)) !== 0) {
+                continue;
             }
+            $interpolate = $cfg->interpolation !== null && $cfg->stringPrefixes === '';
+            $grammar = $tag === null ? null : self::tagged($tag, $pos);
+            // `` sql`…` ``, `` styled.div`…` ``, `` /* html */ `…` ``: what stands before it says what it holds.
+            if ($grammar === null && $cfg->templateOpeners !== '' && $pos > 0 && $this->languages !== null) {
+                $grammar = $this->templateTag($code, $pos);
+            }
+            if ($grammar !== null) {
+                return $this->embedQuoted($grammar, $code, $pos, $len, strlen($delimiter), $delimiter, $cfg->escape, false, $interpolate, $out);
+            }
+
+            return $this->consumeQuoted($code, $pos, $len, strlen($delimiter), $delimiter, $cfg->escape, false, $interpolate, $out);
         }
 
         $char = $code[$pos];
@@ -961,7 +1008,12 @@ final class KeywordGrammar implements Grammar
             return $this->consumeQuoteOrLabel($code, $pos, $len, $out);
         }
         if (in_array($char, $cfg->stringDelimiters, true)) {
-            if ($cfg->interpolation !== null && in_array($char, $cfg->interpolatedStrings, true)) {
+            $interpolated = $cfg->interpolation !== null && in_array($char, $cfg->interpolatedStrings, true);
+            $grammar = $tag === null ? null : self::tagged($tag, $pos);
+            if ($grammar !== null) {
+                return $this->embedQuoted($grammar, $code, $pos, $len, 1, $char, $cfg->escape, true, $interpolated, $out);
+            }
+            if ($interpolated) {
                 return $this->consumeQuoted($code, $pos, $len, 1, $char, $cfg->escape, true, true, $out);
             }
 
@@ -990,6 +1042,197 @@ final class KeywordGrammar implements Grammar
         }
 
         return $pos;
+    }
+
+    /**
+     * The grammar of the string that opens at $pos, when $tag marks it; a tag is
+     * spent once a string opens where or after it may, so it marks one string only.
+     *
+     * @param array{Grammar, int, int}|null $tag
+     */
+    private static function tagged(?array &$tag, int $pos): ?Grammar
+    {
+        if ($tag === null || $pos < $tag[1]) {
+            return null;
+        }
+        $grammar = $pos <= $tag[2] ? $tag[0] : null;
+        $tag = null;
+
+        return $grammar;
+    }
+
+    /**
+     * A string read as {@see consumeQuoted()} reads it, with its content written as
+     * code in $grammar: the opener and the closer as strings, the interpolations as
+     * this language's code.
+     */
+    private function embedQuoted(
+        Grammar $grammar,
+        string $code,
+        int $pos,
+        int $len,
+        int $openLen,
+        string $close,
+        string $escape,
+        bool $singleLine,
+        bool $interpolate,
+        Renderer $out,
+        bool $closeAtRunEnd = false,
+        bool $doubledEscapes = false,
+    ): int {
+        $recorder = new RunRecorder();
+        $spans = [];
+        $end = $this->consumeQuoted($code, $pos, $len, $openLen, $close, $escape, $singleLine, $interpolate, $recorder, $closeAtRunEnd, $doubledEscapes, $spans);
+        $from = min($pos + $openLen, $end);
+        $to = $end;
+        $closeLen = strlen($close);
+        // Closed, unless what looks like the closer is the end of an unclosed interpolation.
+        $last = $spans === [] ? $from : $spans[count($spans) - 1][1];
+        if ($closeLen > 0 && ($to - $closeLen) >= max($from, $last) && substr_compare($code, $close, $to - $closeLen, $closeLen) === 0) {
+            $to -= $closeLen;
+        }
+        if ($from > $pos) {
+            $out->write(TokenKind::String, substr($code, $pos, $from - $pos));
+        }
+        EmbeddedCode::write($grammar, $code, $from, $to, $out, $recorder->holes($pos, $spans));
+        if ($end > $to) {
+            $out->write(TokenKind::String, substr($code, $to, $end - $to));
+        }
+
+        return $end;
+    }
+
+    /**
+     * The grammar of the template string that opens at $pos, from its tag: the name
+     * directly before it (`sql`, `Prisma.sql`), the name a member belongs to
+     * (`styled.div`), the name of a call (`styled(Button)`), or a comment that names
+     * a language (`/* html *&#47;`). Each is looked for on the line, a few dozen bytes
+     * back at most.
+     */
+    private function templateTag(string $code, int $pos): ?Grammar
+    {
+        $tags = $this->config->templateTags;
+        $byte = $code[$pos - 1];
+        if ($byte === ')') {
+            $open = $this->callOpener($code, $pos - 1);
+            $name = $open < 0 ? '' : $this->nameBefore($code, $open);
+
+            return $name === '' ? null : $this->tagGrammar($tags[$name . '('] ?? null);
+        }
+        if (str_contains($this->identChars, $byte)) {
+            $name = $this->nameBefore($code, $pos);
+            $language = $tags[$name] ?? null;
+            $dot = $pos - strlen($name) - 1;
+            if ($language === null && $dot > 0 && $code[$dot] === '.') {
+                $language = $tags[$this->nameBefore($code, $dot) . '.'] ?? null;
+            }
+
+            return $this->tagGrammar($language);
+        }
+        if (! $this->config->templateComments) {
+            return null;
+        }
+        $end = $pos;
+        while ($end > 0 && ($code[$end - 1] === ' ' || $code[$end - 1] === "\t")) {
+            $end--;
+        }
+        if ($end < 4 || $code[$end - 1] !== '/' || $code[$end - 2] !== '*') {
+            return null;
+        }
+        $from = max(0, $end - 48);
+        $open = strrpos(substr($code, $from, $end - 2 - $from), '/*');
+        if ($open === false) {
+            return null;
+        }
+        $name = trim(substr($code, $from + $open + 2, $end - 2 - $from - $open - 2), " \t");
+        if ($name === '' || strspn($name, self::LETTERS . self::DIGITS . '+#-') !== strlen($name)) {
+            return null;
+        }
+
+        return EmbeddedCode::grammar($this->languages, $name);
+    }
+
+    private function tagGrammar(?string $language): ?Grammar
+    {
+        return $language === null ? null : EmbeddedCode::grammar($this->languages, $language);
+    }
+
+    /** The identifier that ends at $end, at most 64 bytes of it, or ''. */
+    private function nameBefore(string $code, int $end): string
+    {
+        $begin = $end;
+        $limit = max(0, $end - 64);
+        while ($begin > $limit && str_contains($this->identChars, $code[$begin - 1])) {
+            $begin--;
+        }
+
+        return substr($code, $begin, $end - $begin);
+    }
+
+    /** The offset of the `(` that the `)` at $close closes, on its line and within a few hundred bytes, or -1. */
+    private function callOpener(string $code, int $close): int
+    {
+        $depth = 0;
+        $limit = max(0, $close - 256);
+        for ($i = $close; $i >= $limit; $i--) {
+            $byte = $code[$i];
+            if ($byte === ')') {
+                $depth++;
+            } elseif ($byte === '(') {
+                $depth--;
+                if ($depth === 0) {
+                    return $i;
+                }
+            } elseif ($byte === "\n") {
+                return -1;
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * Where the `(` at $open opens a call of one of the regex calls: a tag for a string directly after it.
+     *
+     * @return array{Grammar, int, int}|null
+     */
+    private function regexCall(string $code, int $open): ?array
+    {
+        $begin = $open;
+        $limit = max(0, $open - 64);
+        while ($begin > $limit && str_contains($this->identChars . '.:', $code[$begin - 1])) {
+            $begin--;
+        }
+        if ($begin === $open || ! in_array(substr($code, $begin, $open - $begin), $this->config->regexCalls, true)) {
+            return null;
+        }
+        $grammar = EmbeddedCode::grammar($this->languages, 'regex');
+
+        return $grammar === null ? null : [$grammar, $open + 1, $open + 1];
+    }
+
+    /**
+     * The tag a comment reading `language=ID`, whose text is `$code[$from, $to)` and
+     * which ends at $end, puts on the first string that opens on its line or the next.
+     *
+     * @return array{Grammar, int, int}|null
+     */
+    private function commentTag(string $code, int $from, int $to, int $end): ?array
+    {
+        $from += strspn($code, " \t*", $from, max(0, $to - $from));
+        $length = $to - $from;
+        if ($length <= 9 || $length > 64 || substr_compare($code, 'language=', $from, 9) !== 0) {
+            return null;
+        }
+        $name = strspn($code, self::LETTERS . self::DIGITS . '+#-', $from + 9, $length - 9);
+        $grammar = EmbeddedCode::grammar($this->languages, substr($code, $from + 9, $name));
+        if ($grammar === null) {
+            return null;
+        }
+        $line = strpos($code, "\n", $end);
+        $next = $line === false ? false : strpos($code, "\n", $line + 1);
+
+        return [$grammar, $end, $next === false ? strlen($code) : $next];
     }
 
     /**
@@ -1201,8 +1444,8 @@ final class KeywordGrammar implements Grammar
         return $end;
     }
 
-    /** A string behind a prefix: `r` or `@` in it means no escapes, `f` or `$` means interpolation. */
-    private function consumePrefixed(string $code, int $pos, int $len, string $prefix, Renderer $out): int
+    /** A string behind a prefix: `r` or `@` in it means no escapes, `f` or `$` means interpolation. With a grammar, its content is that language. */
+    private function consumePrefixed(string $code, int $pos, int $len, string $prefix, Renderer $out, ?Grammar $grammar = null): int
     {
         $cfg = $this->config;
         $quote = $pos + strlen($prefix);
@@ -1222,6 +1465,10 @@ final class KeywordGrammar implements Grammar
         $escape = stripos($prefix, 'r') === false && ! $verbatim ? $cfg->escape : '';
         $interpolate = $cfg->interpolation !== null && (stripos($prefix, 'f') !== false || str_contains($prefix, '$'));
 
+        if ($grammar !== null) {
+            return $this->embedQuoted($grammar, $code, $pos, $len, strlen($prefix) + strlen($close), $close, $escape, $singleLine, $interpolate, $out);
+        }
+
         return $this->consumeQuoted($code, $pos, $len, strlen($prefix) + strlen($close), $close, $escape, $singleLine, $interpolate, $out);
     }
 
@@ -1233,6 +1480,9 @@ final class KeywordGrammar implements Grammar
      * (a heredoc body) the whole of $code is the string. With $closeAtRunEnd the
      * closer ends at the last of a longer run of its byte (`s"""say "hi""""`); with
      * $doubledEscapes the interpolation byte escapes itself and the quote (`$$`, `$"`).
+     * Where $holes is given, the [start, end] of each interpolation is added to it.
+     *
+     * @param list<array{int, int}>|null $holes
      */
     private function consumeQuoted(
         string $code,
@@ -1246,6 +1496,7 @@ final class KeywordGrammar implements Grammar
         Renderer $out,
         bool $closeAtRunEnd = false,
         bool $doubledEscapes = false,
+        ?array &$holes = null,
     ): int {
         $open = $interpolate ? $this->config->interpolation[0] ?? '{' : '';
         $names = $interpolate && $this->config->interpolatedNames;
@@ -1277,7 +1528,11 @@ final class KeywordGrammar implements Grammar
                     }
                     if ($this->jsxDepth < self::MAX_JSX_DEPTH) {
                         $this->writeString(substr($code, $from, $i - $from), $escape, $out);
+                        $from = $i;
                         $i = $this->consumeBraced($code, $i + strlen($open) - 1, $len, $open, $out, $singleLine);
+                        if ($holes !== null) {
+                            $holes[] = [$from, $i];
+                        }
                         $from = $i;
                         continue;
                     }
@@ -1287,6 +1542,9 @@ final class KeywordGrammar implements Grammar
                     $from = $i;
                     $i += 1 + strspn($code, $this->identChars, $i + 1);
                     $out->write(TokenKind::Variable, substr($code, $from, $i - $from));
+                    if ($holes !== null) {
+                        $holes[] = [$from, $i];
+                    }
                     $from = $i;
                     continue;
                 }
@@ -1703,7 +1961,8 @@ final class KeywordGrammar implements Grammar
             if ($i >= $last) {
                 break;
             }
-            $end = $this->consumeSpecial($code, $i, $len, -1, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $sink);
+            $tag = null;
+            $end = $this->consumeSpecial($code, $i, $len, -1, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $sink, $tag);
             while (array_key_exists($next, $offsets) && $offsets[$next] <= $i) {
                 $next++;
             }
@@ -1890,9 +2149,18 @@ final class KeywordGrammar implements Grammar
 
         $from = $lineEnd;
         foreach ($openers as [, , $quote, $id]) {
-            $end = preg_match('/^[ \t]*' . $id . '[ \t]*\r?$/m', $code, $terminator, PREG_OFFSET_CAPTURE, $from + 1)
-                ? $terminator[0][1] + strlen(rtrim($terminator[0][0], "\r"))
-                : $len;
+            $closed = preg_match('/^[ \t]*' . $id . '[ \t]*\r?$/m', $code, $terminator, PREG_OFFSET_CAPTURE, $from + 1) === 1;
+            $end = $closed ? $terminator[0][1] + strlen(rtrim($terminator[0][0], "\r")) : $len;
+            // `<<~SQL`: the body is SQL, the terminator line a string.
+            $grammar = EmbeddedCode::grammar($this->languages, $id);
+            if ($grammar !== null) {
+                $this->embedHeredoc($grammar, $code, $from, $closed ? $terminator[0][1] : $len, $end, $quote !== "'", $out);
+                $from = $end;
+                if ($end >= $len) {
+                    break;
+                }
+                continue;
+            }
             $body = substr($code, $from, $end - $from);
             if ($quote === "'") {
                 $out->write(TokenKind::String, $body);
@@ -1906,6 +2174,32 @@ final class KeywordGrammar implements Grammar
         }
 
         return $from;
+    }
+
+    /**
+     * A heredoc body whose label names a language, from the line break at $from to
+     * its terminator line at $terminator, which ends at $end: the line break and the
+     * terminator as strings, the lines between as code, with their interpolations
+     * as this language's code when $interpolate.
+     */
+    private function embedHeredoc(Grammar $grammar, string $code, int $from, int $terminator, int $end, bool $interpolate, Renderer $out): void
+    {
+        $start = min($from + strcspn($code, "\n", $from) + 1, $terminator);
+        if ($start > $from) {
+            $out->write(TokenKind::String, substr($code, $from, $start - $from));
+        }
+        $content = substr($code, $start, $terminator - $start);
+        $holes = [];
+        if ($interpolate && $this->config->interpolation !== null && $content !== '') {
+            $recorder = new RunRecorder();
+            $spans = [];
+            $this->consumeQuoted($content, 0, strlen($content), 0, '', $this->config->escape, false, true, $recorder, holes: $spans);
+            $holes = $recorder->holes(0, $spans);
+        }
+        EmbeddedCode::write($grammar, $content, 0, strlen($content), $out, $holes);
+        if ($end > $terminator) {
+            $out->write(TokenKind::String, substr($code, $terminator, $end - $terminator));
+        }
     }
 
     /**
@@ -1961,6 +2255,15 @@ final class KeywordGrammar implements Grammar
         $end = min($i, $len);
         if ($type === 'r') {
             $end += strspn($code, 'imxounse', $end);
+            // `%r{\d+}i`: the pattern between the delimiters.
+            $grammar = $depth === 0 && ($i - $at) > 2 ? EmbeddedCode::grammar($this->languages, 'regex') : null;
+            if ($grammar !== null) {
+                $out->write(TokenKind::String, substr($code, $pos, $at + 1 - $pos));
+                EmbeddedCode::write($grammar, $code, $at + 1, $i - 1, $out);
+                $out->write(TokenKind::String, substr($code, $i - 1, $end - $i + 1));
+
+                return $end;
+            }
         }
         $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
 
@@ -2177,7 +2480,15 @@ final class KeywordGrammar implements Grammar
             } elseif (! $inClass) {
                 $end = $i + 1;
                 $end += strspn($code, 'abcdefghijklmnopqrstuvwxyz', $end);
-                $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+                $grammar = $i > ($pos + 1) ? EmbeddedCode::grammar($this->languages, 'regex') : null;
+                if ($grammar === null) {
+                    $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+
+                    return $end;
+                }
+                $out->write(TokenKind::String, '/');
+                EmbeddedCode::write($grammar, $code, $pos + 1, $i, $out);
+                $out->write(TokenKind::String, substr($code, $i, $end - $i));
 
                 return $end;
             }

@@ -41,6 +41,11 @@ final class PowerShellLexer implements Grammar
     /** A name may have at most this many bytes between `${` and `}`. */
     private const int MAX_BRACED = 256;
 
+    /** ASCII letters: `ctype_alpha()` follows the locale, which may call a byte of a UTF-8 character one. */
+    private const string LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+    private const string ALNUM = self::LETTERS . '0123456789';
+
     private const string VARIABLE = '/\G\$(?:[A-Za-z_][\w\x80-\xff]*+:(?=[\w\x80-\xff]))?(?:[\w\x80-\xff]++|[?^$])/A';
 
     private const string NUMBER = '/\G(?:0[xX][0-9a-fA-F]++|(?:\d++(?:\.\d++)?+|\.\d++)(?:[eE][+-]?\d++)?+)(?:[kKmMgGtTpP][bB])?+(?:[uU][yYsSlL]?+|[lLdDyYsSnN])?+(?![\w\x80-\xff])/A';
@@ -419,7 +424,7 @@ final class PowerShellLexer implements Grammar
                     $pos += 2;
                     continue;
                 }
-                if ($wasVal && ($next === '_' || ctype_alpha($next))) {
+                if ($wasVal && ($next === '_' || strspn($next, self::LETTERS) === 1)) {
                     $this->emit(TokenKind::Punctuation, $pos, $pos + 1);
                     $pos++;
                     $member = true;
@@ -466,7 +471,7 @@ final class PowerShellLexer implements Grammar
                 continue;
             }
 
-            if (ctype_alpha($c) || $c === '_' || ord($c) >= 0x80) {
+            if (strspn($c, self::LETTERS) === 1 || $c === '_' || ord($c) >= 0x80) {
                 preg_match(self::WORD, $code, $m, 0, $pos);
                 $word = $m[0];
                 $end = $pos + strlen($word);
@@ -686,7 +691,7 @@ final class PowerShellLexer implements Grammar
         if ($c === '*' || $c === '/' || $c === '%') {
             $prev = $pos > 0 ? $code[$pos - 1] : ' ';
             $spaced = $next === '' || str_contains(" \t\r\n=\$(0123456789", $next);
-            $inWord = ! $afterValue && (ctype_alnum($prev) || str_contains('.\\/~:_', $prev));
+            $inWord = ! $afterValue && (strspn($prev, self::ALNUM) === 1 || str_contains('.\\/~:_', $prev));
             if (! $spaced && ! $afterValue || $inWord) {
                 return $pos + 1;
             }
@@ -698,7 +703,7 @@ final class PowerShellLexer implements Grammar
 
         $end = $pos + 1;
         while ($end < ($pos + 3) && $end < $this->len && str_contains('=+-<>|&?', $code[$end])) {
-            if ($code[$end] === '-' && ctype_alpha($code[$end + 1] ?? '')) {
+            if ($code[$end] === '-' && strspn($code, self::LETTERS, $end + 1, 1) === 1) {
                 break;
             }
             $end++;
@@ -744,7 +749,7 @@ final class PowerShellLexer implements Grammar
             return false;
         }
 
-        return ctype_alpha($lower[$dash + 1]) && strpos($lower, '-', $dash + 1) === false && ctype_alpha($lower[0]);
+        return strspn($lower, self::LETTERS, $dash + 1, 1) === 1 && strpos($lower, '-', $dash + 1) === false && strspn($lower, self::LETTERS, 0, 1) === 1;
     }
 
     /** `name =` (but not `==`): a hashtable key or a named attribute argument. */

@@ -87,6 +87,10 @@ final readonly class GrammarConfig
         'lambdaKeywords' => [],
         'pipeParameters' => false,
         'docTags' => '',
+        'templateTags' => [],
+        'templateComments' => false,
+        'languageComments' => false,
+        'regexCalls' => [],
     ];
 
     /** The shapes {@see $parameterNames} accepts. */
@@ -116,6 +120,17 @@ final readonly class GrammarConfig
      * @var array<string, true>
      */
     public array $softKeywordNames;
+
+    /**
+     * The last segments of the $regexCalls (`compile` of `re.compile`), as a set: a
+     * called name not in it starts no regex call.
+     *
+     * @var array<string, true>
+     */
+    public array $regexMethods;
+
+    /** The first bytes of the strings a template tag may stand before, or '' where nothing tags a string. */
+    public string $templateOpeners;
 
     /** The dialect $docTags names, or null for none. */
     public ?DocDialect $docDialect;
@@ -197,6 +212,10 @@ final readonly class GrammarConfig
      * @param string                     $arrowParameters  the arrow of an arrow function, '=>' or '->', whose parameters are parameters: `a => …`, `(a, b) => …`, `(a: T): R => …`; '' for none
      * @param list<string>               $lambdaKeywords   keywords followed by parameters without brackets, up to a colon (Python `lambda a, b=1: …`)
      * @param string                     $docTags          the tag convention of the doc comments, a {@see DocDialect} value ('phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift'), or '' for none: its tags are doc tags, and the types and names after them types and parameters (`@param {string} name`)
+     * @param array<string, string>      $templateTags     tag => language id: a template string directly after the tag holds code in that language (JS `` sql`…` ``, `` html`…` ``; Scala `sql"""…"""` with $interpolatorPrefixes). A tag is a name, which may also stand as a member (`Prisma.sql`); `name.` is any member of the name (`styled.div`) and `name(` any call of it (`styled(Button)`). A template string is one of the $multilineStrings, or with $interpolatorPrefixes a string behind a name. Its interpolations stay code of this language. Needs the registry
+     * @param bool                       $templateComments a block comment that holds only a language id or alias, directly before a template string, tags it: `` /* html *&#47; `…` ``
+     * @param bool                       $languageComments a comment reading `language=ID` (IntelliJ's `// language=SQL`) makes the first string that opens after it, on its line or the next, code in that language
+     * @param list<string>               $regexCalls       calls whose first argument, a string directly after the parenthesis, is a regular expression: ['re.compile', 're.match'] (Python), ['regexp.MustCompile'] (Go). Best with a raw string, whose bytes are the pattern's
      * @param bool                       $pipeParameters   `|a, b|` opens a block's or closure's parameters where a value can start: after `{`, `(`, `,`, `=`, `;`, `:`, `=>`, `do`, `move` or `return` (Ruby `do |x|`, Rust `|a, b| a + b`)
      */
     public function __construct(
@@ -266,6 +285,10 @@ final readonly class GrammarConfig
         public array $lambdaKeywords = self::DEFAULTS['lambdaKeywords'],
         public bool $pipeParameters = self::DEFAULTS['pipeParameters'],
         public string $docTags = self::DEFAULTS['docTags'],
+        public array $templateTags = self::DEFAULTS['templateTags'],
+        public bool $templateComments = self::DEFAULTS['templateComments'],
+        public bool $languageComments = self::DEFAULTS['languageComments'],
+        public array $regexCalls = self::DEFAULTS['regexCalls'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -354,6 +377,25 @@ final readonly class GrammarConfig
         if ($colonLabels && ! $colonNames) {
             throw InvalidGrammarConfigException::wrongType('colonLabels', 'false, or true together with colonNames');
         }
+        foreach ($templateTags as $tag => $language) {
+            if (! is_string($tag) || preg_match('/^[A-Za-z_$][A-Za-z0-9_$]*[.(]?$/D', $tag) !== 1 || ! is_string($language) || $language === '') {
+                throw InvalidGrammarConfigException::wrongType('templateTags', 'a map of a name (optionally ending in "." or "(") to a language id');
+            }
+        }
+        self::assertTokens('regexCalls', $regexCalls);
+        $methods = [];
+        foreach ($regexCalls as $call) {
+            $methods[(string) preg_replace('/^.*[.:]/', '', $call)] = true;
+        }
+        $this->regexMethods = $methods;
+        $openers = '';
+        if ($templateTags !== [] || $templateComments) {
+            foreach ($multilineStrings as $delimiter) {
+                $openers .= $delimiter[0];
+            }
+            $openers .= $interpolatorPrefixes ? '"' : '';
+        }
+        $this->templateOpeners = $openers;
         if ($backtickNames && ! str_contains($extraIdentifierChars, '`')) {
             throw InvalidGrammarConfigException::wrongType('backtickNames', 'false, or true together with "`" in extraIdentifierChars');
         }
