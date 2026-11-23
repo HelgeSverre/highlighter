@@ -6,7 +6,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 - **Co-existing language strategies** — most languages are described by a declarative `GrammarConfig` (no code). Languages a keyword table can't express (PHP, F#, HTML/XML, …) get hand-written lexers. Both implement one `Grammar` interface and share one rendering pipeline.
 - **Single-pass and allocation-light** — grammars scan once with `strcspn`/`strspn`/`substr_compare` and stream whole runs straight into a buffer. Whole runs rather than characters wherever the language allows, no intermediate token-object graph, keyword lookup is an `O(1)` hashmap.
 - **Complete code blocks** — line numbers, highlighted, added and focused lines, a header with title, file name and copy button, line anchors, collapsible ranges, wrapping, bracket pairs and indent guides, all styled through CSS custom properties. Diffs are highlighted in the language of the file they change, with the changed words marked.
-- **Framework bridges** — CommonMark, Laravel (Blade), Twig, Symfony and Craft CMS.
+- **Framework bridges** — CommonMark, Laravel (Blade), Twig, Symfony, Craft CMS, Statamic (Antlers, Markdown, Bard), Latte, Parsedown (Kirby, Pico) and Fluid (TYPO3).
 
 Ships out of the box with 57 languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex**.
 
@@ -264,15 +264,19 @@ echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override
 
 ## Framework bridges
 
-| Bridge     | Use                                                                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------- |
-| CommonMark | `$environment->addExtension(new HighlighterExtension())`: fenced, indented and `` `inline{:php}` `` code      |
-| Laravel    | auto-discovered: `@highlight('php') … @endhighlight`, `<x-highlight language="php">`, `@highlightStyles`      |
-| Twig       | `$twig->addExtension(new HighlighterExtension())`: `\|highlight('php')`, `{% highlight %}`, `highlight_css()` |
-| Symfony    | `HighlighterBundle`, configured under `highlighter:` with `theme` and default `options`                       |
-| Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                  |
+| Bridge     | Use                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CommonMark | `$environment->addExtension(new HighlighterExtension())`: fenced, indented and `` `inline{:php}` `` code                                                   |
+| Laravel    | auto-discovered: `@highlight('php') … @endhighlight`, `<x-highlight language="php">`, `@highlightStyles`                                                   |
+| Twig       | `$twig->addExtension(new HighlighterExtension())`: `\|highlight('php')`, `{% highlight %}`, `highlight_css()`                                              |
+| Symfony    | `HighlighterBundle`, configured under `highlighter:` with `theme` and default `options`                                                                    |
+| Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                                                               |
+| Statamic   | auto-discovered: `{{ highlight:php }}…{{ /highlight:php }}`, `{{ code \| highlight:php }}`, `{{ highlight:styles }}`, Markdown fields and Bard code blocks |
+| Latte      | `$latte->addExtension(new HighlighterExtension())`: `\|highlight: php`, `{highlight php}…{/highlight}`, `{highlightStyles()}`                              |
+| Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`; also for Kirby and Pico                                                     |
+| Fluid      | `{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}`: `<hl:highlight language="php">`, `<hl:styles />`                                        |
 
-Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has the setup, the info-string table and the limits. The framework packages are not dependencies: require the one you use.
+Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, spatie/laravel-markdown, Sulu and more). The framework packages are not dependencies: require the one you use.
 
 ## Errors
 

@@ -18,4 +18,15 @@ return [
      *     'wrap' => true,
      */
     'options' => [],
+
+    /*
+     * Statamic only. The {{ highlight }} tag and modifier are always there; these
+     * switch the highlighter on for fenced code in Statamic's default Markdown
+     * parser (Markdown fields, the markdown modifier and tag) and for code
+     * blocks in Bard fields.
+     */
+    'statamic' => [
+        'markdown' => true,
+        'bard' => true,
+    ],
 ];

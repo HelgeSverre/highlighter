@@ -2,15 +2,21 @@
 
 The bridges in `src/Bridge/` put the highlighter into Markdown, templates and frameworks. None of their packages is a dependency of this one: require the one you use.
 
-| Bridge     | Package                          | Entry point                                                   |
-| ---------- | -------------------------------- | ------------------------------------------------------------- |
-| CommonMark | `league/commonmark` ^2.7         | `Bridge\CommonMark\HighlighterExtension`                      |
-| Laravel    | `illuminate/view` ^12 or ^13     | `Bridge\Laravel\HighlighterServiceProvider` (auto-discovered) |
-| Twig       | `twig/twig` ^3.21                | `Bridge\Twig\HighlighterExtension`                            |
-| Symfony    | `symfony/http-kernel` ^7.3 or ^8 | `Bridge\Symfony\HighlighterBundle`                            |
-| Craft CMS  | `twig/twig`                      | the Twig extension, registered from a module or plugin        |
+| Bridge     | Package                          | Entry point                                                    |
+| ---------- | -------------------------------- | -------------------------------------------------------------- |
+| CommonMark | `league/commonmark` ^2.7         | `Bridge\CommonMark\HighlighterExtension`                       |
+| Laravel    | `illuminate/view` ^12 or ^13     | `Bridge\Laravel\HighlighterServiceProvider` (auto-discovered)  |
+| Twig       | `twig/twig` ^3.21                | `Bridge\Twig\HighlighterExtension`                             |
+| Symfony    | `symfony/http-kernel` ^7.3 or ^8 | `Bridge\Symfony\HighlighterBundle`                             |
+| Craft CMS  | `twig/twig`                      | the Twig extension, registered from a module or plugin         |
+| Statamic   | `statamic/cms` ^6                | `Bridge\Statamic\HighlighterServiceProvider` (auto-discovered) |
+| Latte      | `latte/latte` ^3.1               | `Bridge\Latte\HighlighterExtension`                            |
+| Parsedown  | `erusev/parsedown` ^1.8          | `Bridge\Parsedown\HighlightedParsedown`, `…Extra`              |
+| Fluid      | `typo3fluid/fluid` ^5            | `Bridge\Fluid\ViewHelpers\HighlightViewHelper`                 |
 
-Every bridge prints the same block markup as `Highlighter::block()` ([Block anatomy](block-anatomy.md)), and the page needs the theme stylesheet once: `$highlighter->styleTag()`, `@highlightStyles` in Blade, `highlight_css()` in Twig.
+Every bridge prints the same block markup as `Highlighter::block()` ([Block anatomy](block-anatomy.md)), and the page needs the theme stylesheet once: `$highlighter->styleTag()`, `@highlightStyles` in Blade, `highlight_css()` in Twig, `{{ highlight:styles }}` in Antlers, `{highlightStyles()}` in Latte, `<hl:styles />` in Fluid.
+
+[Other systems](#other-systems) lists recipes for systems the bridges already cover (Kirby, Drupal, Hyde, Jigsaw, spatie/laravel-markdown and more) and the ones left out.
 
 ## Options
 
@@ -156,10 +162,176 @@ There is no plugin class: Craft's Twig gets the Twig extension, registered from 
 
 Templates then use the filter, tag and function shown under Twig. This line has not been run inside Craft; the tests cover the `addExtension()` call it makes.
 
+## Statamic
+
+Nothing to set up: `composer require helgesverre/highlighter` in a Statamic 6 site, and two auto-discovered service providers do the rest. The Laravel one gives Statamic `config/highlighter.php`, `@highlightStyles` and the published stylesheets; the Statamic one, once Statamic has booted, registers:
+
+- the `{{ highlight }}` tag and the `highlight` modifier;
+- the CommonMark extension on Statamic's default Markdown parser (`Markdown::addExtension()`), so fenced code is highlighted in Markdown fields and by the `markdown` modifier and `{{ markdown }}` tag, with the same info strings as [CommonMark](#fence-info-strings);
+- Bard's code block, replaced through `Augmentor::replaceExtension('codeBlock', …)`.
+
+In an application without Statamic the second provider does nothing. This package is a library, not a Statamic addon, so it registers the way an application's own service provider would, as the Statamic docs show for tags, modifiers, Markdown and Bard.
+
+```antlers
+{{ highlight:styles }}
+
+{{ highlight lang="php" line_numbers="true" highlight="2" }}
+    <?php
+    echo "{{ not_antlers }}";
+{{ /highlight }}
+
+{{ highlight:js copy_button="true" }}let a = 1;{{ /highlight:js }}
+{{ highlight :code="snippet" lang="python" :options="block_options" }}
+
+{{ snippet | highlight:php }}
+{{ snippet | highlight:php:line_numbers:wrap }}
+{{ snippet | highlight('php', block_options) }}
+{{ code_field | highlight }}
+```
+
+- The body of a tag pair is literal code: Antlers inside it is not run, and it is dedented. Antlers writes `<?` as `&lt;?` in templates that may not run PHP, and the tag turns that back.
+- The language comes from the tag (`highlight:php`), `lang` or `language`, or the mode of a Code field passed as `code` or piped into the modifier. A Code field's `<?php`, which Statamic stores as `&lt;?php`, is turned back too. No language, or an unknown one, renders as plain text.
+- Tag parameters are option names, in snake case (`line_numbers`), kebab case or as written (`lineNumbers`); `:options` passes an array and the parameters win. Any other parameter throws.
+- Modifier parameters after the language are flag names to switch on (`line_numbers`, `wrap`) or arrays of options. Antlers cannot pass `name=value` to a modifier.
+- `config/highlighter.php` sets the theme and default options for every block, Markdown and Bard included. Its `statamic` key switches the Markdown and Bard integrations off: `'statamic' => ['markdown' => false, 'bard' => false]`.
+- Bard: a code block whose `language` the highlighter knows is highlighted; one without a language, or with an unknown one, renders as before. Bard's editor sets the language from pasted `<pre><code class="language-…">` markup or a paste from VS Code.
+- A named Markdown parser of your own (`Markdown::extend('docs', …)`) does not get the extension; add it with `->addExtension(fn () => app(\HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension::class))`.
+- Antlers in content (a field with `antlers: true`, `Antlers::parse()` on user text) runs only allowed tags and modifiers. Allow these in `config/statamic/antlers.php`: `'allowedContentTags' => ['@default', 'highlight:*']`, `'allowedContentModifiers' => ['@default', 'highlight']`.
+- In Blade views of a Statamic site, use the Laravel bridge's `@highlight` and `<x-highlight>`.
+
+Docs relied on: [Markdown](https://statamic.dev/extending/markdown), [Tags](https://statamic.dev/extending/tags), [Modifiers](https://statamic.dev/extending/modifiers), [Bard](https://statamic.dev/extending/bard); the allowlist and the `&lt;?` handling are from the statamic/cms 6 source.
+
+## Latte
+
+```php
+$latte->addExtension(new \HelgeSverre\Highlighter\Bridge\Latte\HighlighterExtension());
+```
+
+In Nette, under `latte:` in the configuration:
+
+```neon
+latte:
+	extensions:
+		- HelgeSverre\Highlighter\Bridge\Latte\HighlighterExtension
+```
+
+```latte
+{highlightStyles()}
+
+{$snippet->code|highlight: $snippet->language, lineNumbers: true}
+{$code|highlight: php, [wrap: true]}
+
+{highlight php, highlight: '2-3'}
+    <?php
+    echo "{$not_a_variable}";
+{/highlight}
+
+{highlight $lang, ...$options}{$x}{/highlight}
+```
+
+`new HighlighterExtension(?Highlighter $highlighter = null, array $options = [])`.
+
+- The filter's first argument is the language; options follow as named arguments or arrays. The filter returns HTML that Latte prints as is; in an attribute Latte turns it into escaped text.
+- The tag's body is literal text: while it is read, Latte tags and HTML parsing are off, so `{$var}`, `{if}` and markup are code. It is dedented and replaces the tag in place, indentation included. The tag works only in HTML text, not inside `<script>`, `<style>` or attributes, and not as `n:highlight`.
+- No language, or an unknown one, renders as plain text.
+
+## Parsedown
+
+```php
+use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedown;
+use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedownExtra;
+
+echo $highlighter->styleTag(), new HighlightedParsedown($highlighter, options: ['copyButton' => true])->text($markdown);
+```
+
+`HighlightedParsedown` and `HighlightedParsedownExtra` take `(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null)`. Fenced code takes its language and options from the info string, as in [CommonMark](#fence-info-strings); indented code and fences without a language use `$defaultLanguage`. An unknown or missing language renders as Parsedown renders it. Highlighted blocks pass through safe mode, which still escapes the author's own HTML. For a Parsedown subclass of your own, `use HighlightsCodeBlocks` and call `$this->highlightCodeWith(new CodeBlocks(…))` in its constructor.
+
+Kirby 5 parses Markdown with `new Parsedown()` or `new ParsedownExtra()` inside its `markdown` component, so a plugin replaces the component (checked against Kirby 5.6 source, not run):
+
+```php
+// site/plugins/highlighter/index.php
+use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedown;
+use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedownExtra;
+
+Kirby::plugin('acme/highlighter', [
+    'components' => [
+        'markdown' => function (Kirby\Cms\App $kirby, ?string $text = null, array $options = []): string {
+            $parser = ($options['extra'] ?? false) ? new HighlightedParsedownExtra() : new HighlightedParsedown();
+            $parser->setBreaksEnabled($options['breaks'] ?? true);
+            $parser->setSafeMode($options['safe'] ?? false);
+
+            return ($options['inline'] ?? false) ? $parser->line($text ?? '') : $parser->text($text ?? '');
+        },
+    ],
+]);
+```
+
+Pico passes its Parsedown instance by reference to `onParsedownRegistered(Parsedown &$parsedown)`, so a plugin can set `$parsedown = new HighlightedParsedownExtra();` (checked against Pico 2.1 source, not run).
+
+## Fluid
+
+Import the namespace in the template; nothing is registered:
+
+```html
+{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}
+
+<hl:styles />
+<hl:highlight language="php" lineNumbers="1" highlight="2-3">
+  <?php
+    echo 'hi';
+</hl:highlight>
+  <hl:highlight
+    language="{snippet.language}"
+    code="{snippet.code}"
+    options="{wrap: 1}"
+    copyButton="{true}"
+  />
+  {code -> hl:highlight(language: 'js')}</hl:highlight
+>
+```
+
+- Every option is an argument of its own; `options` passes several and the named arguments win. `theme` picks a built-in theme, on `<hl:highlight>` and `<hl:styles>` alike. An undeclared argument is Fluid's own error.
+- The code comes from `code`, or else from the body, dedented. Fluid still parses the body, so `{name}` in it is a variable (printed unescaped into the code, which the highlighter then escapes); braces that are not Fluid syntax, such as `{a: 1}` in JavaScript, stay code. Code that Fluid would misread belongs in `code`.
+- Fluid creates view helpers without constructor arguments. In TYPO3, whose container builds view helpers, a configured `CodeBlocks` can be injected; a site-wide prefix is the usual `$GLOBALS['TYPO3_CONF_VARS']['SYS']['fluid']['namespaces']['hl'] = ['HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers'];` (TYPO3 itself has not been run).
+
+## Other systems
+
+Checked against each project's current source or docs; none of these was run.
+
+| System                  | How                                                                                                                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Laravel `Str::markdown` | `Str::markdown($text, [], [app(HighlighterExtension::class)])`: the Laravel provider binds the CommonMark extension built from `config/highlighter.php`.                                                                                                                             |
+| spatie/laravel-markdown | In `config/markdown.php`: `'code_highlighting' => ['enabled' => false]` and `'extensions' => [HighlighterExtension::class]`. Class strings are built with `new`, so they get default options; `<x-markdown>` reads the same config.                                                  |
+| HydePHP                 | Add `HighlighterExtension::class` to `extensions` in `config/markdown.php` (built with `new`). Hyde wraps every fence in its own code-block view, so the block sits inside that markup.                                                                                              |
+| Jigsaw                  | In `config.php`: `'commonmark' => ['extensions' => [new HighlighterExtension()]]` switches Jigsaw to CommonMark. The list replaces Jigsaw's defaults (attributes, smart punctuation, strikethrough, tables): list the ones you want.                                                 |
+| Livewire, Filament      | Blade, so the Laravel bridge. In a Filament infolist: `TextEntry::make('code')->formatStateUsing(fn ($state) => new HtmlString(app(CodeBlocks::class)->block($state, 'php')))`, and the stylesheet through a render hook.                                                            |
+| Tempest                 | Bind a `MarkdownConverter` with `CommonMarkCoreExtension` and `HighlighterExtension` from an `Initializer`; `<x-markdown>` resolves it from the container. Tempest's own tempest/highlight is the built-in alternative.                                                              |
+| Drupal 10/11            | A module's `*.services.yml`: a service of class `HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtension` tagged `{ name: twig.extension }`. Drupal's own escape filter against `is_safe: html` is unchecked.                                                                       |
+| Sulu                    | A Symfony application: add `HighlighterBundle` to `config/bundles.php` (Sulu 3 allows Symfony ^6.4, ^7.1 or ^8).                                                                                                                                                                     |
+| Sculpin 4               | Return `HighlighterBundle::class` from `getAdditionalSculpinBundles()` in `app/SculpinKernel.php`; Sculpin adds `twig.extension` services to its Twig. Sculpin 4 is in alpha.                                                                                                        |
+| October CMS, Winter CMS | A plugin's `registerMarkupTags()`: `['filters' => ['highlight' => fn ($code, $lang = '') => app(CodeBlocks::class)->block($code, $lang)], 'functions' => ['highlight_css' => fn () => app(CodeBlocks::class)->styleTag()]]`. They take filters and functions, not extension objects. |
+| michelf/php-markdown    | `$parser->code_block_content_func = fn (string $code, string $lang) => $highlighter->highlight($code, ltrim($lang, '.') ?: 'text');`. The callback fills the parser's own `<pre><code>`, so the block markup and its header are not ours.                                            |
+| cebe/markdown           | A subclass of `GithubMarkdown` with `protected function renderCode($block) { return $this->blocks->block($block['content'], $block['language'] ?? ''); }`.                                                                                                                           |
+| Plates                  | `$plates->registerFunction('highlight', fn (string $code, string $lang = '') => $blocks->block($code, $lang));`, then `<?= $this->highlight($code, 'php') ?>`. Plates does not escape function output; pass the code unescaped.                                                      |
+| Smarty 5                | `$smarty->registerPlugin(Smarty\Smarty::PLUGIN_MODIFIER, 'highlight', fn ($code, $lang = '') => $blocks->block((string) $code, $lang));`. With `escape_html` on, print it with `nofilter`.                                                                                           |
+| Yii                     | Views are PHP: call `CodeBlocks` directly, or list the Twig extension in yii2-twig's `extensions` option.                                                                                                                                                                            |
+
+Left out:
+
+- WordPress, on request.
+- Grav: plugins are packages of their own (class, blueprints, config) and Grav renders Markdown with its own Parsedown fork, which a plugin can only extend through `onMarkdownInitialized` block types.
+- Bolt 6: requires Symfony ^6.4, below the Symfony bundle's ^7.3.
+- phpDocumentor: a closed tool with its own templates and highlighting, not an extension point.
+
 ## Known limits
 
 - Attributes other CommonMark extensions put on code nodes (for example the Attributes extension) are dropped on highlighted blocks and inline code; fallback blocks keep them.
 - Highlighted code is right-trimmed, like all input to the highlighter; in inline code that also drops a space before `{:lang}`.
 - CommonMark word highlights (`/needle/`) and the `{:.token}` inline form are not supported.
 - A Blade body cannot contain its own `@endhighlight` or `</x-highlight>`. Directive arguments and tag attributes are limited to 2,000 bytes and cannot contain the next opener of their kind.
-- The Laravel tests use a plain container with Laravel's `ViewServiceProvider`, not a full application, and the Symfony tests run without FrameworkBundle.
+- An Antlers pair body, a Latte `{highlight}` body and a Fluid body cannot contain their own closing tag. In Antlers, a sample that means the literal text `&lt;?` comes out as `<?`.
+- A bad option given to the Statamic modifier is thrown only with `app.debug` on; otherwise Statamic logs it and prints the value unmodified, as it does for every modifier. The tag always throws.
+- Statamic's default Markdown parser includes the Attributes extension, whose attributes on fences are dropped as above.
+- Bard code blocks take no options: Bard stores only a language.
+- Parsedown inline code is not highlighted (`{:lang}` is CommonMark only), and the Parsedown bridge needs Parsedown 1.8.
+- The Laravel tests use a plain container with Laravel's `ViewServiceProvider`, not a full application, and the Symfony tests run without FrameworkBundle. The Statamic tests boot Statamic in an Orchestra Testbench application with an empty Stache. The Fluid tests use standalone Fluid, not TYPO3.

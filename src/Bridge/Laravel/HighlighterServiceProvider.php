@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Bridge\Laravel;
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
 use HelgeSverre\Highlighter\Highlighter;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\ServiceProvider;
@@ -15,7 +16,9 @@ use Override;
  * Laravel integration, discovered automatically through composer.json:
  *
  *  - {@see Highlighter} and {@see CodeBlocks} as singletons, built from
- *    `config/highlighter.php` (`theme`, and default `options` for every block);
+ *    `config/highlighter.php` (`theme`, and default `options` for every block),
+ *    and the CommonMark {@see HighlighterExtension} built from the same config,
+ *    for any Markdown converter the application sets up;
  *  - `@highlight('php', ['lineNumbers' => true]) … @endhighlight`;
  *  - `<x-highlight language="php" :line-numbers="true"> … </x-highlight>`;
  *  - `@highlightStyles`, the theme's `<style>` element, once per page.
@@ -45,8 +48,19 @@ final class HighlighterServiceProvider extends ServiceProvider
         });
         $this->app->singleton(CodeBlocks::class, static fn (Container $app): CodeBlocks => new CodeBlocks(
             $app->make(Highlighter::class),
-            (array) ($app->make('config')->get('highlighter.options') ?? []),
+            self::options($app),
         ));
+        // Only built when asked for, so league/commonmark stays optional.
+        $this->app->singleton(HighlighterExtension::class, static fn (Container $app): HighlighterExtension => new HighlighterExtension(
+            $app->make(Highlighter::class),
+            self::options($app),
+        ));
+    }
+
+    /** @return array<array-key, mixed> the configured default options for every block */
+    private static function options(Container $app): array
+    {
+        return (array) ($app->make('config')->get('highlighter.options') ?? []);
     }
 
     public function boot(): void

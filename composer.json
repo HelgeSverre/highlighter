@@ -15,26 +15,37 @@
     },
     "require-dev": {
         "carthage-software/mago": "1.60.2",
+        "erusev/parsedown": "^1.8",
+        "erusev/parsedown-extra": "^0.9",
         "illuminate/config": "^12.0 || ^13.0",
         "illuminate/support": "^12.0 || ^13.0",
         "illuminate/view": "^12.0 || ^13.0",
+        "latte/latte": "^3.1",
         "league/commonmark": "^2.7",
+        "orchestra/testbench": "^11.0",
         "pestphp/pest": "^3.0",
         "phpbench/phpbench": "^1.2",
+        "statamic/cms": "^6.0",
         "symfony/config": "^7.3 || ^8.0",
         "symfony/dependency-injection": "^7.3 || ^8.0",
         "symfony/http-kernel": "^7.3 || ^8.0",
         "symfony/twig-bundle": "^7.3 || ^8.0",
         "tempest/highlight": "^2.30",
-        "twig/twig": "^3.21"
+        "twig/twig": "^3.21",
+        "typo3fluid/fluid": "^5.0"
     },
     "suggest": {
         "ext-gd": "PNG output with HelgeSverre\\Highlighter\\Renderer\\PngRenderer (needs FreeType and a TTF/OTF font)",
+        "erusev/parsedown": "Highlight Markdown code blocks with HelgeSverre\\Highlighter\\Bridge\\Parsedown\\HighlightedParsedown, for Kirby and Pico too (^1.8)",
+        "erusev/parsedown-extra": "The same for ParsedownExtra with HelgeSverre\\Highlighter\\Bridge\\Parsedown\\HighlightedParsedownExtra (^0.9)",
         "ext-mbstring": "The SVG and PNG renderers",
         "illuminate/view": "Blade @highlight, <x-highlight> and @highlightStyles through the auto-discovered HelgeSverre\\Highlighter\\Bridge\\Laravel\\HighlighterServiceProvider (^12.0 || ^13.0)",
+        "latte/latte": "The highlight filter, {highlight} tag and highlightStyles() function in Latte and Nette with HelgeSverre\\Highlighter\\Bridge\\Latte\\HighlighterExtension (^3.1)",
         "league/commonmark": "Highlight Markdown code blocks with HelgeSverre\\Highlighter\\Bridge\\CommonMark\\HighlighterExtension (^2.7)",
+        "statamic/cms": "The {{ highlight }} tag and modifier, highlighted Markdown and Bard code blocks through the auto-discovered HelgeSverre\\Highlighter\\Bridge\\Statamic\\HighlighterServiceProvider (^6.0)",
         "symfony/http-kernel": "Register the highlighter and its Twig extension as services with HelgeSverre\\Highlighter\\Bridge\\Symfony\\HighlighterBundle (^7.3 || ^8.0)",
-        "twig/twig": "The highlight filter, {% highlight %} tag and highlight_css() function in Twig, Symfony and Craft CMS with HelgeSverre\\Highlighter\\Bridge\\Twig\\HighlighterExtension (^3.21)"
+        "twig/twig": "The highlight filter, {% highlight %} tag and highlight_css() function in Twig, Symfony and Craft CMS with HelgeSverre\\Highlighter\\Bridge\\Twig\\HighlighterExtension (^3.21)",
+        "typo3fluid/fluid": "<hl:highlight> and <hl:styles> in Fluid and TYPO3 with the view helpers in HelgeSverre\\Highlighter\\Bridge\\Fluid\\ViewHelpers (^5.0)"
     },
     "autoload": {
         "psr-4": {
@@ -69,7 +80,8 @@
     "extra": {
         "laravel": {
             "providers": [
-                "HelgeSverre\\Highlighter\\Bridge\\Laravel\\HighlighterServiceProvider"
+                "HelgeSverre\\Highlighter\\Bridge\\Laravel\\HighlighterServiceProvider",
+                "HelgeSverre\\Highlighter\\Bridge\\Statamic\\HighlighterServiceProvider"
             ]
         }
     },

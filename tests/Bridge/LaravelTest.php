@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
 use HelgeSverre\Highlighter\Bridge\Laravel\BladeTemplate;
 use HelgeSverre\Highlighter\Bridge\Laravel\HighlighterServiceProvider;
 use HelgeSverre\Highlighter\Highlighter;
@@ -17,6 +18,9 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\ViewException;
 use Illuminate\View\ViewServiceProvider;
+use League\CommonMark\Environment\Environment;
+use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
+use League\CommonMark\MarkdownConverter;
 
 /**
  * A container wired the way a Laravel application wires views: config, files,
@@ -111,10 +115,30 @@ test('the config picks the theme and the default options for every block', funct
         ->toBe(new Highlighter(theme: Themes::classic())->block('a', 'js', new RenderOptions(lineNumbers: true)));
 });
 
+test('the provider binds one CommonMark extension built from the same config', function () {
+    $app = laravel_app(['options' => ['lineNumbers' => true]]);
+    $environment = new Environment();
+    $environment->addExtension(new CommonMarkCoreExtension());
+    $environment->addExtension($app->make(HighlighterExtension::class));
+
+    expect($app->make(HighlighterExtension::class))
+        ->toBe($app->make(HighlighterExtension::class))
+        ->and(
+            new MarkdownConverter($environment)
+                ->convert("```js\na\n```")
+                ->getContent(),
+        )
+        ->toBe(new Highlighter()->block('a', 'js', new RenderOptions(lineNumbers: true)) . "\n");
+});
+
 test('the package config fills in what the application config leaves out', function () {
     $app = laravel_app(['options' => ['wrap' => true]]);
 
-    expect($app->make('config')->get('highlighter'))->toBe(['theme' => 'github-dark', 'options' => ['wrap' => true]]);
+    expect($app->make('config')->get('highlighter'))->toBe([
+        'theme' => 'github-dark',
+        'options' => ['wrap' => true],
+        'statamic' => ['markdown' => true, 'bard' => true],
+    ]);
 });
 
 test('an unknown theme in the config fails when the highlighter is resolved', function () {
