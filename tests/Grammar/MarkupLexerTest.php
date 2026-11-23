@@ -47,3 +47,10 @@ test('markup tokenizes', function (string $language, string $code, string $expec
 test('xml leaves a script body as text, where html hands it to the js grammar', function () {
     expect(runs('xml', '<script>if (a) b</script>'))->toContain('plain:if (a) b')->and(runs('html', '<script>if (a) b</script>'))->toContain('keyword:if');
 });
+
+test('html gives component syntax no meaning', function () {
+    expect(tokens('html', '<p v-if="a > 1" on:click={go} :x=\'y\'>{{ a }} {#if b}</p><script lang="ts">let n: number</script>'))
+        ->toBe(
+            'punctuation:< | tag:p | attr-name:v-if | operator:= | attr-value:"a > 1" | attr-name:on:click | operator:= | attr-value:{go} | attr-name::x | operator:= | attr-value:\'y\' | punctuation:> | punctuation:< | punctuation:/ | tag:p | punctuation:> | punctuation:< | tag:script | attr-name:lang | operator:= | attr-value:"ts" | punctuation:> | keyword:let | property:n | operator:: | punctuation:< | punctuation:/ | tag:script | punctuation:>',
+        );
+});

@@ -1,0 +1,54 @@
+// Build and runtime settings for the "tidepool" service.
+// JSON5: comments, bare keys, single quotes and trailing commas are all fine.
+{
+  name: 'tidepool',
+  version: '2.4.0-rc.1',
+  private: true,
+
+  /* Network. Ports may be written in hex; the leading
+     and trailing dot forms are legal numbers too. */
+  server: {
+    host: '0.0.0.0',
+    port: 0x1F90, // 8080
+    backlog: 511,
+    keepAlive: true,
+    timeoutSeconds: 30.,
+    jitter: .25,
+    'x-forwarded-for': false,
+  },
+
+  limits: {
+    maxBodyBytes: +1048576,
+    maxRetries: 5,
+    backoff: [0.5, 1., 2.5e1, 1e-2],
+    ceiling: +Infinity,
+    floor: -Infinity,
+    unset: NaN,
+    offset: -0x10,
+  },
+
+  $schema: 'https://example.com/schemas/tidepool.json',
+  _internal: null,
+
+  messages: {
+    greeting: "Hello, \"operator\"!\tReady when you are.",
+    quoted: 'It\'s a tidepool, not a "lake".',
+    banner: 'Tidepool \
+              service, built for the long haul.',
+    unicode: 'café \x41\x42',
+    emoji: 'wave 👋',
+  },
+
+  environments: [
+    { name: 'dev', debug: true, replicas: 1 },
+    { name: 'staging', debug: true, replicas: 2 },
+    {
+      name: 'prod',
+      debug: false,
+      replicas: 8,
+      regions: ['eu-north-1', 'eu-west-1',], // trailing comma
+    },
+  ],
+
+  español: { niño: 'sí' },
+}

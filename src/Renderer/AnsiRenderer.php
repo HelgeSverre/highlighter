@@ -101,7 +101,7 @@ final class AnsiRenderer implements Renderer
                     continue;
                 }
 
-                $map[chr($byte)] = mb_chr(0x2400 + $byte, 'UTF-8');
+                $map[chr($byte)] = "\xE2\x90" . chr(0x80 + $byte);
             }
         }
 

@@ -1,0 +1,50 @@
+---
+title: Release notes
+date: 2026-11-23
+---
+
+import { Chart, Callout } from '../components'
+import data from './downloads.json'
+
+export const meta = {
+  version: '2.4.0',
+  authors: ['Ada', 'Grace'],
+}
+
+export function Total({ items }) {
+  const sum = items.reduce((a, b) => a + b, 0)
+
+  return <strong>{sum.toLocaleString()}</strong>
+}
+
+# Version {meta.version}
+
+This release was written by {meta.authors.join(' and ')}, with **bold** and
+_italic_ text, `inline code`, and a [link](https://example.com) as in Markdown.
+Downloads this month: <Total items={data.monthly} />.
+
+{/* Comments in MDX are JavaScript comments inside braces. */}
+
+<Callout type="warning" title="Breaking change">
+  The `highlight()` method now takes **options** as its second argument.
+
+  - Pass `theme` to pick a theme
+  - Pass `lineNumbers={true}` for numbered lines
+</Callout>
+
+<Chart
+  data={data.monthly}
+  height={240}
+  labels={{ x: 'Month', y: "Downloads" }}
+/>
+
+{data.monthly.length > 6 && <p>Half a year of data, it's growing.</p>}
+
+## Usage
+
+```jsx
+<Chart data={[1, 2, 3]} />
+{notAnExpression}
+```
+
+> A quote with an expression: {1 + 1}, and an escaped \{brace}.

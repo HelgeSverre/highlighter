@@ -1,6 +1,6 @@
 {
     "name": "helgesverre/highlighter",
-    "description": "A clean, extensible, pluggable and fast syntax highlighter for PHP 8.5 with swappable renderers (HTML span, retro font, ANSI, JSON) and co-existing language strategies (declarative config grammars and hand-written lexers).",
+    "description": "A clean, extensible, pluggable and fast syntax highlighter for PHP 8.5 with swappable renderers (HTML span, retro font, ANSI, JSON, SVG, PNG) and co-existing language strategies (declarative config grammars and hand-written lexers).",
     "type": "library",
     "keywords": ["syntax-highlighting", "highlighter", "lexer", "tokenizer", "ansi", "cli", "php85"],
     "license": "MIT",
@@ -15,9 +15,26 @@
     },
     "require-dev": {
         "carthage-software/mago": "1.60.2",
+        "illuminate/config": "^12.0 || ^13.0",
+        "illuminate/support": "^12.0 || ^13.0",
+        "illuminate/view": "^12.0 || ^13.0",
+        "league/commonmark": "^2.7",
         "pestphp/pest": "^3.0",
         "phpbench/phpbench": "^1.2",
-        "tempest/highlight": "^2.30"
+        "symfony/config": "^7.3 || ^8.0",
+        "symfony/dependency-injection": "^7.3 || ^8.0",
+        "symfony/http-kernel": "^7.3 || ^8.0",
+        "symfony/twig-bundle": "^7.3 || ^8.0",
+        "tempest/highlight": "^2.30",
+        "twig/twig": "^3.21"
+    },
+    "suggest": {
+        "ext-gd": "PNG output with HelgeSverre\\Highlighter\\Renderer\\PngRenderer (needs FreeType and a TTF/OTF font)",
+        "ext-mbstring": "The SVG and PNG renderers",
+        "illuminate/view": "Blade @highlight, <x-highlight> and @highlightStyles through the auto-discovered HelgeSverre\\Highlighter\\Bridge\\Laravel\\HighlighterServiceProvider (^12.0 || ^13.0)",
+        "league/commonmark": "Highlight Markdown code blocks with HelgeSverre\\Highlighter\\Bridge\\CommonMark\\HighlighterExtension (^2.7)",
+        "symfony/http-kernel": "Register the highlighter and its Twig extension as services with HelgeSverre\\Highlighter\\Bridge\\Symfony\\HighlighterBundle (^7.3 || ^8.0)",
+        "twig/twig": "The highlight filter, {% highlight %} tag and highlight_css() function in Twig, Symfony and Craft CMS with HelgeSverre\\Highlighter\\Bridge\\Twig\\HighlighterExtension (^3.21)"
     },
     "autoload": {
         "psr-4": {
@@ -48,6 +65,13 @@
             "pestphp/pest-plugin": true
         },
         "sort-packages": true
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "HelgeSverre\\Highlighter\\Bridge\\Laravel\\HighlighterServiceProvider"
+            ]
+        }
     },
     "minimum-stability": "stable",
     "prefer-stable": true

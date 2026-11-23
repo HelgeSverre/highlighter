@@ -5,7 +5,10 @@ declare(strict_types=1);
 use HelgeSverre\Highlighter\Grammar\GrammarConfig;
 use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
 use HelgeSverre\Highlighter\Highlighter;
+use HelgeSverre\Highlighter\Language\Configs;
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
+use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\TokenKind;
 
 test('config-driven languages tokenize', function (string $language, string $code, string $expected) {
     expect(tokens($language, $code))->toBe($expected);
@@ -168,7 +171,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: raw strings, macros, attributes, numeric suffixes and doc comments' => [
         'rust',
         "/// Doc\n#[derive(Debug)]\nlet s = r#\"a \"q\" b\"#; let t = r\"c\\\"; println!(\"{}\", vec![1u8, 2.5f64, 0xFF_u32]); x != y; /** d */ //! inner",
-        "comment:/// Doc | annotation:#[derive(Debug)] | keyword:let | operator:= | string:r#\"a \"q\" b\"# | punctuation:; | keyword:let | operator:= | string:r\"c\\\" | punctuation:; | function:println | operator:! | punctuation:( | string:\"{}\" | punctuation:, | function:vec | operator:! | punctuation:[ | number:1u8 | punctuation:, | number:2.5f64 | punctuation:, | number:0xFF_u32 | punctuation:] | punctuation:) | punctuation:; | operator:!= | punctuation:; | doc-comment:/** d */ | comment://! inner",
+        "doc-comment:/// Doc | annotation:#[derive(Debug)] | keyword:let | operator:= | string:r#\"a \"q\" b\"# | punctuation:; | keyword:let | operator:= | string:r\"c\\\" | punctuation:; | function:println | operator:! | punctuation:( | string:\"{}\" | punctuation:, | function:vec | operator:! | punctuation:[ | number:1u8 | punctuation:, | number:2.5f64 | punctuation:, | number:0xFF_u32 | punctuation:] | punctuation:) | punctuation:; | operator:!= | punctuation:; | doc-comment:/** d */ | doc-comment://! inner",
+    ],
+    'rust: three slashes and a bang open doc comments, four slashes a plain one' => [
+        'rust',
+        "//// rule\n/// outer\n//! inner\n//!/ still inner\n// plain\nfn f() {}",
+        'comment://// rule | doc-comment:/// outer | doc-comment://! inner | doc-comment://!/ still inner | comment:// plain | keyword:fn | function:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
     ],
     'rust: a string spans lines; an open quote, raw string or label at the end of input' => [
         'rust',
@@ -541,3 +549,134 @@ test('jsx element text is plain, and an unclosed element runs to the end without
         ->and(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), runs('jsx', '<div>unclosed {a <b'))))
         ->toBe('<div>unclosed {a <b');
 });
+
+/**
+ * The non-plain runs a grammar built from $spec writes for $code, as "kind:text" joined by " | ".
+ *
+ * @param array<string, mixed> $spec
+ */
+function config_tokens(array $spec, string $code): string
+{
+    $collector = new class implements Renderer {
+        /** @var list<string> */
+        public array $runs = [];
+
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void
+        {
+            if ($kind !== TokenKind::Plain) {
+                $this->runs[] = $kind->value . ':' . $text;
+            }
+        }
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    new KeywordGrammar(GrammarConfig::fromArray($spec))->tokenize($code, $collector);
+
+    return implode(' | ', $collector->runs);
+}
+
+test('each shared option does what it documents, and nothing of it happens when it is off', function (array $option, string $code, string $on, string $off) {
+    $base = ['keywords' => ['val', 'break', 'while'], 'stringDelimiters' => ['"']];
+
+    expect(config_tokens([...$base, ...$option], $code))->toBe($on)->and(config_tokens($base, $code))->toBe($off);
+})->with([
+    'interpolatorPrefixes: a name glued to a quote interpolates, a bare string does not' => [
+        ['interpolatorPrefixes' => true, 'interpolation' => ['${', '}'], 'interpolatedNames' => true],
+        's"a $x ${y}" "b $z"',
+        'string:"a  | variable:$x | string:  | punctuation:${ | punctuation:} | string:" | string:"b $z"',
+        'string:"a $x ${y}" | string:"b $z"',
+    ],
+    'interpolatorPrefixes: raw has no escapes, and $$ and $" escape themselves' => [
+        ['interpolatorPrefixes' => true, 'interpolation' => ['${', '}'], 'interpolatedNames' => true],
+        'raw"\d$$ $"" s"\n"',
+        'string:"\d | string-escape:$$ | string:  | string-escape:$" | string:" | string:" | string-escape:\n | string:"',
+        'string:" | string-escape:\d | string:$$ $" | string:" s" | string:"',
+    ],
+    'backtickNames: a backticked name is one token and never a keyword' => [
+        ['backtickNames' => true, 'extraIdentifierChars' => '`'],
+        'val `val` = `a b`(1)',
+        'keyword:val | operator:= | function:`a b` | punctuation:( | number:1 | punctuation:)',
+        'keyword:val | keyword:val | operator:= | punctuation:( | number:1 | punctuation:)',
+    ],
+    'blockCalls: a member before a brace is a call, a bare name is not' => [
+        ['blockCalls' => true],
+        'xs.map { x } map { y }',
+        'punctuation:. | function:map | punctuation:{ | punctuation:} | punctuation:{ | punctuation:}',
+        'punctuation:. | property:map | punctuation:{ | punctuation:} | punctuation:{ | punctuation:}',
+    ],
+    'lineDocComments: the listed opener is a doc comment, four slashes are not' => [
+        ['lineComments' => ['///', '//'], 'lineDocComments' => ['///']],
+        "/// d\n//// p\n// c",
+        'doc-comment:/// d | comment://// p | comment:// c',
+        'comment:/// d | comment://// p | comment:// c',
+    ],
+    'colonLabels: a label before a block or a loop, and after break' => [
+        ['colonLabels' => true, 'colonNames' => true],
+        'blk: { break :blk; } outer: while (x) {} a: 1',
+        'annotation:blk | operator:: | punctuation:{ | keyword:break | operator:: | annotation:blk | punctuation:; | punctuation:} | annotation:outer | operator:: | keyword:while | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | operator:: | number:1',
+        'operator:: | punctuation:{ | keyword:break | operator:: | punctuation:; | punctuation:} | operator:: | keyword:while | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | operator:: | number:1',
+    ],
+    'quotedIdentifiers: the byte and a string closed on its line are one name' => [
+        ['quotedIdentifiers' => '@'],
+        "@\"a b\" + @\"open\nx",
+        'variable:@"a b" | operator:+ | operator:@ | string:"open',
+        'operator:@ | string:"a b" | operator:+ | operator:@ | string:"open',
+    ],
+    'rawStrings: a closer of three equal bytes ends at the last of a longer run' => [
+        ['rawStrings' => ['"""']],
+        '"""a "b"""" + 1',
+        'string:"""a "b"""" | operator:+ | number:1',
+        'string:"" | string:"a " | string:"" | string:"" | operator:+ | number:1',
+    ],
+]);
+
+test('a one-byte raw string closer does not swallow the next string', function () {
+    expect(config_tokens(['rawStrings' => ['`']], '`a``b`'))->toBe('string:`a` | string:`b`');
+});
+
+test('names before colons, case lists, interpolations, heredocs and equals names scale linearly at sizes where a search to the end shows', function (string $method, string $unit) {
+    $grammar = new KeywordGrammar(Configs::{$method}());
+    $discard = new class implements Renderer {
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    $time = static function (string $input) use ($grammar, $discard): float {
+        $start = hrtime(true);
+        $grammar->tokenize($input, $discard);
+
+        return (hrtime(true) - $start) / 1e6;
+    };
+
+    // A search for the next line break runs at memchr speed, so a quadratic one hides
+    // below 64 KB behind the linear work. 8x the input: linear ~8x, quadratic 17x and up.
+    $small = INF;
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $small = min($small, $time(str_repeat($unit, (int) (32_768 / strlen($unit)))));
+    }
+    $large = INF;
+    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+        $large = min($large, $time(str_repeat($unit, (int) (262_144 / strlen($unit)))));
+    }
+
+    expect($large)->toBeLessThan($small * 12, "{$method}: {$small} ms at 32 KB, {$large} ms at 256 KB");
+})->with([
+    'scala: names before colons' => ['scala', 'a: '],
+    'zig: labels before colons' => ['zig', 'blk: '],
+    'rust: names before colons' => ['rust', 'a: '],
+    'go: case lists' => ['go', 'case '],
+    'scala: interpolations on one line' => ['scala', 's"${}'],
+    'python: f-string fields on one line' => ['python', 'f"{}'],
+    'ruby: heredoc openers on a last line' => ['ruby', '<<A '],
+    'hcl: names before equals signs' => ['hcl', 'x = '],
+]);

@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Highlighter;
+use HelgeSverre\Highlighter\Renderer\RenderOptions;
+use HelgeSverre\Highlighter\Tests\Bridge\Fixtures\HighlighterTestKernel;
+use HelgeSverre\Highlighter\Tests\Bridge\Fixtures\TemporaryDirectory;
+use HelgeSverre\Highlighter\Theme\Themes;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Twig\Environment;
+
+/**
+ * @param array<string, mixed>  $config
+ * @param array<string, string> $templates
+ */
+function symfony_kernel(array $config = [], array $templates = []): HighlighterTestKernel
+{
+    $kernel = new HighlighterTestKernel($config, $templates);
+    $kernel->boot();
+
+    return $kernel;
+}
+
+afterAll(static fn () => TemporaryDirectory::remove(TemporaryDirectory::path('symfony')));
+
+test('the bundle registers the highlighter with the default theme when it is not configured', function () {
+    $container = symfony_kernel()->getContainer();
+
+    expect($container->get(Highlighter::class))
+        ->toBeInstanceOf(Highlighter::class)
+        ->and($container->get('highlighter'))
+        ->toBe($container->get(Highlighter::class))
+        ->and($container->get(Highlighter::class)->theme()->name)
+        ->toBe('github-dark');
+});
+
+test('the configured theme and options reach the highlighter and the blocks', function () {
+    $container = symfony_kernel(['theme' => 'github-light', 'options' => ['lineNumbers' => true, 'highlight' => '2']])->getContainer();
+    $blocks = $container->get(CodeBlocks::class);
+
+    expect($blocks)
+        ->toBeInstanceOf(CodeBlocks::class)
+        ->and($blocks->highlighter)
+        ->toBe($container->get(Highlighter::class))
+        ->and($blocks->block("a\nb", 'js'))
+        ->toBe(new Highlighter(theme: Themes::githubLight())->block("a\nb", 'js', new RenderOptions(lineNumbers: true, highlight: [2])));
+});
+
+test('TwigBundle picks up the extension, so templates can use the filter, the tag and highlight_css', function () {
+    $kernel = symfony_kernel(['theme' => 'classic', 'options' => ['firstLine' => 3]], [
+        'page.html.twig' => "<style>{{ highlight_css() }}</style>{{ code|highlight('js') }}{% highlight 'css' with { lineNumbers: true } %}\n    a { b: c }\n{% endhighlight %}",
+    ]);
+    $twig = $kernel->getContainer()->get('twig');
+    $highlighter = new Highlighter(theme: Themes::classic());
+
+    expect($twig)
+        ->toBeInstanceOf(Environment::class)
+        ->and($twig->render('page.html.twig', ['code' => 'let a;']))
+        ->toBe(
+            '<style>' . Themes::classic()->css . '</style>' . $highlighter->block('let a;', 'js')
+                . $highlighter->block('a { b: c }', 'css', new RenderOptions(lineNumbers: true, firstLine: 3)),
+        );
+});
+
+test('an unknown theme is rejected while the container is built', function () {
+    expect(static fn () => symfony_kernel(['theme' => 'solarized']))->toThrow(InvalidConfigurationException::class, 'solarized');
+});
+
+test('an unknown option is rejected while the container is built', function () {
+    expect(static fn () => symfony_kernel(['options' => ['line_numbers' => true]]))->toThrow(InvalidConfigurationException::class, 'line_numbers');
+});
+
+test('an option value the highlighter cannot take is rejected while the container is built', function () {
+    expect(static fn () => symfony_kernel(['options' => ['firstLine' => 0]]))->toThrow(InvalidArgumentException::class, 'firstLine');
+});
+
+test('the services are built on first use, not when the container boots', function () {
+    $container = symfony_kernel()->getContainer();
+
+    expect($container->initialized(Highlighter::class))->toBeFalse();
+    $container->get(CodeBlocks::class);
+    expect($container->initialized(Highlighter::class))->toBeTrue();
+});

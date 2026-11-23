@@ -7,6 +7,7 @@ namespace HelgeSverre\Highlighter;
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
 use HelgeSverre\Highlighter\Renderer\ColorDepth;
+use HelgeSverre\Highlighter\Renderer\IndentGuides;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\Renderer\SpanRenderer;
@@ -22,7 +23,7 @@ use Throwable;
  *
  *     $highlighter = new Highlighter();
  *     echo $highlighter->styleTag();                 // <style>…</style>, once per page
- *     echo $highlighter->block($code, 'php');        // <pre class="hl-code"><code>…</code></pre>
+ *     echo $highlighter->block($code, 'php');        // <pre class="hl-block hl-scroll" …><code class="hl-code">…</code></pre>
  *     echo $highlighter->highlight($code, 'php');    // just the inner HTML
  *
  * The theme is fixed per instance (register more languages through
@@ -94,9 +95,14 @@ final class Highlighter
     }
 
     /**
-     * A complete, styled code block: `<pre class="hl-code" data-lang="…"><code>…</code></pre>`.
-     * Pass {@see RenderOptions} for line numbers, highlighted lines, diffs and focus.
-     * Pair it with {@see styleTag()} (or {@see css()}) once per page.
+     * A complete, styled code block. Without options it is
+     * `<pre class="hl-block hl-scroll" data-lang="…"><code class="hl-code">…</code></pre>`.
+     * Pass {@see RenderOptions} for line numbers, line states, line anchors,
+     * collapsible ranges, wrap mode, bracket pairs, indent guides and a header with
+     * title, file name, diff stats, language badge and copy button (with
+     * indent guides the detected indent unit goes on the block); with a header the block becomes a
+     * `<figure>` whose `<figcaption>` is the header. `docs/block-anatomy.md` names
+     * every part. Pair it with {@see styleTag()} (or {@see css()}) once per page.
      *
      * @throws Exception\UnknownLanguageException
      */
@@ -106,24 +112,43 @@ final class Highlighter
         // Always this theme's own span renderer, whatever the default renderer is, so
         // the block and the stylesheet agree.
         $renderer = $options === null ? $this->spanRenderer : new SpanRenderer($this->theme, $options);
-        $html = $this->highlight($code, $language, $renderer);
+        $p = $this->theme->classPrefix;
+        $html = '<code class="' . $p . 'code">' . $this->highlight($code, $language, $renderer) . '</code>';
+        $id = $this->languages->idOf($language) ?? $language;
+        $data = ' data-lang="' . self::escape($id) . '"';
+        if ($options === null) {
+            return '<pre class="' . $p . 'block ' . $p . 'scroll"' . $data . '>' . $html . '</pre>';
+        }
 
-        $prefix = $this->theme->classPrefix;
-        $attributes = 'class="' . $prefix . 'code" data-lang="' . htmlspecialchars($this->languages->idOf($language) ?? $language, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
-        if ($options?->lineNumbers === true) {
+        $style = '';
+        if ($options->lineNumbers) {
             // Size the gutter to the widest line number, so code stays aligned past line 999.
             $digits = strlen((string) ($options->firstLine + substr_count($html, "\n")));
             if ($digits > 3) {
-                $attributes .= ' style="--' . $prefix . 'gutter:' . $digits . 'ch"';
+                $style .= ';--' . $p . 'gutter-width:' . $digits . 'ch';
             }
         }
+        if ($options->tabSize !== null) {
+            $style .= ';--' . $p . 'scroll-tab-size:' . $options->tabSize;
+        }
+        if ($options->indentGuides) {
+            $style .= ';--' . $p . 'indent-unit:' . IndentGuides::unit(Source::normalize($code), $p);
+        }
+        if ($style !== '') {
+            $data .= ' style="' . substr($style, 1) . '"';
+        }
+        $scroll = $p . 'scroll' . ($options->wrap ? ' ' . $p . 'wrap' : '');
 
-        return '<pre ' . $attributes . '><code>' . $html . '</code></pre>';
+        if (! $options->hasHeader()) {
+            return '<pre class="' . $p . 'block ' . $scroll . '"' . $data . '>' . $html . '</pre>';
+        }
+
+        return '<figure class="' . $p . 'block"' . $data . '>' . $this->header($options, $id, $html) . '<pre class="' . $scroll . '">' . $html . '</pre></figure>';
     }
 
     /**
      * The complete stylesheet for this highlighter's HTML output: token colors,
-     * the `.hl-code` container, line-mode rules and (for a dual theme) the dark palette.
+     * the `.hl-block` container, line-mode rules and (for a dual theme) the dark palette.
      */
     public function css(): string
     {
@@ -171,6 +196,60 @@ final class Highlighter
         $this->languages->get($language)->tokenize(Source::normalize($code), $collector);
 
         return $collector->tokens;
+    }
+
+    /**
+     * The `<figcaption>` header: title, file name, diff stats, language badge, then the toolbar.
+     *
+     * @param string $code the rendered code, whose added and removed lines the diff stats count
+     */
+    private function header(RenderOptions $options, string $languageId, string $code): string
+    {
+        $p = $this->theme->classPrefix;
+        $header = '<figcaption class="' . $p . 'header">';
+        if ($options->title !== null) {
+            $header .= '<span class="' . $p . 'title">' . self::escape($options->title) . '</span>';
+        }
+        if ($options->fileName !== null) {
+            $header .= '<span class="' . $p . 'file-name">' . self::escape($options->fileName) . '</span>';
+        }
+        if ($options->diffStats) {
+            // Counted from the markup, where every line state is final. Token text is
+            // escaped, so only a line element can contain this attribute.
+            $q = preg_quote($p, '/');
+            $counts = [];
+            foreach (['added', 'removed'] as $state) {
+                $counts[$state] = (int) preg_match_all('/<span class="' . $q . 'line(?: [^"]*)? ' . $q . $state . '[ "]/', $code);
+            }
+            $header .=
+                '<span class="'
+                . $p
+                . 'diff-stats"><span class="'
+                . $p
+                . 'diff-stats-added">+'
+                . $counts['added']
+                . '</span> <span class="'
+                . $p
+                . 'diff-stats-removed">-'
+                . $counts['removed']
+                . '</span></span>';
+        }
+        if ($options->languageBadge !== false) {
+            $badge = $options->languageBadge === true ? $languageId : $options->languageBadge;
+            $header .= '<span class="' . $p . 'language-badge">' . self::escape($badge) . '</span>';
+        }
+        if ($options->copyButton) {
+            // Hidden until a script wires it up, so a page without one never shows a
+            // button that does nothing. docs/block-anatomy.md has the script.
+            $header .= '<div class="' . $p . 'toolbar"><button type="button" class="' . $p . 'copy-button" hidden>' . self::escape($options->copyLabel) . '</button></div>';
+        }
+
+        return $header . '</figcaption>';
+    }
+
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     public function theme(): Theme

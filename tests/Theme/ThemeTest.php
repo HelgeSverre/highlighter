@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use HelgeSverre\Highlighter\Exception\InvalidThemeException;
+use HelgeSverre\Highlighter\Grammar\DiffLexer;
 use HelgeSverre\Highlighter\Highlighter;
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\Theme\DarkMode;
 use HelgeSverre\Highlighter\Theme\Style;
@@ -86,9 +88,9 @@ test('tokens reset weight and slant they would inherit from bold or italic plain
     ]);
 
     expect($theme->css)
-        ->toContain('.hl-code{background:#ffffff;color:#000;font-weight:bold;font-style:italic}')
-        ->toContain('.hl-keyword{color:#f00;font-weight:normal;font-style:normal}')
-        ->toContain('.hl-comment{color:#999;font-weight:normal;font-style:italic}');
+        ->toContain('.hl-block{margin:var(--hl-block-margin);background:var(--hl-block-background);color:var(--hl-block-color);font-weight:bold;font-style:italic}')
+        ->toContain('.hl-keyword{color:var(--hl-keyword-color,#f00);font-weight:normal;font-style:normal}')
+        ->toContain('.hl-comment{color:var(--hl-comment-color,#999);font-weight:normal;font-style:italic}');
 });
 
 test('a dual theme keeps its dark palette, mode and light colors through withers and defaults', function () {
@@ -102,7 +104,7 @@ test('a dual theme keeps its dark palette, mode and light colors through withers
         ->and([$prefixed->dark?->name, $prefixed->darkMode, $prefixed->background])
         ->toBe(['github-dark', DarkMode::CssClass, '#fffdf7'])
         ->and($prefixed->css)
-        ->toContain('.x-dark .x-code,.x-code.x-dark{background:#0d1117;color:#c9d1d9}')
+        ->toContain(':where(.x-dark .x-block,.x-block.x-dark,.x-dark .x-inline,.x-inline.x-dark){--x-block-background:#0d1117;--x-block-color:#c9d1d9;')
         ->and(Themes::dual(Themes::classic()->withClassPrefix('c-'), Themes::githubDark())->classPrefix)
         ->toBe('c-')
         ->and(Themes::auto()->darkMode)
@@ -113,7 +115,7 @@ test('a dark palette resets italic that the light palette set', function () {
     $light = new Theme('l', [K::Keyword->value => new Style('#00f', italic: true)]);
     $dark = new Theme('d', [K::Keyword->value => new Style('#f00')], background: '#000', foreground: '#fff');
 
-    expect(Themes::dual($light, $dark)->css)->toContain(".hl-keyword{color:#f00;font-style:normal}\n}");
+    expect(Themes::dual($light, $dark)->css)->toContain(".hl-keyword{font-style:normal}\n}");
 });
 
 test('built-in themes resolve by name', function () {
@@ -131,53 +133,199 @@ test('built-in themes resolve by name', function () {
     }
 });
 
-test('the stylesheet: container, grouped token rules, line rules', function () {
-    expect(Themes::classic()->css)
-        ->toBe(implode("\n", [
-            '.hl-code{background:#fffdf7;color:#000000}',
-            '.hl-code>code{display:inline-block;min-width:100%}',
-            '.hl-keyword{color:#0000ff;font-weight:bold}',
-            '.hl-type,.hl-tag,.hl-annotation{color:#800080}',
-            '.hl-function,.hl-property{color:#808080}',
-            '.hl-variable,.hl-number,.hl-constant{color:#a52a2a}',
-            '.hl-string,.hl-attr-name,.hl-attr-value{color:#0000ff}',
-            '.hl-string-escape{color:#000080}',
-            '.hl-comment,.hl-doc-comment{color:#008000;font-style:italic}',
-            '.hl-inserted{color:#008000}',
-            '.hl-deleted{color:#ff0000}',
-            '.hl-line:empty::after{content:"\200b"}',
-            '.hl-line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--hl-gutter,3ch);margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}',
-            '.hl-highlight,.hl-add,.hl-del{display:inline-block;min-width:100%}',
-            '.hl-highlight{background:rgba(127,127,127,.18)}',
-            '.hl-add{background:rgba(46,160,67,.18)}',
-            '.hl-del{background:rgba(248,81,73,.18)}',
-            '.hl-dim{opacity:.45}',
-        ]));
+test('the stylesheet opens with the custom properties, then the block, scroll area, code and one rule per styled kind', function () {
+    $css = explode("\n", Themes::classic()->css);
+
+    expect(array_slice($css, 0, 26))->toBe([
+        ':where(.hl-block,.hl-inline){'
+            . '--hl-block-background:#fffdf7;--hl-block-color:#000000;--hl-keyword-color:#0000ff;--hl-type-color:#800080;--hl-function-color:#808080;'
+            . '--hl-variable-color:#a52a2a;--hl-string-color:#0000ff;--hl-string-escape-color:#000080;--hl-number-color:#a52a2a;--hl-comment-color:#008000;'
+            . '--hl-doc-comment-color:#008000;--hl-tag-color:#800080;--hl-attr-name-color:#0000ff;--hl-attr-value-color:#0000ff;'
+            . '--hl-property-color:#808080;--hl-constant-color:#a52a2a;--hl-annotation-color:#800080;--hl-inserted-color:#008000;--hl-deleted-color:#d00000;'
+            . '--hl-diff-header-color:#666666;--hl-diff-path-color:#000000;--hl-diff-range-color:#800080;'
+            . '--hl-bracket-1-color:#0431fa;--hl-bracket-2-color:#267f26;--hl-bracket-3-color:#7b3814;--hl-bracket-4-color:#a0007a;--hl-bracket-5-color:#00707a;'
+            . '--hl-bracket-6-color:#6a1b9a;--hl-bracket-unmatched-color:#d00000;'
+            . '--hl-block-margin:1em 0;--hl-code-padding-block:.75em;--hl-code-padding-inline:1em;--hl-inline-padding:.125em .375em;--hl-inline-border-radius:.25em;'
+            . '--hl-header-background:color-mix(in srgb,var(--hl-block-color) 6%,var(--hl-block-background));'
+            . '--hl-header-color:color-mix(in srgb,var(--hl-block-color) 85%,var(--hl-block-background));'
+            . '--hl-header-border-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));'
+            . '--hl-header-padding:.5em 1em;--hl-header-gap:.75em;--hl-header-font-size:.875em;'
+            . '--hl-language-badge-color:color-mix(in srgb,var(--hl-block-color) 60%,var(--hl-block-background));--hl-toolbar-gap:.5em;'
+            . '--hl-copy-button-background:transparent;--hl-copy-button-color:currentColor;'
+            . '--hl-copy-button-border-color:color-mix(in srgb,var(--hl-block-color) 30%,var(--hl-block-background));'
+            . '--hl-copy-button-padding:.125em .625em;--hl-copy-button-border-radius:.375em;'
+            . '--hl-gutter-width:3ch;--hl-gutter-gap:1em;--hl-line-number-color:color-mix(in srgb,var(--hl-block-color) 40%,var(--hl-block-background));'
+            . ''
+            . '--hl-highlighted-background:rgba(127,127,127,.18);--hl-added-background:rgba(46,160,67,.18);--hl-removed-background:rgba(248,81,73,.18);'
+            . '--hl-added-change-background:rgba(46,160,67,.4);--hl-removed-change-background:rgba(248,81,73,.4);'
+            . '--hl-file-header-background:color-mix(in srgb,var(--hl-block-color) 8%,transparent);--hl-hunk-header-background:rgba(56,139,253,.15);'
+            . '--hl-targeted-background:rgba(212,167,44,.25);--hl-dimmed-opacity:.45;'
+            . '--hl-collapsible-summary-background:color-mix(in srgb,var(--hl-block-color) 8%,transparent);'
+            . '--hl-collapsible-summary-color:color-mix(in srgb,var(--hl-block-color) 70%,var(--hl-block-background));'
+            . '--hl-collapsible-summary-label:" lines";--hl-hanging-indent:2ch;--hl-line-indent:0ch;--hl-scroll-tab-size:8;'
+            . '--hl-bracket-unmatched-decoration:underline wavy;--hl-indent-unit:4;'
+            . '--hl-indent-guide-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));--hl-indent-guide-width:1px}',
+        '.hl-block{margin:var(--hl-block-margin);background:var(--hl-block-background);color:var(--hl-block-color)}',
+        '.hl-block .hl-scroll{margin:0}',
+        '.hl-scroll{overflow-x:auto;tab-size:var(--hl-scroll-tab-size)}',
+        '.hl-inline{background:var(--hl-block-background);color:var(--hl-block-color);padding:var(--hl-inline-padding);border-radius:var(--hl-inline-border-radius)}',
+        '.hl-code{display:inline-block;box-sizing:border-box;min-width:100%;padding:var(--hl-code-padding-block) var(--hl-code-padding-inline)}',
+        '.hl-keyword{color:var(--hl-keyword-color,#0000ff);font-weight:bold}',
+        '.hl-type{color:var(--hl-type-color,#800080)}',
+        '.hl-function{color:var(--hl-function-color,#808080)}',
+        '.hl-variable{color:var(--hl-variable-color,#a52a2a)}',
+        '.hl-string{color:var(--hl-string-color,#0000ff)}',
+        '.hl-string-escape{color:var(--hl-string-escape-color,#000080)}',
+        '.hl-number{color:var(--hl-number-color,#a52a2a)}',
+        '.hl-comment{color:var(--hl-comment-color,#008000);font-style:italic}',
+        '.hl-doc-comment{color:var(--hl-doc-comment-color,#008000);font-style:italic}',
+        '.hl-tag{color:var(--hl-tag-color,#800080)}',
+        '.hl-attr-name{color:var(--hl-attr-name-color,#0000ff)}',
+        '.hl-attr-value{color:var(--hl-attr-value-color,#0000ff)}',
+        '.hl-property{color:var(--hl-property-color,#808080)}',
+        '.hl-constant{color:var(--hl-constant-color,#a52a2a)}',
+        '.hl-annotation{color:var(--hl-annotation-color,#800080)}',
+        '.hl-inserted{color:var(--hl-inserted-color,#008000)}',
+        '.hl-deleted{color:var(--hl-deleted-color,#d00000)}',
+        '.hl-diff-header{color:var(--hl-diff-header-color,#666666)}',
+        '.hl-diff-path{color:var(--hl-diff-path-color,#000000);font-weight:bold}',
+        '.hl-diff-range{color:var(--hl-diff-range-color,#800080)}',
+    ]);
 });
+
+test('every theme colours the parts of a diff, each at least 4.5:1 against its background', function (Theme $theme) {
+    $luminance = static function (string $hex): float {
+        $channels = array_map(static function (int $channel): float {
+            $c = $channel / 255;
+
+            return $c <= 0.039_28 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4;
+        }, new Style($hex)->rgb());
+
+        return (0.2126 * $channels[0]) + (0.7152 * $channels[1]) + (0.0722 * $channels[2]);
+    };
+    $background = $luminance($theme->background);
+
+    foreach ([K::Inserted, K::Deleted, K::DiffHeader, K::DiffPath, K::DiffRange] as $kind) {
+        $color = $luminance($theme->style($kind)->color);
+        $ratio = (max($color, $background) + 0.05) / (min($color, $background) + 0.05);
+
+        expect($theme->style($kind)->equals($theme->plain()))
+            ->toBeFalse("{$theme->name} leaves {$kind->value} plain")
+            ->and($ratio)
+            ->toBeGreaterThanOrEqual(4.5, "{$theme->name} {$kind->value}");
+    }
+})->with([
+    'github-dark' => fn () => Themes::githubDark(),
+    'github-light' => fn () => Themes::githubLight(),
+    'classic' => fn () => Themes::classic(),
+]);
+
+test('a diff\'s line states and inline changes are tinted through custom properties, and the diff stats take the change colours', function () {
+    expect(Themes::classic()->css)
+        ->toContain('.hl-highlighted,.hl-added,.hl-removed,.hl-file-header,.hl-hunk-header,.hl-line:target{display:inline-block;min-width:100%;')
+        ->toContain('.hl-file-header{background:var(--hl-file-header-background)}')
+        ->toContain('.hl-hunk-header{background:var(--hl-hunk-header-background)}')
+        ->toContain('.hl-added .hl-inline-change{background:var(--hl-added-change-background)}')
+        ->toContain('.hl-removed .hl-inline-change{background:var(--hl-removed-change-background)}')
+        ->toContain('.hl-diff-stats-added{color:var(--hl-inserted-color,#008000)}')
+        ->toContain('.hl-diff-stats-removed{color:var(--hl-deleted-color,#d00000)}');
+});
+
+test('every line state, the gutter and the chrome are styled through custom properties', function () {
+    expect(Themes::classic()->css)
+        ->toContain(
+            '.hl-line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--hl-gutter-width);margin-inline-end:var(--hl-gutter-gap);text-align:right;color:var(--hl-line-number-color);user-select:none;-webkit-user-select:none}',
+        )
+        ->toContain('.hl-highlighted{background:var(--hl-highlighted-background)}')
+        ->toContain('.hl-added{background:var(--hl-added-background)}')
+        ->toContain('.hl-removed{background:var(--hl-removed-background)}')
+        ->toContain('.hl-line:target{background:var(--hl-targeted-background)}')
+        ->toContain('.hl-dimmed{opacity:var(--hl-dimmed-opacity)}')
+        ->toContain('.hl-collapsible-summary::before{content:"\25B8\A0" attr(data-line-count) var(--hl-collapsible-summary-label)}')
+        ->toContain('.hl-collapsible[open]>.hl-collapsible-summary::before{content:"\25BE\A0" attr(data-line-count) var(--hl-collapsible-summary-label)}')
+        ->toContain('.hl-wrap{white-space:pre-wrap;overflow-wrap:anywhere}')
+        ->toContain(
+            '.hl-header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hl-header-gap);padding:var(--hl-header-padding);font-size:var(--hl-header-font-size);background:var(--hl-header-background);color:var(--hl-header-color);border-bottom:1px solid var(--hl-header-border-color)}',
+        );
+});
+
+test('every custom property the stylesheet reads is declared on the block, so none falls back by accident', function (Theme $theme) {
+    $css = $theme->css;
+    $p = $theme->classPrefix;
+    preg_match('/^:where\(\.' . preg_quote($p, '/') . 'block,\.' . preg_quote($p, '/') . 'inline\)\{([^}]*)\}/', $css, $declared);
+    preg_match_all('/--([A-Za-z0-9_-]+):/', $declared[1] ?? '', $names);
+    preg_match_all('/var\(--([A-Za-z0-9_-]+)/', $css, $reads);
+
+    expect(array_values(array_diff(array_unique($reads[1]), $names[1])))
+        ->toBe([])
+        ->and(array_unique($names[1]))
+        ->toHaveCount(count($names[1]));
+})->with([
+    'default' => fn () => Themes::githubDark(),
+    'dual, custom prefix' => fn () => Themes::dual(Themes::classic()->withClassPrefix('code-'), Themes::githubDark(), DarkMode::CssClass),
+]);
+
+test('no rule draws a side border as an accent; the header rule is the only border besides the copy button outline', function (Theme $theme) {
+    $css = $theme->css;
+
+    expect($css)
+        ->not
+        ->toMatch('/[;{]border-(left|right|inline)[a-z-]*:/')
+        ->and(preg_match_all('/[;{](border[a-z-]*):/', $css, $borders))
+        ->toBe(5)
+        // The first two round the corners of inline code and of an inline change, which have no border.
+        ->and($borders[1])
+        ->toBe(['border-radius', 'border-radius', 'border-bottom', 'border', 'border-radius']);
+})->with([
+    'default' => fn () => Themes::githubDark(),
+    'auto' => fn () => Themes::auto(),
+]);
 
 test('a dual theme adds the dark palette in a media block, resetting weight and slant it drops', function () {
     $css = Themes::dual(Themes::classic(), Themes::githubDark())->css;
     $dark = substr($css, (int) strpos($css, '@media (prefers-color-scheme:dark){'));
 
     expect($css)
-        ->toContain(".hl-keyword{color:#0000ff;font-weight:bold}\n")
-        // classic leaves operators plain, github-dark colors them: both sides need a rule.
-        ->toContain(".hl-operator{color:#000000}\n")
+        ->toContain(".hl-keyword{color:var(--hl-keyword-color,#0000ff);font-weight:bold}\n")
+        // classic leaves operators plain, github-dark colors them: both sides need a property.
+        ->toContain(".hl-operator{color:var(--hl-operator-color,#000000)}\n")
         ->and($dark)
-        ->toStartWith("@media (prefers-color-scheme:dark){\n.hl-code{background:#0d1117;color:#c9d1d9}\n.hl-keyword{color:#ff7b72;font-weight:normal}\n")
-        ->toContain(".hl-operator{color:#ff7b72}\n")
-        ->toContain('.hl-comment,.hl-doc-comment{color:#8b949e;font-style:italic}')
-        ->toEndWith("\n}");
+        ->toBe(
+            "@media (prefers-color-scheme:dark){\n"
+            . ':where(.hl-block,.hl-inline){--hl-block-background:#0d1117;--hl-block-color:#c9d1d9;--hl-keyword-color:#ff7b72;--hl-type-color:#ffa657;'
+            . '--hl-function-color:#d2a8ff;--hl-variable-color:#79c0ff;--hl-string-color:#a5d6ff;--hl-string-escape-color:#79c0ff;--hl-number-color:#79c0ff;'
+            . '--hl-comment-color:#8b949e;--hl-doc-comment-color:#8b949e;--hl-operator-color:#ff7b72;--hl-tag-color:#7ee787;--hl-attr-name-color:#79c0ff;'
+            . '--hl-attr-value-color:#a5d6ff;--hl-property-color:#79c0ff;--hl-constant-color:#79c0ff;--hl-annotation-color:#d2a8ff;'
+            . '--hl-inserted-color:#7ee787;--hl-deleted-color:#ffa198;--hl-diff-header-color:#8b949e;--hl-diff-path-color:#e6edf3;--hl-diff-range-color:#d2a8ff;'
+            . '--hl-bracket-1-color:#79c0ff;--hl-bracket-2-color:#56d364;--hl-bracket-3-color:#e3b341;--hl-bracket-4-color:#ffa198;--hl-bracket-5-color:#ff9bce;'
+            . "--hl-bracket-6-color:#d2a8ff;--hl-bracket-unmatched-color:#f85149}\n"
+            // Comments are italic on both sides, so only the keyword weight needs a reset.
+            . ".hl-keyword{font-weight:normal}\n"
+            . '}',
+        );
 });
 
-test('class mode scopes the dark palette under the toggle class, on an ancestor or the block itself', function () {
+test('a dark palette sets weight on the block when its plain text differs from the light one', function () {
+    $light = new Theme('l', [K::Keyword->value => new Style('#00f')]);
+    $dark = new Theme('d', [K::Plain->value => new Style('#fff', bold: true), K::Keyword->value => new Style('#f00')], background: '#000');
+
+    expect(Themes::dual($light, $dark)->css)
+        ->toContain("\n.hl-block{font-weight:bold}\n")
+        ->toContain("\n.hl-keyword{font-weight:normal}\n")
+        ->and(Themes::dual($light, $dark, DarkMode::CssClass)->css)
+        ->toContain("\n.hl-dark .hl-block,.hl-block.hl-dark{font-weight:bold}\n")
+        ->toContain("\n.hl-dark .hl-keyword{font-weight:normal}");
+});
+
+test('class mode scopes the dark palette under the dark class, on an ancestor or the block itself', function () {
     $css = Themes::dual(Themes::githubLight(), Themes::githubDark(), DarkMode::CssClass)->css;
 
     expect($css)
-        ->not
-        ->toContain('@media')
-        ->toContain('.hl-dark .hl-code,.hl-code.hl-dark{background:#0d1117;color:#c9d1d9}')
-        ->toContain('.hl-dark .hl-keyword,.hl-dark .hl-operator{color:#ff7b72}');
+        ->not->toContain('@media')->toContain(
+            ':where(.hl-dark .hl-block,.hl-block.hl-dark,.hl-dark .hl-inline,.hl-inline.hl-dark){--hl-block-background:#0d1117;--hl-block-color:#c9d1d9;--hl-keyword-color:#ff7b72;',
+        )
+        // Both palettes use the same weights, so no font rule is needed.
+        ->not->toContain('.hl-dark .hl-keyword');
 });
 
 test('the light palette of a dual theme is the active one for style()', function () {
@@ -188,22 +336,37 @@ test('the light palette of a dual theme is the active one for style()', function
 
 test('markup and stylesheet always agree: every class in the HTML has a rule, under any prefix', function (Theme $theme) {
     $highlighter = new Highlighter(theme: $theme);
-    $html =
-        $highlighter->block(samples()['php'] . "\n\n" . samples()['html'], 'markdown', new RenderOptions(lineNumbers: true, highlight: [1], add: [2], remove: [3], focus: [1]))
-        . $highlighter->block(samples()['php'], 'php')
-        . $highlighter->block(samples()['html'], 'html')
-        . $highlighter->block(samples()['fsharp'], 'fsharp');
+    // A diff that reads its files in their own languages, for inline changes and diff line states.
+    $registry = new LanguageRegistry();
+    $registry->register('diff', static fn () => new DiffLexer($registry));
+    $html = $highlighter->block(samples()['php'] . "\n\n" . samples()['html'], 'markdown', new RenderOptions(
+        lineNumbers: true,
+        highlight: [1],
+        add: [2],
+        remove: [3],
+        focus: [1],
+        collapse: ['4-6'],
+        lineAnchors: 'L',
+        wrap: true,
+        title: 'T',
+        fileName: 'f.md',
+        languageBadge: true,
+        copyButton: true,
+        bracketPairs: true,
+        bracketLevels: 6,
+        indentGuides: true,
+    )) . $highlighter->block(samples()['php'], 'php') . $highlighter->block(samples()['html'], 'html') . $highlighter->block(samples()['fsharp'], 'fsharp') . new Highlighter($registry, $theme)->block(samples()['diff'], 'diff', new RenderOptions(diffStats: true));
 
     preg_match_all('/class="([^"]+)"/', $html, $matches);
     $classes = array_unique(explode(' ', implode(' ', $matches[1])));
-    // Marker classes with no styling of their own.
-    $classes = array_diff($classes, [$theme->classPrefix . 'line', $theme->classPrefix . 'focus']);
+    // Hooks with no styling of their own.
+    $classes = array_diff($classes, [$theme->classPrefix . 'focused', $theme->classPrefix . 'title', $theme->classPrefix . 'file-name']);
 
-    expect(count($classes))->toBeGreaterThan(10);
+    expect(count($classes))->toBeGreaterThan(20);
     foreach ($classes as $class) {
         expect($class)
             ->toStartWith($theme->classPrefix)
-            ->and(preg_match('/\.' . preg_quote($class, '/') . '[,{>\[]/', $highlighter->css()))
+            ->and(preg_match('/\.' . preg_quote($class, '/') . '[,{>\[:+ ]/', $highlighter->css()))
             ->toBe(1, "no CSS rule for .{$class}");
     }
     if ($theme->classPrefix !== 'hl-') {

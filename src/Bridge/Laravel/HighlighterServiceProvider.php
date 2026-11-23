@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace HelgeSverre\Highlighter\Bridge\Laravel;
+
+use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Highlighter;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
+use Override;
+
+/**
+ * Laravel integration, discovered automatically through composer.json:
+ *
+ *  - {@see Highlighter} and {@see CodeBlocks} as singletons, built from
+ *    `config/highlighter.php` (`theme`, and default `options` for every block);
+ *  - `@highlight('php', ['lineNumbers' => true]) … @endhighlight`;
+ *  - `<x-highlight language="php" :line-numbers="true"> … </x-highlight>`;
+ *  - `@highlightStyles`, the theme's `<style>` element, once per page.
+ *
+ * Publish the config with `php artisan vendor:publish --tag=highlighter-config`,
+ * and a static stylesheet for each built-in theme with `--tag=highlighter-css`
+ * (into `public/vendor/highlighter/`).
+ *
+ * Nothing is built until it is used: the highlighter when first resolved, the Blade
+ * syntax when Blade's compiler is.
+ */
+final class HighlighterServiceProvider extends ServiceProvider
+{
+    private const string CONFIG = __DIR__ . '/resources/config/highlighter.php';
+
+    private const string CSS = __DIR__ . '/resources/css';
+
+    #[Override]
+    public function register(): void
+    {
+        $this->mergeConfigFrom(self::CONFIG, 'highlighter');
+
+        $this->app->singleton(Highlighter::class, static function (Container $app): Highlighter {
+            $theme = $app->make('config')->get('highlighter.theme') ?? 'github-dark';
+
+            return new Highlighter(theme: CodeBlocks::theme((string) $theme));
+        });
+        $this->app->singleton(CodeBlocks::class, static fn (Container $app): CodeBlocks => new CodeBlocks(
+            $app->make(Highlighter::class),
+            (array) ($app->make('config')->get('highlighter.options') ?? []),
+        ));
+    }
+
+    public function boot(): void
+    {
+        $this->publishes([self::CONFIG => $this->app->configPath('highlighter.php')], 'highlighter-config');
+        $this->publishes([self::CSS => $this->app->publicPath('vendor/highlighter')], 'highlighter-css');
+
+        $this->callAfterResolving('blade.compiler', static function (BladeCompiler $blade): void {
+            $blade->prepareStringsForCompilationUsing(BladeTemplate::compile(...));
+            $blade->component(HighlightComponent::class, 'highlight');
+            $blade->directive('highlightStyles', static fn (): string => '<?php echo $__env->getContainer()->make(\\' . CodeBlocks::class . '::class)->styleTag(); ?>');
+        });
+    }
+}

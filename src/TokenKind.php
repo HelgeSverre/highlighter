@@ -34,4 +34,13 @@ enum TokenKind: string
     case Annotation = 'annotation';
     case Inserted = 'inserted';
     case Deleted = 'deleted';
+
+    /** The parts of a diff's file header line other than the path: the `diff`, `---` or `+++` line and its timestamp. */
+    case DiffHeader = 'diff-header';
+
+    /** The path a diff's `---` or `+++` file header names. */
+    case DiffPath = 'diff-path';
+
+    /** The line ranges of a diff's hunk header, `@@ -1,5 +1,7 @@`. */
+    case DiffRange = 'diff-range';
 }

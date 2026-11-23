@@ -1,3 +1,9 @@
+---
+title: Markdown sample
+tags: [highlighting, markdown]
+draft: false
+---
+
 # Markdown sample
 
 A short document that exercises the **block** and _inline_ constructs, including

@@ -51,6 +51,26 @@ const EXAMPLE_EXT = [
     'dart' => 'dart',
     'fsharp' => 'fsx',
     'sema' => 'sema',
+    'vue' => 'vue',
+    'svelte' => 'svelte',
+    'astro' => 'astro',
+    'mdx' => 'mdx',
+    'json5' => 'json5',
+    'csv' => 'csv',
+    'tsv' => 'tsv',
+    'elixir' => 'ex',
+    'zig' => 'zig',
+    'haskell' => 'hs',
+    'r' => 'R',
+    'powershell' => 'ps1',
+    'protobuf' => 'proto',
+    'regex' => 'regex',
+    'nginx' => 'nginx',
+    'apache' => 'apacheconf',
+    'http' => 'http',
+    'scala' => 'scala',
+    'nix' => 'nix',
+    'latex' => 'tex',
 ];
 
 const RENDERERS = [
@@ -89,7 +109,13 @@ $languageIds = $highlighter->languages()->ids();
 
 $lang = pick($input['lang'] ?? null, $languageIds, 'php');
 $rendererName = pick($input['renderer'] ?? null, array_keys(RENDERERS), 'span');
-$lineNumbers = array_key_exists('lines', $input); // line mode applies to the <span> renderer
+// Line mode and the block options apply to the <span> renderer only.
+$lineNumbers = array_key_exists('lines', $input);
+$bracketPairs = array_key_exists('brackets', $input);
+$indentGuides = array_key_exists('guides', $input);
+$blockOptions = $lineNumbers || $bracketPairs || $indentGuides
+    ? new RenderOptions(lineNumbers: $lineNumbers, bracketPairs: $bracketPairs, indentGuides: $indentGuides)
+    : null;
 
 $code = is_string($input['code'] ?? null) ? $input['code'] : '';
 if (array_key_exists('load', $input) || trim($code) === '') {
@@ -106,7 +132,7 @@ try {
         'font' => $highlighter->highlight($code, $lang, new FontRenderer($theme)),
         'ansi' => $highlighter->highlight($code, $lang, new AnsiRenderer($theme)),
         'json' => $highlighter->highlight($code, $lang, new JsonRenderer()),
-        default => $highlighter->block($code, $lang, $lineNumbers ? new RenderOptions(lineNumbers: true) : null),
+        default => $highlighter->block($code, $lang, $blockOptions),
     };
 } catch (Throwable $e) {
     http_response_code(500);
@@ -415,7 +441,7 @@ function e(string $value): string
     margin: 0; padding: var(--code-padding); font-family: var(--mono); font-size: var(--code-font-size); line-height: var(--code-line-height);
     white-space: pre; tab-size: 4; flex: 1; overflow: auto; background: #0d1117; color: #e6edf3;
   }
-.output-code, .output > .hl-code {
+.output-code {
   flex: 1;
   margin: 0;
   padding: var(--code-padding);
@@ -424,6 +450,17 @@ function e(string $value): string
   line-height: var(--code-line-height);
   white-space: pre;
   tab-size: 4;
+}
+/* The theme stylesheet pads the code and scrolls the block; only its size and font are set here. */
+.output > .hl-block {
+  flex: 1;
+  --hl-block-margin: 0;
+  --hl-code-padding-block: var(--code-padding);
+  --hl-code-padding-inline: var(--code-padding);
+  --hl-scroll-tab-size: 4;
+  font-family: var(--mono);
+  font-size: var(--code-font-size);
+  line-height: var(--code-line-height);
 }
 .output > .terminal {
   flex: 1;
@@ -596,6 +633,8 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
       <div class="field">
         <label class="check"><input type="checkbox" id="lines" name="lines" value="1"<?= $lineNumbers ? ' checked' : '' ?>> numbers <span class="hint">(span)</span></label>
+        <label class="check"><input type="checkbox" id="brackets" name="brackets" value="1"<?= $bracketPairs ? ' checked' : '' ?>> brackets <span class="hint">(span)</span></label>
+        <label class="check"><input type="checkbox" id="guides" name="guides" value="1"<?= $indentGuides ? ' checked' : '' ?>> guides <span class="hint">(span)</span></label>
       </div>
       <button type="submit" name="load" value="1" class="ghost" onclick="update(true); return false;" title="Replace the editor with this language's example">↺ Load example</button>
       <button type="submit" class="primary">Highlight</button>

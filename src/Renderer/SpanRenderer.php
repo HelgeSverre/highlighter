@@ -9,8 +9,10 @@ use HelgeSverre\Highlighter\TokenKind;
 
 /**
  * Emits HTML `<span class="hl-…">` runs that pair with {@see Theme::$css}. Returns
- * inner HTML — wrap it in `<pre class="hl-code"><code>`, or let
- * {@see \HelgeSverre\Highlighter\Highlighter::block()} do it.
+ * the inner HTML of the code: wrap it in
+ * `<pre class="hl-block hl-scroll"><code class="hl-code">`, or let
+ * {@see \HelgeSverre\Highlighter\Highlighter::block()} do it. The stylesheet declares
+ * its colours on `hl-block`, so the markup belongs inside an element with that class.
  *
  * The output is kept small, because DOM size is what a browser pays for:
  *
@@ -24,12 +26,23 @@ use HelgeSverre\Highlighter\TokenKind;
  * that when you write the CSS yourself.
  *
  * Pass {@see RenderOptions} for line mode: each source line becomes
- * `<span class="hl-line …">…</span>` followed by a real newline, carrying an optional
- * gutter number and decoration classes. Tokens that straddle a newline are split so
- * every line is self-contained, and the text content stays identical to the source.
- * (A trailing newline does not produce an empty last line.)
+ * `<span class="hl-line …">…</span>` followed by a real newline, carrying line-state
+ * classes and an optional line number and line anchor; collapsible ranges wrap their
+ * lines in `<details>`. Tokens that straddle a newline are split so every line is
+ * self-contained, and the text content stays identical to the source. (A trailing
+ * newline does not produce an empty last line.) Header options are ignored here:
+ * the header is part of the block, not of the code.
+ *
+ * Two line-mode options split runs further, and only when they are on:
+ * bracket pairs give every (), [] and {} of a punctuation run its own span with a
+ * nesting-depth class ({@see BracketPairs}), and indent guides wrap the leading
+ * whitespace of each line in an indent element ({@see IndentGuides}).
+ *
+ * In line mode a line also takes a state from the kind of its first run, so a diff
+ * marks its own lines ({@see DiffRenderer}, {@see LineBuffer::close()}), and inline
+ * changes are spans around the runs inside them.
  */
-final class SpanRenderer implements Renderer
+final class SpanRenderer implements DiffRenderer
 {
     private const int ESCAPE = ENT_QUOTES | ENT_SUBSTITUTE;
 
@@ -38,8 +51,20 @@ final class SpanRenderer implements Renderer
     /** @var array<string, string> kind value => opening tag, or '' for a bare kind */
     private readonly array $openTags;
 
-    /** Finished lines (line mode only). */
-    private string $buffer = '';
+    /** Finished lines; null in flat mode. */
+    private readonly ?LineBuffer $lines;
+
+    /** Measures each line's leading whitespace; null outside wrap mode. */
+    private readonly ?LineIndent $indent;
+
+    /** Bracket nesting; null unless bracket pairs are on. */
+    private readonly ?BracketPairs $brackets;
+
+    /** The indent element of each line; null unless indent guides are on. */
+    private readonly ?IndentGuides $guides;
+
+    /** Whether bracket pairs or indent guides split runs; one flag keeps the hot path to one check. */
+    private readonly bool $split;
 
     /** The current line in line mode; the whole document otherwise. */
     private string $current = '';
@@ -49,14 +74,8 @@ final class SpanRenderer implements Renderer
 
     private string $pendingTag = '';
 
-    private int $line;
-
-    private bool $lineOpen = false;
-
-    public function __construct(
-        ?Theme $theme = null,
-        private readonly ?RenderOptions $options = null,
-    ) {
+    public function __construct(?Theme $theme = null, ?RenderOptions $options = null)
+    {
         $this->classPrefix = $theme !== null ? $theme->classPrefix : 'hl-';
 
         $bare = $theme !== null ? $theme->unstyledKinds() : [TokenKind::Plain];
@@ -65,24 +84,30 @@ final class SpanRenderer implements Renderer
             $tags[$kind->value] = in_array($kind, $bare, true) ? '' : '<span class="' . $this->classPrefix . $kind->value . '">';
         }
         $this->openTags = $tags;
-        $this->line = $options !== null ? $options->firstLine : 1;
+        $this->lines = $options !== null ? new LineBuffer($options, $this->classPrefix) : null;
+        $this->indent = $options?->wrap === true ? new LineIndent($this->classPrefix) : null;
+        $punctuation = $tags[TokenKind::Punctuation->value] !== '' ? $this->classPrefix . TokenKind::Punctuation->value : '';
+        $this->brackets = $options?->bracketPairs === true ? new BracketPairs($this->classPrefix, $options->bracketLevels, $punctuation) : null;
+        $this->guides = $options?->indentGuides === true ? new IndentGuides($this->classPrefix) : null;
+        $this->split = $this->brackets !== null || $this->guides !== null;
     }
 
     public function open(): void
     {
-        $this->buffer = '';
         $this->current = '';
         $this->pending = '';
         $this->pendingTag = '';
-        $this->lineOpen = false;
-        $this->line = $this->options !== null ? $this->options->firstLine : 1;
+        $this->lines?->reset();
+        $this->indent?->reset();
+        $this->brackets?->reset();
+        $this->guides?->reset();
     }
 
     public function write(TokenKind $kind, string $text): void
     {
         $tag = $this->openTags[$kind->value];
 
-        if ($this->options === null) {
+        if ($this->lines === null) {
             // Flat mode, the hot path: extend the pending run, or emit it and start anew.
             if ($tag === $this->pendingTag) {
                 $this->pending .= $text;
@@ -100,7 +125,14 @@ final class SpanRenderer implements Renderer
         }
 
         if (! str_contains($text, "\n")) {
-            if ($text !== '') {
+            if ($text === '') {
+                return;
+            }
+            $this->lines->firstKind ??= $kind;
+            if ($this->split) {
+                $this->segment($kind, $tag, $text);
+            } else {
+                $this->indent?->measure($text);
                 $this->run($tag, $text);
             }
 
@@ -112,10 +144,16 @@ final class SpanRenderer implements Renderer
         $last = count($segments) - 1;
         foreach ($segments as $index => $segment) {
             if ($segment !== '') {
+                $this->lines->firstKind ??= $kind;
+            }
+            if ($segment !== '' && $this->split) {
+                $this->segment($kind, $tag, $segment);
+            } elseif ($segment !== '') {
+                $this->indent?->measure($segment);
                 $this->run($tag, $segment);
             }
             if ($index !== $last) {
-                $this->closeLine();
+                $this->closeLine($this->lines);
             }
         }
     }
@@ -123,17 +161,84 @@ final class SpanRenderer implements Renderer
     public function flush(): string
     {
         $this->emitPending();
-        if ($this->options !== null) {
+        if ($this->lines !== null) {
             if ($this->current !== '') {
-                $this->closeLine(); // the final line has no trailing newline
+                $this->closeLine($this->lines); // the final line has no trailing newline
             }
-            $out = $this->buffer;
+            $out = $this->lines->finish();
         } else {
             $out = $this->current;
         }
         $this->open();
 
         return $out;
+    }
+
+    public function drawsLineStates(): bool
+    {
+        return $this->lines !== null;
+    }
+
+    /** An inline change exists in line mode only, where it is closed with its line at the latest. */
+    public function openInlineChange(): void
+    {
+        if ($this->lines === null || $this->lines->inChange) {
+            return;
+        }
+        $this->emitPending();
+        $this->current .= '<span class="' . $this->classPrefix . 'inline-change">';
+        $this->lines->inChange = true;
+    }
+
+    public function closeInlineChange(): void
+    {
+        if ($this->lines === null || ! $this->lines->inChange) {
+            return;
+        }
+        $this->emitPending();
+        $this->current .= '</span>';
+        $this->lines->inChange = false;
+    }
+
+    /** One non-empty piece of a token that lies on a single line. */
+    private function segment(TokenKind $kind, string $tag, string $text): void
+    {
+        $this->indent?->measure($text);
+        if ($this->guides !== null) {
+            $indent = $this->guides->split($text);
+            if ($indent > 0) {
+                $this->run($this->guides->tag, substr($text, 0, $indent));
+                if ($indent === strlen($text)) {
+                    return;
+                }
+                $text = substr($text, $indent);
+            }
+        }
+        if ($this->brackets !== null && $kind === TokenKind::Punctuation && strpbrk($text, '()[]{}') !== false) {
+            $this->bracketRuns($this->brackets, $tag, $text);
+
+            return;
+        }
+        $this->run($tag, $text);
+    }
+
+    /** Give each bracket of a punctuation run its own depth tag; the rest keeps the run's. */
+    private function bracketRuns(BracketPairs $brackets, string $tag, string $text): void
+    {
+        $length = strlen($text);
+        $offset = 0;
+        while ($offset < $length) {
+            $other = strcspn($text, '()[]{}', $offset);
+            if ($other > 0) {
+                $this->run($tag, substr($text, $offset, $other));
+                $offset += $other;
+                if ($offset === $length) {
+                    return;
+                }
+            }
+            $this->run($brackets->tag($text[$offset]), $text[$offset]);
+            $offset++;
+        }
     }
 
     /** Append to the pending run when the kind repeats; otherwise start a new one. */
@@ -159,27 +264,13 @@ final class SpanRenderer implements Renderer
         $this->pending = '';
     }
 
-    private function closeLine(): void
+    private function closeLine(LineBuffer $lines): void
     {
-        $options = $this->options;
-        assert($options !== null, 'closeLine runs only in line mode');
-
+        $this->closeInlineChange(); // a change never spans lines; this keeps every line's markup balanced
         $this->emitPending();
         $this->pendingTag = '';
-
-        // Lines are inline and separated by real newlines: blank lines keep their
-        // height, copied text keeps its line breaks, and no per-line box is laid out.
-        $this->buffer .=
-            ($this->lineOpen ? "\n" : '')
-            . '<span class="'
-            . $options->lineClasses($this->line, $this->classPrefix)
-            . '"'
-            . ($options->lineNumbers ? ' data-line="' . $this->line . '"' : '')
-            . '>'
-            . $this->current
-            . '</span>';
+        $lines->close($this->current, $this->indent?->take() ?? '');
         $this->current = '';
-        $this->lineOpen = true;
-        $this->line++;
+        $this->guides?->reset();
     }
 }

@@ -48,7 +48,39 @@ test('fromArray rejects malformed specs with the package exception, naming the k
     'type declarators as a string' => [['typeDeclarators' => 'type'], 'typeDeclarators'],
     'non-string member keyword' => [['memberKeywords' => [1]], 'memberKeywords'],
     'decorators as a number' => [['decorators' => 1], 'decorators'],
+    'line doc comment opener that is not a line comment opener' => [['lineDocComments' => ['///']], 'lineDocComments'],
+    'empty line doc comment opener' => [['lineDocComments' => ['']], 'lineDocComments'],
+    'line doc comments as a string' => [['lineDocComments' => '///'], 'lineDocComments'],
+    'quoted identifier byte longer than one byte' => [['quotedIdentifiers' => '@@'], 'quotedIdentifiers'],
+    'quoted identifier byte that starts a name' => [['quotedIdentifiers' => 'r'], 'quotedIdentifiers'],
+    'quoted identifier byte that is the quote' => [['quotedIdentifiers' => '"'], 'quotedIdentifiers'],
+    'interpolator prefixes without an interpolation pair' => [['interpolatorPrefixes' => true], 'interpolatorPrefixes'],
+    'backtick names where a backtick is no identifier byte' => [['backtickNames' => true], 'backtickNames'],
+    'labels without colon names' => [['colonLabels' => true], 'colonLabels'],
+    'block calls as a string' => [['blockCalls' => 'yes'], 'blockCalls'],
 ]);
+
+test('the language options accept what their languages need', function () {
+    $config = GrammarConfig::fromArray([
+        'lineComments' => ['///', '//!', '//'],
+        'lineDocComments' => ['///', '//!'],
+        'quotedIdentifiers' => '@',
+        'interpolation' => ['${', '}'],
+        'interpolatorPrefixes' => true,
+        'extraIdentifierChars' => '`',
+        'backtickNames' => true,
+        'colonNames' => true,
+        'colonLabels' => true,
+        'blockCalls' => true,
+    ]);
+
+    expect($config->lineDocComments)
+        ->toBe(['///', '//!'])
+        ->and($config->quotedIdentifiers)
+        ->toBe('@')
+        ->and($config->interpolatorPrefixes && $config->backtickNames && $config->colonLabels && $config->blockCalls)
+        ->toBeTrue();
+});
 
 test('config errors are catchable through the package marker interface', function () {
     try {

@@ -18,6 +18,14 @@ use HelgeSverre\Highlighter\TokenKind;
  * their info string: ```` ```php ```` is tokenized by the PHP lexer and streamed
  * into the same renderer. That embedded highlighting is the whole architecture in
  * miniature — one renderer, many grammars.
+ *
+ * Front matter at the very start of the document is handed over the same way:
+ * `---` fences YAML (closed by `---` or `...`), `+++` fences TOML.
+ *
+ * With `$mdx` it reads MDX: Markdown in which `import`/`export` blocks, JSX tags and
+ * `{expressions}` are script, handed to the `jsx` grammar through {@see MdxSyntax}.
+ * The children of a block tag are Markdown again, and fenced code stays code. As MDX
+ * does, it drops autolinks, since `<` opens a tag.
  */
 final class MarkdownLexer implements Grammar
 {
@@ -29,20 +37,67 @@ final class MarkdownLexer implements Grammar
     /** How deep fenced markdown-in-markdown blocks may nest before the body is left as a string. */
     private const int MAX_DEPTH = 3;
 
+    /** Front matter: opening fence => [language, closing fences]. */
+    private const array FRONT_MATTER = ['---' => ['yaml', ['---', '...']], '+++' => ['toml', ['+++']]];
+
+    /** The bytes that may start an inline construct; MDX adds `{`. */
+    private const string INLINE_STOPS = "`*_[!<\\";
+
     private int $depth = 0;
+
+    /** MDX syntax for the document being read; null for Markdown. */
+    private ?MdxSyntax $mdxSyntax = null;
+
+    /** Where a tag or expression that ran past the end of its line ended, or -1. */
+    private int $resume = -1;
+
+    /** MDX: the document offset where the inline text being read ends. */
+    private int $textEnd = 0;
+
+    /** MDX: the offset by which a tag or expression in that text must end; past the text's end it ends the text early, through {@see $resume}. */
+    private int $limit = PHP_INT_MAX;
+
+    private readonly string $inlineStops;
 
     public function __construct(
         private readonly ?LanguageRegistry $languages = null,
-    ) {}
+        private readonly bool $mdx = false,
+    ) {
+        $this->inlineStops = $mdx ? self::INLINE_STOPS . '{' : self::INLINE_STOPS;
+    }
 
     public function tokenize(string $code, Renderer $out): void
     {
+        // A fence of MDX inside MDX comes back to this instance, with offsets of its own.
+        $outer = $this->mdxSyntax;
+        $this->mdxSyntax = $this->mdx ? new MdxSyntax($code, $this->depth < self::MAX_DEPTH ? $this->languages?->tryGet('jsx') : null) : null;
+        try {
+            $this->tokenizeDocument($code, $out);
+        } finally {
+            $this->mdxSyntax = $outer;
+        }
+    }
+
+    private function tokenizeDocument(string $code, Renderer $out): void
+    {
         $len = strlen($code);
-        $pos = 0;
+        $pos = $this->frontMatter($code, $out);
+        $mdx = $this->mdxSyntax;
+        $blockStart = true; // after a blank line, where MDX allows import and export
+        $midLine = false; // after a tag or expression that ended partway through a line
 
         while ($pos < $len) {
             $lineEnd = $pos + strcspn($code, "\n", $pos);
             $line = substr($code, $pos, $lineEnd - $pos);
+
+            if ($midLine) {
+                $midLine = false;
+                $this->textEnd = $lineEnd;
+                $this->emitInline($line, $out);
+                $pos = $this->endLine($lineEnd, $len, $midLine, $out);
+
+                continue;
+            }
 
             // A fence opener: up to three spaces, then ``` or ~~~. A backtick fence whose
             // line has more backticks is inline code (```like this```), not a fence.
@@ -56,19 +111,100 @@ final class MarkdownLexer implements Grammar
                 && ($m[2][0] === '~' || ! str_contains(substr($line, strlen($m[1]) + strlen($m[2])), '`'))
             ) {
                 $pos = $this->consumeFence($code, $pos, $len, $m, $out);
+                $blockStart = true;
 
                 continue;
             }
 
-            $this->emitLine($line, $first, $out);
+            if ($mdx === null) {
+                $this->emitLine($line, $first, $out);
+                if ($lineEnd < $len) {
+                    $out->write(TokenKind::Plain, "\n");
+                    $pos = $lineEnd + 1;
+                } else {
+                    $pos = $lineEnd;
+                }
 
-            if ($lineEnd < $len) {
-                $out->write(TokenKind::Plain, "\n");
-                $pos = $lineEnd + 1;
+                continue;
+            }
+
+            if ($blockStart && ($first === 'i' || $first === 'e') && $mdx->isEsm($line)) {
+                $lineEnd = $mdx->esmEnd($pos);
+                $mdx->script(substr($code, $pos, $lineEnd - $pos), $out);
             } else {
-                $pos = $lineEnd;
+                $this->textEnd = $lineEnd;
+                $this->emitLine($line, $first, $out);
+            }
+            $blockStart = strspn($line, " \t\r") === strlen($line);
+            $pos = $this->endLine($lineEnd, $len, $midLine, $out);
+        }
+    }
+
+    /**
+     * MDX: past the line ending at $lineEnd: its line break, or — when a tag or expression
+     * ran on past it — the rest of the construct's last line, which is read as text.
+     */
+    private function endLine(int $lineEnd, int $len, bool &$midLine, Renderer $out): int
+    {
+        if ($this->resume >= 0) {
+            $pos = $this->resume;
+            $this->resume = -1;
+            $midLine = true;
+
+            return $pos;
+        }
+        if ($lineEnd < $len) {
+            $out->write(TokenKind::Plain, "\n");
+
+            return $lineEnd + 1;
+        }
+
+        return $lineEnd;
+    }
+
+    /**
+     * Front matter at offset 0, from its opening fence through its closing one. Without
+     * a closing fence the opener is an ordinary line: `---` is then a thematic break.
+     *
+     * @return int where the Markdown begins
+     */
+    private function frontMatter(string $code, Renderer $out): int
+    {
+        $opener = substr($code, 0, 3);
+        $spec = self::FRONT_MATTER[$opener] ?? null;
+        if ($spec === null || ! $this->blankFrom($code, 3)) {
+            return 0;
+        }
+        [$language, $closers] = $spec;
+
+        $line = 3;
+        while (($newline = strpos($code, "\n", $line)) !== false) {
+            $line = $newline + 1;
+            $closer = substr($code, $line, 3);
+            if (in_array($closer, $closers, true) && $this->blankFrom($code, $line + 3)) {
+                $out->write(TokenKind::Punctuation, $opener);
+                $body = substr($code, 3, $line - 3);
+                $grammar = $this->depth < self::MAX_DEPTH ? $this->languages?->tryGet($language) : null;
+                if ($grammar !== null) {
+                    $grammar->tokenize($body, $out);
+                } else {
+                    $out->write(TokenKind::String, $body);
+                }
+                $out->write(TokenKind::Punctuation, $closer);
+
+                return $line + 3;
             }
         }
+
+        return 0;
+    }
+
+    /** Whether nothing but spaces, tabs and a carriage return follow $at on its line. */
+    private function blankFrom(string $code, int $at): bool
+    {
+        $at += strspn($code, " \t\r", $at);
+
+        return $at >= strlen($code) || $code[$at] === "\n";
     }
 
     /** @param string $first the first byte after leading spaces and tabs, or '' */
@@ -82,7 +218,11 @@ final class MarkdownLexer implements Grammar
 
         // ATX heading: the marker and the heading text are one keyword run.
         if ($first === '#' && preg_match('/^#{1,6}(?:[ \t].*)?$/', $line) === 1) {
-            $out->write(TokenKind::Keyword, $line);
+            if ($this->mdxSyntax !== null) {
+                $this->mdxSyntax->writeHeading($line, $this->textEnd - strlen($line), $out);
+            } else {
+                $out->write(TokenKind::Keyword, $line);
+            }
 
             return;
         }
@@ -127,17 +267,19 @@ final class MarkdownLexer implements Grammar
         return substr_count($line, $marker) >= 3 && ! str_contains(substr($line, 0, (int) strpos($line, $marker)), "\t");
     }
 
+    /** In MDX, $text ends at {@see $textEnd} in the document. */
     private function emitInline(string $text, Renderer $out): void
     {
         $len = strlen($text);
         $pos = 0;
+        $stops = $this->inlineStops;
         // Markers known to have no closer in the rest of $text, and the offset before
         // which no link can close — so a failed search is never repeated.
         $unclosed = [];
         $noLinkBefore = 0;
 
         while ($pos < $len) {
-            $plain = strcspn($text, "`*_[!<\\", $pos);
+            $plain = strcspn($text, $stops, $pos);
             if ($plain !== 0) {
                 $out->write(TokenKind::Plain, substr($text, $pos, $plain));
                 $pos += $plain;
@@ -152,9 +294,10 @@ final class MarkdownLexer implements Grammar
                 $char === '*' || $char === '_' => $this->emphasis($text, $pos, $char, $unclosed, $out),
                 $char === '[' => $this->link($text, $pos, $noLinkBefore, $out),
                 $char === '!' && ($text[$pos + 1] ?? '') === '[' => $this->emit(TokenKind::Punctuation, '!', $pos, $out),
-                $char === '<' => $this->autolink($text, $pos, $out),
+                $char === '<' => $this->mdxSyntax === null ? $this->autolink($text, $pos, $out) : $this->mdxInline($this->mdxSyntax, $text, $pos, $out),
                 // A backslash escape is the backslash plus one ASCII punctuation byte.
                 $char === '\\' && strspn($text, self::ESCAPABLE, $pos + 1, 1) === 1 => $this->emit(TokenKind::StringEscape, substr($text, $pos, 2), $pos, $out),
+                $char === '{' && $this->mdxSyntax !== null => $this->mdxInline($this->mdxSyntax, $text, $pos, $out),
                 default => $this->emit(TokenKind::Plain, $char, $pos, $out),
             };
         }
@@ -215,6 +358,33 @@ final class MarkdownLexer implements Grammar
         return $pos + $size;
     }
 
+    /**
+     * An MDX tag or expression at $pos, or the byte as text when there is none. One
+     * that runs past $text ends it: the rest of $text was part of the construct.
+     */
+    private function mdxInline(MdxSyntax $mdx, string $text, int $pos, Renderer $out): int
+    {
+        $base = $this->textEnd - strlen($text);
+        $at = $base + $pos;
+        $brace = $text[$pos] === '{';
+        $end = $brace ? $mdx->expressionEnd($at, $this->limit) : $mdx->tagEnd($at, $this->limit);
+        if ($end < 0) {
+            return $this->emit(TokenKind::Plain, $text[$pos], $pos, $out);
+        }
+
+        if ($brace) {
+            $mdx->writeExpression($at, $end, $out);
+        } else {
+            $mdx->writeTag($at, $end, $out);
+        }
+        if (($end - $base) <= strlen($text)) {
+            return $end - $base;
+        }
+        $this->resume = $end;
+
+        return strlen($text);
+    }
+
     /** [text](url) — brackets/parens are punctuation, text is inline, url is a string. */
     private function link(string $text, int $pos, int &$noLinkBefore, Renderer $out): int
     {
@@ -236,7 +406,17 @@ final class MarkdownLexer implements Grammar
         }
 
         $out->write(TokenKind::Punctuation, '[');
-        $this->emitInline(substr($text, $pos + 1, $closeBracket - $pos - 1), $out);
+        $linkText = substr($text, $pos + 1, $closeBracket - $pos - 1);
+        if ($this->mdxSyntax === null) {
+            $this->emitInline($linkText, $out);
+        } else {
+            // What is in the brackets stays in them.
+            [$textEnd, $limit] = [$this->textEnd, $this->limit];
+            $this->textEnd = $textEnd - strlen($text) + $closeBracket;
+            $this->limit = $this->textEnd;
+            $this->emitInline($linkText, $out);
+            [$this->textEnd, $this->limit] = [$textEnd, $limit];
+        }
         $out->write(TokenKind::Punctuation, '](');
         if ($closeParen > ($closeBracket + 2)) {
             $out->write(TokenKind::String, substr($text, $closeBracket + 2, $closeParen - $closeBracket - 2));

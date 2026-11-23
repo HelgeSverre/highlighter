@@ -287,6 +287,8 @@ final class Configs
             pathQualifiers: true,
             functionDeclarators: ['fn'],
             colonNames: true,
+            // `///` documents the next item, `//!` the enclosing one; `////` is a plain comment.
+            lineDocComments: ['///', '//!'],
         );
     }
 
@@ -561,6 +563,112 @@ final class Configs
             // <<~SQL … SQL, %w[a b], %i[a b]
             heredocs: true,
             percentLiterals: true,
+        );
+    }
+
+    public static function scala(): GrammarConfig
+    {
+        return new GrammarConfig(
+            // `end`, `open` and `as` are left out: they are ordinary names in most code.
+            keywords: self::words('
+                abstract case catch class def do else enum export extends extension final finally
+                for forSome given if implicit import inline lazy match new object opaque override
+                package private protected return sealed super then this throw trait transparent
+                try type using val var while with yield derives
+            '),
+            types: self::words('
+                Int Long Short Byte Float Double Boolean Char String Unit Any AnyRef AnyVal Nothing
+                Null Option Some None List Map Set Seq Vector Array Either Left Right Try Success
+                Failure Future
+            '),
+            constants: self::words('true false null'),
+            // `'a` is a symbol (Scala 2) and `'a'` a character, the way Rust tells a lifetime from one.
+            stringDelimiters: ['"'],
+            // No escapes in a plain `"""…"""`, so a regex stays a string; `s"""…"""` is handled as an interpolator.
+            rawStrings: ['"""'],
+            lifetimes: true,
+            // Only a name glued to the quote (s, f, raw, sql) interpolates; a plain "…" never does.
+            interpolation: ['${', '}'],
+            interpolatorPrefixes: true,
+            interpolatedNames: true,
+            // A backtick name is one identifier up to the closing backtick, so `type` is not a keyword.
+            extraIdentifierChars: '`',
+            backtickNames: true,
+            blockCalls: true,
+            numberSuffixes: 'fFdDlL',
+            // All-caps names such as IO, UUID and ZIO are types; Scala constants are UpperCamel.
+            capitalizedTypes: true,
+            // @tailrec, @main
+            decorators: true,
+            functionDeclarators: ['def'],
+            // val name: String, def f(count: Int)
+            colonNames: true,
+            nestedComments: true,
+        );
+    }
+
+    public static function zig(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                addrspace align allowzero and anyframe asm async await break callconv catch comptime
+                const continue defer else enum errdefer error export extern fn for if inline
+                linksection noalias nosuspend opaque or orelse packed pub resume return struct
+                suspend switch test threadlocal try union unreachable usingnamespace var volatile while
+            '),
+            types: [
+                ...self::words('
+                    bool void noreturn type anyerror anytype anyopaque comptime_int comptime_float
+                    isize usize f16 f32 f64 f80 f128 c_char c_short c_ushort c_int c_uint c_long
+                    c_ulong c_longlong c_ulonglong c_longdouble
+                '),
+                // u21, i7: every width up to 128 is listed; wider ones are not recognized.
+                ...array_map(static fn (int $bits): string => 'u' . $bits, range(0, 128)),
+                ...array_map(static fn (int $bits): string => 'i' . $bits, range(0, 128)),
+            ],
+            constants: self::words('true false null undefined'),
+            // The doc forms are listed first so the longer match wins.
+            lineComments: ['///', '//!', '//'],
+            blockComments: [],
+            docComment: null,
+            stringDelimiters: ['"', "'"],
+            multilineStrings: [],
+            // \\multiline strings: every line starts with `\\` and runs to its line break, with no escapes.
+            longStrings: [['\\\\', "\n"]],
+            capitalizedTypes: true,
+            memberProperties: true,
+            // @import, @intCast
+            sigils: ['@' => 'function'],
+            functionDeclarators: ['fn'],
+            colonNames: true,
+            lineDocComments: ['///', '//!'],
+            colonLabels: true,
+            quotedIdentifiers: '@',
+        );
+    }
+
+    public static function protobuf(): GrammarConfig
+    {
+        return new GrammarConfig(
+            keywords: self::words('
+                syntax edition package import option message enum service rpc returns stream
+                oneof map repeated optional required reserved extend extensions to max public weak group
+            '),
+            types: self::words('
+                double float int32 int64 uint32 uint64 sint32 sint64 fixed32 fixed64
+                sfixed32 sfixed64 bool string bytes
+            '),
+            constants: self::words('true false inf nan'),
+            docComment: null,
+            stringDelimiters: ['"', "'"],
+            operatorChars: '=<>-',
+            capitalizedTypes: true,
+            upperCaseConstants: true,
+            typeDeclarators: ['message', 'enum', 'service'],
+            functionDeclarators: ['rpc'],
+            hoistedTypes: true,
+            bareNamesAreProperties: true,
+            functionCalls: false,
         );
     }
 

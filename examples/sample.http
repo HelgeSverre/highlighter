@@ -1,0 +1,59 @@
+# Orders API
+// Run the requests top to bottom; {{token}} comes from the login call.
+@host = https://api.example.com
+@version = v2
+
+### Log in
+# @name login
+POST {{host}}/{{version}}/login HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+Accept: application/json
+
+username=ada&password=s3cret
+
+### Create an order
+POST {{host}}/{{version}}/orders HTTP/1.1
+Authorization: Bearer {{token}}
+Content-Type: application/json; charset=utf-8
+
+{
+  "customer": "ada",
+  "items": [{ "sku": "A-100", "qty": 2 }],
+  "express": true,
+  "note": null
+}
+
+### List orders
+GET {{host}}/{{version}}/orders?status=open&limit=25
+Accept: application/json
+# Accept: text/csv
+X-Request-Id: 7f3c2a
+
+### Import from a partner
+PUT {{host}}/{{version}}/import
+Content-Type: application/xml
+
+<?xml version="1.0"?>
+<orders>
+  <order id="17" total="249.50"/>
+</orders>
+
+### Preview the receipt
+GET {{host}}/receipt/17 HTTP/1.1
+Accept: text/html
+
+### A response, as documented
+HTTP/1.1 201 Created
+Content-Type: application/json
+Content-Length: 38
+Location: /v2/orders/17
+Cache-Control: no-cache,
+  no-store
+
+{"id": 17, "status": "open", "tax": 0}
+
+###
+HTTP/1.1 404 Not Found
+Content-Type: text/html
+
+<h1 class="error">No such order</h1>

@@ -6,19 +6,31 @@ namespace HelgeSverre\Highlighter\Language;
 
 use Closure;
 use HelgeSverre\Highlighter\Exception\UnknownLanguageException;
+use HelgeSverre\Highlighter\Grammar\ApacheLexer;
 use HelgeSverre\Highlighter\Grammar\BladeLexer;
+use HelgeSverre\Highlighter\Grammar\CsvLexer;
 use HelgeSverre\Highlighter\Grammar\DiffLexer;
 use HelgeSverre\Highlighter\Grammar\DockerfileLexer;
+use HelgeSverre\Highlighter\Grammar\ElixirLexer;
 use HelgeSverre\Highlighter\Grammar\FSharpLexer;
 use HelgeSverre\Highlighter\Grammar\Grammar;
+use HelgeSverre\Highlighter\Grammar\HaskellLexer;
+use HelgeSverre\Highlighter\Grammar\HttpLexer;
 use HelgeSverre\Highlighter\Grammar\JsonLexer;
 use HelgeSverre\Highlighter\Grammar\KeyValueFlavor;
 use HelgeSverre\Highlighter\Grammar\KeyValueLexer;
 use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
+use HelgeSverre\Highlighter\Grammar\LatexLexer;
 use HelgeSverre\Highlighter\Grammar\MakefileLexer;
 use HelgeSverre\Highlighter\Grammar\MarkdownLexer;
+use HelgeSverre\Highlighter\Grammar\MarkupFlavor;
 use HelgeSverre\Highlighter\Grammar\MarkupLexer;
+use HelgeSverre\Highlighter\Grammar\NginxLexer;
+use HelgeSverre\Highlighter\Grammar\NixLexer;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
+use HelgeSverre\Highlighter\Grammar\PowerShellLexer;
+use HelgeSverre\Highlighter\Grammar\RegexLexer;
+use HelgeSverre\Highlighter\Grammar\RLexer;
 use HelgeSverre\Highlighter\Grammar\SemaLexer;
 use HelgeSverre\Highlighter\Grammar\ShellLexer;
 use HelgeSverre\Highlighter\Grammar\TwigLexer;
@@ -54,7 +66,7 @@ final class LanguageRegistry
         // shell commands delegate to the language they contain.
         $this->register('blade', fn () => new BladeLexer($this), [], ['blade.php']);
         $this->register('twig', fn () => new TwigLexer($this), [], ['twig']);
-        $this->register('html', fn () => new MarkupLexer($this), ['htm', 'vue', 'svelte'], ['html', 'htm', 'vue', 'svelte']);
+        $this->register('html', fn () => new MarkupLexer($this), ['htm'], ['html', 'htm']);
         $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
         $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
         $this->register('scss', static fn () => new KeywordGrammar(Configs::scss()), ['sass'], ['scss']);
@@ -89,10 +101,42 @@ final class LanguageRegistry
         $this->register('dockerfile', fn () => new DockerfileLexer($this), ['docker', 'containerfile'], ['dockerfile', 'containerfile'], ['dockerfile', 'containerfile']);
         $this->register('makefile', fn () => new MakefileLexer($this), ['make'], ['mk', 'mak'], ['makefile', 'gnumakefile']);
         $this->register('hcl', static fn () => new KeywordGrammar(Configs::hcl()), ['terraform', 'tf'], ['hcl', 'tf', 'tfvars']);
-        $this->register('diff', static fn () => new DiffLexer(), ['patch'], ['diff', 'patch']);
+        $this->register('diff', fn () => new DiffLexer($this), ['patch'], ['diff', 'patch']);
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
         $this->register('sema', static fn () => new SemaLexer(), [], ['sema']);
+        $this->register('vue', fn () => new MarkupLexer($this, MarkupFlavor::Vue), [], ['vue']);
+        $this->register('svelte', fn () => new MarkupLexer($this, MarkupFlavor::Svelte), [], ['svelte']);
+        $this->register('astro', fn () => new MarkupLexer($this, MarkupFlavor::Astro), [], ['astro']);
+        $this->register('mdx', fn () => new MarkdownLexer($this, mdx: true), [], ['mdx']);
+        $this->register(
+            'json5',
+            static fn () => new JsonLexer(relaxed: true),
+            ['jsonc'],
+            ['json5', 'jsonc'],
+            ['tsconfig.json', 'jsconfig.json', 'babelrc', 'eslintrc.json', 'devcontainer.json'],
+        );
+        $this->register('csv', static fn () => new CsvLexer(), [], ['csv']);
+        $this->register('tsv', static fn () => new CsvLexer("\t"), ['tab'], ['tsv', 'tab']);
+        $this->register('elixir', static fn () => new ElixirLexer(), ['ex', 'exs'], ['ex', 'exs']);
+        $this->register('zig', static fn () => new KeywordGrammar(Configs::zig()), [], ['zig', 'zon']);
+        $this->register('haskell', static fn () => new HaskellLexer(), ['hs'], ['hs']);
+        $this->register('r', static fn () => new RLexer(), ['rscript'], ['r'], ['rprofile']);
+        $this->register('powershell', static fn () => new PowerShellLexer(), ['ps1', 'pwsh', 'ps', 'posh'], ['ps1', 'psm1', 'psd1']);
+        $this->register('protobuf', static fn () => new KeywordGrammar(Configs::protobuf()), ['proto', 'proto3'], ['proto']);
+        $this->register('regex', static fn () => new RegexLexer(), ['regexp', 'pcre'], ['regex', 'regexp']);
+        $this->register('nginx', static fn () => new NginxLexer(), ['nginxconf'], ['nginx'], ['nginx', 'nginx.conf']);
+        $this->register(
+            'apache',
+            static fn () => new ApacheLexer(),
+            ['apacheconf', 'htaccess', 'httpd'],
+            ['apacheconf'],
+            ['htaccess', 'httpd', 'apache2', 'httpd.conf', 'apache2.conf'],
+        );
+        $this->register('http', fn () => new HttpLexer($this), ['rest'], ['http', 'rest']);
+        $this->register('scala', static fn () => new KeywordGrammar(Configs::scala()), ['sc'], ['scala', 'sc']);
+        $this->register('nix', static fn () => new NixLexer(), [], ['nix']);
+        $this->register('latex', static fn () => new LatexLexer(), ['tex'], ['tex', 'ltx', 'sty', 'cls']);
     }
 
     /**
@@ -103,7 +147,7 @@ final class LanguageRegistry
      * @param Grammar|Closure(): Grammar $grammar    a grammar, or a factory called on first use
      * @param list<string>               $aliases
      * @param list<string>               $extensions with or without the leading dot
-     * @param list<string>               $filenames  names that identify the language with no extension, or before one: 'dockerfile' matches `Dockerfile` and `Dockerfile.dev`
+     * @param list<string>               $filenames  names that identify the language with no extension, or before one: 'dockerfile' matches `Dockerfile` and `Dockerfile.dev`; a name with a dot ('nginx.conf') matches that whole file name only, ahead of its extension
      */
     public function register(string $id, Grammar|Closure $grammar, array $aliases = [], array $extensions = [], array $filenames = []): void
     {
@@ -139,9 +183,12 @@ final class LanguageRegistry
     /** Like {@see get()}, but returns null instead of throwing for an unknown language. */
     public function tryGet(string $idOrAlias): ?Grammar
     {
-        $id = $this->ids[strtolower($idOrAlias)] ?? null;
+        $name = strtolower($idOrAlias);
+        $id = $this->ids[$name] ?? null;
         if ($id === null) {
-            return null;
+            $inner = $this->diffed($name);
+
+            return $inner === null ? null : new DiffLexer($this, $inner);
         }
 
         $grammar = $this->grammars[$id];
@@ -153,15 +200,32 @@ final class LanguageRegistry
         return $grammar;
     }
 
-    /** The canonical id behind an id or alias (`'javascript'` → `'js'`), or null if unknown. */
+    /** The canonical id behind an id or alias (`'javascript'` → `'js'`, `'diff-javascript'` → `'diff-js'`), or null if unknown. */
     public function idOf(string $idOrAlias): ?string
     {
-        return $this->ids[strtolower($idOrAlias)] ?? null;
+        $name = strtolower($idOrAlias);
+        $inner = array_key_exists($name, $this->ids) ? null : $this->diffed($name);
+
+        return $inner === null ? $this->ids[$name] ?? null : 'diff-' . $inner;
     }
 
     public function has(string $idOrAlias): bool
     {
-        return array_key_exists(strtolower($idOrAlias), $this->ids);
+        $name = strtolower($idOrAlias);
+
+        return array_key_exists($name, $this->ids) || $this->diffed($name) !== null;
+    }
+
+    /**
+     * `diff-php` is a diff whose lines are read as PHP, whatever its file headers say:
+     * the canonical id of the language named after `diff-`, or null when $name is not
+     * of that form. Such ids are derived, not registered, so {@see ids()} does not list them.
+     */
+    private function diffed(string $name): ?string
+    {
+        $inner = str_starts_with($name, 'diff-') ? $this->ids[substr($name, 5)] ?? null : null;
+
+        return $inner === 'diff' ? null : $inner;
     }
 
     /**
@@ -173,6 +237,12 @@ final class LanguageRegistry
     {
         // The longest registered extension wins, so `view.blade.php` is Blade, not PHP.
         $name = strtolower(basename($filename));
+        // A whole name beats its extension: `nginx.conf` is not INI, `tsconfig.json` allows comments.
+        $id = $this->filenames[ltrim($name, '.')] ?? null;
+        if ($id !== null) {
+            return $id;
+        }
+
         $dot = strpos($name, '.');
         while ($dot !== false) {
             $id = $this->extensions[substr($name, $dot + 1)] ?? null;

@@ -76,6 +76,12 @@ final readonly class GrammarConfig
         'typeSuffixes' => [],
         'nestedComments' => false,
         'colonNames' => false,
+        'interpolatorPrefixes' => false,
+        'backtickNames' => false,
+        'blockCalls' => false,
+        'lineDocComments' => [],
+        'colonLabels' => false,
+        'quotedIdentifiers' => '',
     ];
 
     /**
@@ -124,7 +130,7 @@ final readonly class GrammarConfig
      * @param array{string,string}|null  $docComment       open/close emitted as DocComment, e.g. ['/**', '*&#47;']
      * @param list<string>               $stringDelimiters single-byte delimiters of strings that end at the line break, e.g. ['"', "'"]
      * @param list<string>               $multilineStrings delimiters of strings that may span lines, e.g. ['`'] or ['"""']
-     * @param list<string>               $rawStrings       delimiters of strings that span lines and have no escapes, e.g. ['`'] (Go)
+     * @param list<string>               $rawStrings       delimiters of strings that span lines and have no escapes, e.g. ['`'] (Go). A delimiter of three or more equal bytes closes at the last of a longer run: `"""a "b"""""` holds `a "b"` (Scala)
      * @param string                     $escape           the escape byte inside strings, or '' for none
      * @param string                     $numberSuffixes   bytes that may trail a number (`10n`, `1.5f`; for CSS, unit letters and `%`)
      * @param bool                       $regexLiterals    recognize `/…/flags` where a value is expected (JavaScript)
@@ -143,7 +149,7 @@ final readonly class GrammarConfig
      * @param list<string>               $memberKeywords   keywords that stay keywords after a dot (Rust `.await`); every other name there is a member
      * @param list<string>               $typeDeclarators  keywords after which the next name is a type (Go `type`, SQL `from`, `join`). Not when the keyword stands directly inside a call's parentheses (`extract(year from d)`)
      * @param bool                       $hoistedTypes     a declared type is a type wherever it appears, also above its declaration: declarations at the start of a line, and every name in a parenthesized group after a declarator, are collected before tokenizing (Go)
-     * @param array{string,string}|null  $interpolation    delimiters of code inside a string, e.g. ['${', '}'] or ['{', '}'] or ['\\(', ')']: the inside is tokenized as code. Applies to $multilineStrings, or, when $stringPrefixes is set, to strings with an `f` in their prefix. The opener ends with `{`, the closer is `}`; a doubled one-byte opener (`{{`) is text
+     * @param array{string,string}|null  $interpolation    delimiters of code inside a string, e.g. ['${', '}'] or ['{', '}'] or ['\\(', ')']: the inside is tokenized as code. Applies to $multilineStrings, or, when $stringPrefixes is set, to strings with an `f` in their prefix, or, with $interpolatorPrefixes, to strings behind a name. The opener ends with `{`, the closer is `}`; a doubled one-byte opener (`{{`) is text
      * @param string                     $stringPrefixes   letters that may stand directly before a quote and belong to the string (Python 'rRbBuUfF'): with an `r` the string has no escapes, with an `f` it is interpolated. `$` and `@` are allowed too and mean interpolated and no escapes (C# `$"…"`, `@"…"`)
      * @param list<string>               $attributeOpeners openers of a bracketed attribute that runs to its matching `]` as one annotation, longest first (Rust ['#![', '#['])
      * @param bool                       $bareNamesAreProperties a name that nothing else classifies is a property (SQL: what is left are columns)
@@ -162,6 +168,12 @@ final readonly class GrammarConfig
      * @param bool                       $qualifierTypes   a name directly before a dot is a type (SQL `o.total`: the table or its alias)
      * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
      * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;`, `[` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`). Not between `case` and its colon, not before a loop (a label), and with $lifetimes not a capitalized name (a bound, `T: Display`)
+     * @param list<string>               $lineDocComments  the $lineComments openers whose comments are doc comments, e.g. ['///', '//!'] (Rust, Zig). An opener that ends in a slash and is followed by another slash is a plain comment: `////` is not a doc comment
+     * @param bool                       $colonLabels      with $colonNames: `name:` before `{` or before `while`, `for`, `switch` or `inline` defines a label, and the name directly after `break :` or `continue :` uses one; both are annotations (Zig `blk: { break :blk 1; }`)
+     * @param string                     $quotedIdentifiers a byte that, directly before a double-quoted string closed on the same line, makes the two one identifier, a variable (Zig `@"weird name"`), or '' for none. Not a letter, digit, `_` or `"`
+     * @param bool                       $interpolatorPrefixes a name directly before `"` or `"""` that nothing else classifies makes the string interpolating (Scala `s"…"`, `f"…"`, `sql"""…"""`), with escapes except after `raw`; `$$` is a dollar and `$"` a quote, and an interpolated `"""` closes at the last of a longer run of quotes. A string with no name before it never interpolates. Needs $interpolation
+     * @param bool                       $backtickNames    a backticked name is one token up to the closing backtick on its line, spaces included, and is never a keyword (Scala `` `type` ``, `` `weird name` ``). Needs the backtick in $extraIdentifierChars
+     * @param bool                       $blockCalls       with $functionCalls: a member name directly before `{` is a call (Scala `xs.map { x => … }`)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -219,9 +231,16 @@ final readonly class GrammarConfig
         public array $typeSuffixes = self::DEFAULTS['typeSuffixes'],
         public bool $nestedComments = self::DEFAULTS['nestedComments'],
         public bool $colonNames = self::DEFAULTS['colonNames'],
+        public bool $interpolatorPrefixes = self::DEFAULTS['interpolatorPrefixes'],
+        public bool $backtickNames = self::DEFAULTS['backtickNames'],
+        public bool $blockCalls = self::DEFAULTS['blockCalls'],
+        public array $lineDocComments = self::DEFAULTS['lineDocComments'],
+        public bool $colonLabels = self::DEFAULTS['colonLabels'],
+        public string $quotedIdentifiers = self::DEFAULTS['quotedIdentifiers'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
+        self::assertTokens('lineDocComments', $lineDocComments);
         foreach ($lineComments as $token) {
             if (str_contains($token, "\n")) {
                 throw InvalidGrammarConfigException::wrongType('lineComments', 'a list of non-empty strings without line breaks');
@@ -278,6 +297,24 @@ final readonly class GrammarConfig
         }
         if ($rawStringPrefix !== '' && (strlen($rawStringPrefix) !== 1 || strspn($rawStringPrefix, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') !== 1)) {
             throw InvalidGrammarConfigException::wrongType('rawStringPrefix', "a single letter or ''");
+        }
+        if (array_diff($lineDocComments, $lineComments) !== []) {
+            throw InvalidGrammarConfigException::wrongType('lineDocComments', 'a list of openers that are also in lineComments');
+        }
+        if (
+            $quotedIdentifiers !== ''
+            && (strlen($quotedIdentifiers) !== 1 || strspn($quotedIdentifiers, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"') !== 0)
+        ) {
+            throw InvalidGrammarConfigException::wrongType('quotedIdentifiers', "a single byte that is not a letter, digit, '_' or '\"', or ''");
+        }
+        if ($interpolatorPrefixes && $interpolation === null) {
+            throw InvalidGrammarConfigException::wrongType('interpolatorPrefixes', 'false, or true together with an interpolation pair');
+        }
+        if ($colonLabels && ! $colonNames) {
+            throw InvalidGrammarConfigException::wrongType('colonLabels', 'false, or true together with colonNames');
+        }
+        if ($backtickNames && ! str_contains($extraIdentifierChars, '`')) {
+            throw InvalidGrammarConfigException::wrongType('backtickNames', 'false, or true together with "`" in extraIdentifierChars');
         }
 
         $fold = fn (string $word): string => $this->caseSensitive ? $word : strtolower($word);

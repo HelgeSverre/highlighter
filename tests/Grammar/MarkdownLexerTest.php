@@ -103,3 +103,53 @@ test('a backslash escapes ASCII punctuation only, and never splits a multi-byte 
         'string:<mailto:x>',
     ]);
 });
+
+test('front matter at the very start is handed to its language', function (string $code, string $expected) {
+    expect(tokens('markdown', $code))->toBe($expected);
+})->with([
+    'yaml between dashes' => [
+        "---\ntitle: Hi\ntags: [a]\n---\n# Head",
+        'punctuation:--- | property:title | punctuation:: | string:Hi | property:tags | punctuation:: | punctuation:[ | string:a | punctuation:] | punctuation:--- | keyword:# Head',
+    ],
+    'yaml closed by dots, fences with trailing spaces' => [
+        "--- \r\ndraft: true\n... \n*x*",
+        'punctuation:--- | property:draft | punctuation:: | constant:true | punctuation:... | constant:*x*',
+    ],
+    'toml between pluses' => [
+        "+++\ntitle = \"Hi\"\n+++\ntext",
+        'punctuation:+++ | property:title | operator:= | string:"Hi" | punctuation:+++',
+    ],
+    'an empty block' => ["---\n---\n", 'punctuation:--- | punctuation:---'],
+]);
+
+test('dashes that do not open front matter are a thematic break', function (string $code, string $expected) {
+    expect(tokens('markdown', $code))->toBe($expected);
+})->with([
+    'without a closing fence' => ["---\ntitle: Hi\n", 'comment:---'],
+    'not on the first line' => ["\n---\na: b\n---", 'comment:--- | comment:---'],
+    'four dashes' => ["----\na: b\n----", 'comment:---- | comment:----'],
+    'text after the fence' => ["--- x\na: b\n---", 'comment:---'],
+    'toml is not closed by dashes' => ["+++\na = 1\n---", 'comment:---'],
+]);
+
+test('without a registry front matter is a string', function () {
+    $collector = new class implements HelgeSverre\Highlighter\Renderer\Renderer {
+        /** @var list<string> */
+        public array $runs = [];
+
+        public function open(): void {}
+
+        public function write(HelgeSverre\Highlighter\TokenKind $kind, string $text): void
+        {
+            $this->runs[] = $kind->value . ':' . $text;
+        }
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    new MarkdownLexer()->tokenize("---\na: b\n---\nx", $collector);
+
+    expect($collector->runs)->toBe(['punctuation:---', "string:\na: b\n", 'punctuation:---', "plain:\n", 'plain:x']);
+});

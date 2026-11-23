@@ -27,7 +27,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mbstring, tokenizer, ctype, json
+          extensions: mbstring, tokenizer, ctype, json, gd
           coverage: none
 
       - run: composer install --no-interaction --no-progress --prefer-dist

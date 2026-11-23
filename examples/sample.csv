@@ -1,0 +1,42 @@
+id,name,email,signup_date,plan,seats,monthly_price,active,discount,notes
+1,Ada Lovelace,ada@example.com,2024-01-15,pro,5,49.00,true,,"Early adopter; asked for ""dark mode"""
+2,"Hopper, Grace",grace@example.com,2024-02-03,team,25,199.50,true,0.15,"Wants invoices by mail,
+please send to the Arlington office"
+3,Alan Turing,alan@example.com,2024-02-19,free,1,0,false,,
+4,Margaret Hamilton,margaret@example.com,2024-03-07,pro,3,49.00,true,null,"Said: ""ship it"""
+5,"O'Brien, Tim",tim@example.com,2024-03-21,team,12,-20.00,false,0.1,Refunded in March
+6,Linus T.,linus@example.com,2024-04-02,pro,2,49.00,TRUE,,
+7,Barbara Liskov,barbara@example.com,2024-04-18,enterprise,500,1.2e3,true,25%,"Contract: 12 months,
+net 30,
+auto-renew"
+8,Dennis Ritchie,dennis@example.com,2024-05-09,free,1,0,false,NULL,""
+9,"Katherine Johnson",katherine@example.com,2024-05-30,team,8,+99.90,true,.05,"Uses the API a lot"
+10,Édsger Dijkstra,edsger@example.com,2024-06-11,pro,4,49.00,true,,"Prefers ""short"" and ""sweet"" reports"
+11,Ken Thompson,ken@example.com,2024-06-25,free,1,0,nil,,none
+12,Frances Allen,frances@example.com,2024-07-08,team,15,149.00,true,0.2,"Trial extended, see ticket #4411"
+13,Radia Perlman,radia@example.com,2024-07-22,pro,6,49.00,true,,"Routing, spanning trees, and ""hello"""
+14,Donald Knuth,don@example.com,2024-08-04,free,1,0,false,,Checks every invoice by hand
+15,"Lamport, Leslie",leslie@example.com,2024-08-19,team,30,249.00,true,0.1,"Needs
+a quorum
+before signing"
+16,Tim Berners-Lee,tim.bl@example.com,2024-09-01,enterprise,1000,2.5e3,true,30%,"Net 60, ""web scale"""
+17,Guido van Rossum,guido@example.com,2024-09-14,pro,3,49.00,true,,
+18,Bjarne Stroustrop,bjarne@example.com,2024-09-30,free,1,0,false,NULL,Typo in name reported
+19,"Anita Borg",anita@example.com,2024-10-12,team,18,-5.50,false,.25,"Credit note issued"
+20,Yukihiro Matsumoto,matz@example.com,2024-10-27,pro,4,49.00,TRUE,,"Likes ""happy"" defaults"
+21,Barbara Mcclintock,barbara.m@example.com,2024-11-05,free,1,0,nil,,none
+22,Rasmus Lerdorf,rasmus@example.com,2024-11-20,pro,2,49.00,true,0.05,"PHP, ""personal home page"""
+23,Larry Wall,larry@example.com,2024-12-02,team,9,99.00,true,,"Pays in cash, no invoice"
+24,Hedy Lamarr,hedy@example.com,2024-12-18,pro,5,49.00,false,,"Paused until January"
+25,Brian Kernighan,brian@example.com,2025-01-07,enterprise,250,1.8e3,true,15%,"See contract ""K&R-2025"""
+26,Ellen Ullman,ellen@example.com,2025-01-21,free,1,0,false,,
+27,James Gosling,james@example.com,2025-02-03,team,14,129.00,true,0.1,"Cancelled, then returned"
+28,Sophie Wilson,sophie@example.com,2025-02-17,pro,3,49.00,true,,"ARM, ""reduced"" invoice"
+29,Niklaus Wirth,niklaus@example.com,2025-03-04,free,1,0,null,,
+30,Evelyn Berezin,evelyn@example.com,2025-03-19,team,22,179.00,true,0.2,"Billing contact: ""accounts"""
+31,Vint Cerf,vint@example.com,2025-04-01,pro,6,49.00,true,,
+32,Jean Sammet,jean@example.com,2025-04-16,pro,2,49.00,false,0,"Moved to the team plan"
+33,Bram Moolenaar,bram@example.com,2025-05-05,free,1,0,false,,"Charity, ""vim"""
+34,Dame Wendy Hall,wendy@example.com,2025-05-21,enterprise,400,3e3,true,10%,"Annual,
+paid upfront"
+35,Joe Armstrong,joe@example.com,2025-06-03,team,11,99.00,true,,

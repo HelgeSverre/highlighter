@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Theme;
 
 use HelgeSverre\Highlighter\Exception\InvalidThemeException;
+use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\TokenKind;
 use NoDiscard;
 
@@ -20,32 +21,89 @@ use NoDiscard;
  */
 final class Theme
 {
+    /** Bracket pair colours for a theme that brings none: GitHub's, for dark and light backgrounds. */
+    private const array DARK_BRACKETS = ['#79c0ff', '#56d364', '#e3b341', '#ffa198', '#ff9bce', '#d2a8ff'];
+
+    private const array LIGHT_BRACKETS = ['#0969da', '#1a7f37', '#9a6700', '#cf222e', '#bf3989', '#8250df'];
+
     /**
-     * The complete stylesheet for this theme, recomputed on read:
+     * The complete stylesheet for this theme, recomputed on read. Every colour and
+     * spacing is a custom property declared on `:where(.hl-block)`, which has zero
+     * specificity, so a page restyles a block by setting a property on `.hl-block`
+     * without overriding a rule. `docs/block-anatomy.md` lists every property.
      *
-     *  - a container rule (`.hl-code`) carrying the background and base text color;
-     *  - one rule per distinct token style (kinds that share a style share a rule;
-     *    kinds that look like plain text get none, see {@see unstyledKinds()});
-     *  - the line-mode rules (gutter numbers, highlight/diff tints, dim);
-     *  - for a dual theme, the dark palette, activated per {@see $darkMode}.
+     *  - the custom properties: the palette, then chrome colours mixed from it;
+     *  - the block, scroll area and code;
+     *  - one rule per token kind the theme styles differently from plain text (the
+     *    others get no element, see {@see unstyledKinds()});
+     *  - the bracket pair depths, after the token rules so they win over punctuation;
+     *  - line mode: line numbers, line states (including a diff's file and hunk header
+     *    lines and inline changes), collapsible ranges, wrap mode, indent guides;
+     *  - the header;
+     *  - for a dual theme, the dark palette, activated per {@see $darkMode}: it
+     *    redefines the palette properties, and resets weight and slant where they differ.
      */
     public string $css {
         get {
             $p = $this->classPrefix;
             $skip = $this->unstyledKinds();
+            // The negative inline margin lets a tinted row reach the code's edges.
+            $bleed = "margin-inline:calc(-1*var(--{$p}code-padding-inline));padding-inline:var(--{$p}code-padding-inline)";
+            $hang = "var(--{$p}line-indent) + var(--{$p}hanging-indent)";
+            $gutter = "var(--{$p}gutter-width) + var(--{$p}gutter-gap)";
 
             $rules = [
-                ".{$p}code{background:{$this->background};" . self::declarations($this->plain(), []) . '}',
-                ".{$p}code>code{display:inline-block;min-width:100%}",
-                ...$this->tokenRules($this, null, $skip, ''),
-                // An empty line still needs a box, or its highlight/diff tint has no height.
+                ":where(.{$p}block,.{$p}inline){" . $this->palette($this, $skip) . self::chromeProperties($p) . '}',
+                ".{$p}block{margin:var(--{$p}block-margin);background:var(--{$p}block-background);color:var(--{$p}block-color)" . self::font($this->plain(), []) . '}',
+                ".{$p}block .{$p}scroll{margin:0}",
+                ".{$p}scroll{overflow-x:auto;tab-size:var(--{$p}scroll-tab-size)}",
+                // Inline code in prose shares the palette but none of the block's layout.
+                ".{$p}inline{background:var(--{$p}block-background);color:var(--{$p}block-color);padding:var(--{$p}inline-padding);border-radius:var(--{$p}inline-border-radius)}",
+                ".{$p}code{display:inline-block;box-sizing:border-box;min-width:100%;padding:var(--{$p}code-padding-block) var(--{$p}code-padding-inline)}",
+                ...$this->tokenRules($skip),
+                // After the token rules, so a bracket wins over a styled punctuation class.
+                ...$this->bracketRules(),
+                // An empty line still needs a box, or its tint has no height.
                 ".{$p}line:empty::after{content:\"\\200b\"}",
-                ".{$p}line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--{$p}gutter,3ch);margin-right:1em;text-align:right;opacity:.4;user-select:none;-webkit-user-select:none}",
-                ".{$p}highlight,.{$p}add,.{$p}del{display:inline-block;min-width:100%}",
-                ".{$p}highlight{background:rgba(127,127,127,.18)}",
-                ".{$p}add{background:rgba(46,160,67,.18)}",
-                ".{$p}del{background:rgba(248,81,73,.18)}",
-                ".{$p}dim{opacity:.45}",
+                ".{$p}line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--{$p}gutter-width);margin-inline-end:var(--{$p}gutter-gap);text-align:right;color:var(--{$p}line-number-color);user-select:none;-webkit-user-select:none}",
+                ".{$p}highlighted,.{$p}added,.{$p}removed,.{$p}file-header,.{$p}hunk-header,.{$p}line:target{display:inline-block;min-width:100%;{$bleed}}",
+                ".{$p}highlighted{background:var(--{$p}highlighted-background)}",
+                ".{$p}added{background:var(--{$p}added-background)}",
+                ".{$p}removed{background:var(--{$p}removed-background)}",
+                ".{$p}file-header{background:var(--{$p}file-header-background)}",
+                ".{$p}hunk-header{background:var(--{$p}hunk-header-background)}",
+                ".{$p}inline-change{border-radius:.2em}",
+                ".{$p}added .{$p}inline-change{background:var(--{$p}added-change-background)}",
+                ".{$p}removed .{$p}inline-change{background:var(--{$p}removed-change-background)}",
+                ".{$p}line:target{background:var(--{$p}targeted-background)}",
+                ".{$p}dimmed{opacity:var(--{$p}dimmed-opacity)}",
+                ".{$p}collapsible-summary{display:block;list-style:none;cursor:pointer;{$bleed};background:var(--{$p}collapsible-summary-background);color:var(--{$p}collapsible-summary-color);user-select:none;-webkit-user-select:none}",
+                ".{$p}collapsible-summary::-webkit-details-marker{display:none}",
+                // The label is generated, so it never becomes part of copied text.
+                ".{$p}collapsible-summary::before{content:\"\\25B8\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label)}",
+                ".{$p}collapsible[open]>.{$p}collapsible-summary::before{content:\"\\25BE\\A0\" attr(data-line-count) var(--{$p}collapsible-summary-label)}",
+                ".{$p}wrap{white-space:pre-wrap;overflow-wrap:anywhere}",
+                ".{$p}wrap>.{$p}code{display:block}",
+                // Inline blocks, not blocks: the newline between two block boxes would
+                // render as an empty row. Wrapped rows start past the line's own indent
+                // (set per line by the renderer) plus the hanging indent; a negative
+                // text-indent pulls the first row back to the start.
+                ".{$p}wrap .{$p}line{display:inline-block;box-sizing:border-box;width:calc(100% + 2*var(--{$p}code-padding-inline));margin-inline:calc(-1*var(--{$p}code-padding-inline));padding-inline:calc(var(--{$p}code-padding-inline) + {$hang}) var(--{$p}code-padding-inline);text-indent:calc(-1*({$hang}))}",
+                ".{$p}wrap .{$p}line[data-line]{padding-inline-start:calc(var(--{$p}code-padding-inline) + {$gutter} + {$hang});text-indent:calc(-1*({$gutter} + {$hang}))}",
+                ".{$p}wrap .{$p}line::before{text-indent:0}",
+                // One guide at the start of every indent unit. An inline block, so the
+                // background spans the full line height and adjacent lines' guides meet;
+                // its own text-indent is reset, since wrap mode's would shift it.
+                ".{$p}indent{display:inline-block;white-space:pre;text-indent:0;background:linear-gradient(to right,var(--{$p}indent-guide-color) var(--{$p}indent-guide-width),transparent 0) 0 0/calc(var(--{$p}indent-unit)*1ch) 100% repeat-x}",
+                ".{$p}header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--{$p}header-gap);padding:var(--{$p}header-padding);font-size:var(--{$p}header-font-size);background:var(--{$p}header-background);color:var(--{$p}header-color);border-bottom:1px solid var(--{$p}header-border-color)}",
+                ".{$p}language-badge,.{$p}toolbar{margin-inline-start:auto}",
+                ".{$p}language-badge+.{$p}toolbar{margin-inline-start:0}",
+                ".{$p}language-badge{color:var(--{$p}language-badge-color)}",
+                ".{$p}diff-stats{font-variant-numeric:tabular-nums}",
+                ".{$p}diff-stats-added{color:var(--{$p}inserted-color,{$this->style(TokenKind::Inserted)->color})}",
+                ".{$p}diff-stats-removed{color:var(--{$p}deleted-color,{$this->style(TokenKind::Deleted)->color})}",
+                ".{$p}toolbar{display:flex;gap:var(--{$p}toolbar-gap)}",
+                ".{$p}copy-button{font:inherit;cursor:pointer;padding:var(--{$p}copy-button-padding);background:var(--{$p}copy-button-background);color:var(--{$p}copy-button-color);border:1px solid var(--{$p}copy-button-border-color);border-radius:var(--{$p}copy-button-border-radius)}",
             ];
 
             $dark = $this->dark;
@@ -53,19 +111,21 @@ final class Theme
                 return implode("\n", $rules);
             }
 
-            $container = "background:{$dark->background};" . self::declarations($dark->plain(), [$this->plain()]);
+            $palette = $this->palette($dark, $skip);
+            $font = ltrim(self::font($dark->plain(), [$this->plain()]), ';');
             if ($this->darkMode === DarkMode::Media) {
-                $rules[] =
-                    "@media (prefers-color-scheme:dark){\n"
-                    . implode("\n", [
-                        ".{$p}code{{$container}}",
-                        ...$this->tokenRules($dark, $this, $skip, ''),
-                    ])
-                    . "\n}";
+                $block = [":where(.{$p}block,.{$p}inline){{$palette}}"];
+                if ($font !== '') {
+                    $block[] = ".{$p}block{{$font}}";
+                }
+                $rules[] = "@media (prefers-color-scheme:dark){\n" . implode("\n", [...$block, ...$this->darkFontRules($dark, $skip, '')]) . "\n}";
             } else {
-                // The toggle class works on an ancestor or on the container itself.
-                $rules[] = ".{$p}dark .{$p}code,.{$p}code.{$p}dark{{$container}}";
-                array_push($rules, ...$this->tokenRules($dark, $this, $skip, ".{$p}dark "));
+                // The dark class works on an ancestor or on the block itself.
+                $rules[] = ":where(.{$p}dark .{$p}block,.{$p}block.{$p}dark,.{$p}dark .{$p}inline,.{$p}inline.{$p}dark){{$palette}}";
+                if ($font !== '') {
+                    $rules[] = ".{$p}dark .{$p}block,.{$p}block.{$p}dark{{$font}}";
+                }
+                array_push($rules, ...$this->darkFontRules($dark, $skip, ".{$p}dark "));
             }
 
             return implode("\n", $rules);
@@ -77,9 +137,22 @@ final class Theme
     public readonly string $foreground;
 
     /**
+     * The bracket pair colour of each depth, always six: a theme given fewer repeats
+     * them in order. One given none gets a palette chosen for its background.
+     *
+     * @var list<string>
+     */
+    public readonly array $bracketColors;
+
+    /** The colour of a closing bracket with no opener. */
+    public readonly string $unmatchedBracketColor;
+
+    /**
      * @param StyleMap    $styles      keyed by {@see TokenKind::$value}
      * @param string      $classPrefix prepended to every CSS class this theme's stylesheet and renderer use
      * @param Theme|null  $dark        the dark palette of a dual theme; only its styles and colors are used
+     * @param list<string> $bracketColors one to six bracket pair colours, outermost depth first; [] for a default for the background
+     * @param string|null $unmatchedBracketColor null for a default for the background
      */
     public function __construct(
         public readonly string $name,
@@ -89,12 +162,30 @@ final class Theme
         public readonly string $classPrefix = 'hl-',
         public readonly ?Theme $dark = null,
         public readonly DarkMode $darkMode = DarkMode::Media,
+        array $bracketColors = [],
+        ?string $unmatchedBracketColor = null,
     ) {
         if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]*$/D', $classPrefix) !== 1) {
             throw InvalidThemeException::classPrefix($classPrefix);
         }
         $this->background = Style::hex($background);
         $this->foreground = Style::hex($foreground);
+
+        [$red, $green, $blue] = new Style($this->background)->rgb();
+        $dark = ((0.2126 * $red) + (0.7152 * $green) + (0.0722 * $blue)) < 128;
+        if ($bracketColors === []) {
+            $bracketColors = $dark ? self::DARK_BRACKETS : self::LIGHT_BRACKETS;
+        }
+        $count = count($bracketColors);
+        if (! array_is_list($bracketColors) || $count > RenderOptions::MAX_BRACKET_LEVELS) {
+            throw new InvalidThemeException('bracketColors takes a list of one to ' . RenderOptions::MAX_BRACKET_LEVELS . " colours, got {$count}.");
+        }
+        $colors = [];
+        for ($level = 0; $level < RenderOptions::MAX_BRACKET_LEVELS; $level++) {
+            $colors[] = Style::hex($bracketColors[$level % $count]);
+        }
+        $this->bracketColors = $colors;
+        $this->unmatchedBracketColor = Style::hex($unmatchedBracketColor ?? ($dark ? '#f85149' : '#cf222e'));
     }
 
     /** The style for a kind, falling back to the plain-text style. */
@@ -147,28 +238,157 @@ final class Theme
     #[NoDiscard]
     public function withClassPrefix(string $classPrefix): self
     {
-        return new self($this->name, $this->styles, $this->background, $this->foreground, $classPrefix, $this->dark, $this->darkMode);
+        return new self(
+            $this->name,
+            $this->styles,
+            $this->background,
+            $this->foreground,
+            $classPrefix,
+            $this->dark,
+            $this->darkMode,
+            $this->bracketColors,
+            $this->unmatchedBracketColor,
+        );
     }
 
     /**
-     * One rule per distinct declaration block, selectors grouped.
+     * The palette properties: block background and text colour, one colour per
+     * styled token kind, and the bracket pair colours.
      *
-     * @param Theme|null      $over  the palette these rules override (a dual theme's light side)
+     * @param list<TokenKind> $skip
+     */
+    private function palette(Theme $palette, array $skip): string
+    {
+        $p = $this->classPrefix;
+        $out = "--{$p}block-background:{$palette->background};--{$p}block-color:{$palette->plain()->color}";
+        foreach (TokenKind::cases() as $kind) {
+            if (in_array($kind, $skip, true)) {
+                continue;
+            }
+            $out .= ";--{$p}{$kind->value}-color:{$palette->style($kind)->color}";
+        }
+        foreach ($palette->bracketColors as $index => $color) {
+            $out .= ";--{$p}bracket-" . ($index + 1) . "-color:{$color}";
+        }
+
+        return $out . ";--{$p}bracket-unmatched-color:{$palette->unmatchedBracketColor}";
+    }
+
+    /**
+     * Chrome spacing and colours. The colours are mixed from the palette properties,
+     * so they follow a dark palette and a page's own block colours.
+     */
+    private static function chromeProperties(string $p): string
+    {
+        $mix = static fn (int $percent): string => "color-mix(in srgb,var(--{$p}block-color) {$percent}%,var(--{$p}block-background))";
+
+        return implode('', [
+            ";--{$p}block-margin:1em 0",
+            ";--{$p}code-padding-block:.75em",
+            ";--{$p}code-padding-inline:1em",
+            ";--{$p}inline-padding:.125em .375em",
+            ";--{$p}inline-border-radius:.25em",
+            ";--{$p}header-background:" . $mix(6),
+            ";--{$p}header-color:" . $mix(85),
+            ";--{$p}header-border-color:" . $mix(15),
+            ";--{$p}header-padding:.5em 1em",
+            ";--{$p}header-gap:.75em",
+            ";--{$p}header-font-size:.875em",
+            ";--{$p}language-badge-color:" . $mix(60),
+            ";--{$p}toolbar-gap:.5em",
+            ";--{$p}copy-button-background:transparent",
+            ";--{$p}copy-button-color:currentColor",
+            ";--{$p}copy-button-border-color:" . $mix(30),
+            ";--{$p}copy-button-padding:.125em .625em",
+            ";--{$p}copy-button-border-radius:.375em",
+            ";--{$p}gutter-width:3ch",
+            ";--{$p}gutter-gap:1em",
+            ";--{$p}line-number-color:" . $mix(40),
+            ";--{$p}highlighted-background:rgba(127,127,127,.18)",
+            ";--{$p}added-background:rgba(46,160,67,.18)",
+            ";--{$p}removed-background:rgba(248,81,73,.18)",
+            ";--{$p}added-change-background:rgba(46,160,67,.4)",
+            ";--{$p}removed-change-background:rgba(248,81,73,.4)",
+            ";--{$p}file-header-background:color-mix(in srgb,var(--{$p}block-color) 8%,transparent)",
+            ";--{$p}hunk-header-background:rgba(56,139,253,.15)",
+            ";--{$p}targeted-background:rgba(212,167,44,.25)",
+            ";--{$p}dimmed-opacity:.45",
+            ";--{$p}collapsible-summary-background:color-mix(in srgb,var(--{$p}block-color) 8%,transparent)",
+            ";--{$p}collapsible-summary-color:" . $mix(70),
+            ";--{$p}collapsible-summary-label:\" lines\"",
+            ";--{$p}hanging-indent:2ch",
+            ";--{$p}line-indent:0ch",
+            ";--{$p}scroll-tab-size:8",
+            ";--{$p}bracket-unmatched-decoration:underline wavy",
+            ";--{$p}indent-unit:4",
+            ";--{$p}indent-guide-color:" . $mix(15),
+            ";--{$p}indent-guide-width:1px",
+        ]);
+    }
+
+    /**
+     * One rule per styled kind. The colour falls back to this palette's own, so
+     * inner HTML from {@see \HelgeSverre\Highlighter\Highlighter::highlight()} keeps
+     * its colours even outside a block.
+     *
      * @param list<TokenKind> $skip
      * @return list<string>
      */
-    private function tokenRules(Theme $palette, ?Theme $over, array $skip, string $scope): array
+    private function tokenRules(array $skip): array
+    {
+        $p = $this->classPrefix;
+        $rules = [];
+        foreach (TokenKind::cases() as $kind) {
+            if (in_array($kind, $skip, true)) {
+                continue;
+            }
+            $style = $this->style($kind);
+            $rules[] = ".{$p}{$kind->value}{color:var(--{$p}{$kind->value}-color,{$style->color})" . self::font($style, [$this->plain()]) . '}';
+        }
+
+        return $rules;
+    }
+
+    /**
+     * One rule per bracket depth, and one for an unmatched closer. Like the token
+     * rules, the colour falls back to this palette's own.
+     *
+     * @return list<string>
+     */
+    private function bracketRules(): array
+    {
+        $p = $this->classPrefix;
+        $rules = [];
+        foreach ($this->bracketColors as $index => $color) {
+            $level = $index + 1;
+            $rules[] = ".{$p}bracket-{$level}{color:var(--{$p}bracket-{$level}-color,{$color})}";
+        }
+        $rules[] = ".{$p}bracket-unmatched{color:var(--{$p}bracket-unmatched-color,{$this->unmatchedBracketColor});text-decoration:var(--{$p}bracket-unmatched-decoration)}";
+
+        return $rules;
+    }
+
+    /**
+     * Weight and slant for the dark palette, only where they differ from the light
+     * rule they override; kinds that share declarations share a rule.
+     *
+     * @param list<TokenKind> $skip
+     * @return list<string>
+     */
+    private function darkFontRules(Theme $dark, array $skip, string $scope): array
     {
         $selectors = [];
         foreach (TokenKind::cases() as $kind) {
             if (in_array($kind, $skip, true)) {
                 continue;
             }
-            // A token inherits weight and slant from the container, and in a dark palette
-            // from the light rule it overrides: whatever those set and this style
-            // does not must be reset explicitly.
-            $inherited = $over === null ? [$palette->plain()] : [$palette->plain(), $over->plain(), $over->style($kind)];
-            $selectors[self::declarations($palette->style($kind), $inherited)][] = "{$scope}.{$this->classPrefix}{$kind->value}";
+            // A token inherits weight and slant from the block, and from the light
+            // rule it overrides: whatever those set and this style does not must be
+            // reset explicitly.
+            $font = self::font($dark->style($kind), [$dark->plain(), $this->plain(), $this->style($kind)]);
+            if ($font !== self::font($this->style($kind), [$this->plain()])) {
+                $selectors[ltrim($font, ';')][] = "{$scope}.{$this->classPrefix}{$kind->value}";
+            }
         }
 
         $rules = [];
@@ -179,10 +399,14 @@ final class Theme
         return $rules;
     }
 
-    /** @param list<Style> $inherited styles whose bold/italic would otherwise show through */
-    private static function declarations(Style $style, array $inherited): string
+    /**
+     * Weight and slant declarations, each led by `;`.
+     *
+     * @param list<Style> $inherited styles whose bold/italic would otherwise show through
+     */
+    private static function font(Style $style, array $inherited): string
     {
-        $out = "color:{$style->color}";
+        $out = '';
         if ($style->bold) {
             $out .= ';font-weight:bold';
         } elseif (array_any($inherited, static fn (Style $other): bool => $other->bold)) {

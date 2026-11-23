@@ -61,22 +61,23 @@ test('tokens() returns the stream as Token objects', function () {
 });
 
 test('block() wraps the output in a styled, labelled pre/code', function () {
-    expect(new Highlighter()->block('$x;', 'PHP'))->toBe('<pre class="hl-code" data-lang="php"><code><span class="hl-variable">$x</span>;</code></pre>');
+    expect(new Highlighter()->block('$x;', 'PHP'))->toBe('<pre class="hl-block hl-scroll" data-lang="php"><code class="hl-code"><span class="hl-variable">$x</span>;</code></pre>');
 });
 
 test('block() with options renders line mode', function () {
     expect(new Highlighter()->block("a\n\nb", 'js', new RenderOptions(lineNumbers: true, highlight: [3])))
         ->toBe(
-            '<pre class="hl-code" data-lang="js"><code><span class="hl-line" data-line="1">a</span>'
+            '<pre class="hl-block hl-scroll" data-lang="js"><code class="hl-code"><span class="hl-line" data-line="1">a</span>'
             . "\n"
             . '<span class="hl-line" data-line="2"></span>'
             . "\n"
-            . '<span class="hl-line hl-highlight" data-line="3">b</span></code></pre>',
+            . '<span class="hl-line hl-highlighted" data-line="3">b</span></code></pre>',
         );
 });
 
 test('block() always renders HTML, even on a terminal highlighter', function () {
-    expect(Highlighter::forTerminal()->block('$x;', 'php'))->toBe('<pre class="hl-code" data-lang="php"><code><span class="hl-variable">$x</span>;</code></pre>');
+    expect(Highlighter::forTerminal()->block('$x;', 'php'))
+        ->toBe('<pre class="hl-block hl-scroll" data-lang="php"><code class="hl-code"><span class="hl-variable">$x</span>;</code></pre>');
 });
 
 test('css() is the theme stylesheet and styleTag() wraps it', function () {
@@ -84,7 +85,7 @@ test('css() is the theme stylesheet and styleTag() wraps it', function () {
 
     expect($highlighter->css())
         ->toBe(Themes::classic()->css)
-        ->toContain('.hl-code{background:#fffdf7;color:#000000}')
+        ->toContain('--hl-block-background:#fffdf7;--hl-block-color:#000000;')
         ->and($highlighter->styleTag())
         ->toBe("<style>\n" . Themes::classic()->css . "\n</style>");
 });
@@ -155,9 +156,9 @@ test('forTerminal() keeps the given theme for css() and block()', function () {
     expect($highlighter->theme()->name)
         ->toBe('classic')
         ->and($highlighter->css())
-        ->toContain('.t-code{background:#fffdf7')
+        ->toContain(':where(.t-block,.t-inline){--t-block-background:#fffdf7')
         ->and($highlighter->block('1', 'json'))
-        ->toBe('<pre class="t-code" data-lang="json"><code><span class="t-number">1</span></code></pre>');
+        ->toBe('<pre class="t-block t-scroll" data-lang="json"><code class="t-code"><span class="t-number">1</span></code></pre>');
 });
 
 test('block() uses the theme renderer even when the default renderer is another span renderer', function () {
@@ -165,13 +166,13 @@ test('block() uses the theme renderer even when the default renderer is another 
     $highlighter = new Highlighter(theme: $theme, defaultRenderer: new SpanRenderer(null, new RenderOptions(lineNumbers: true)));
 
     expect($highlighter->block('[1]', 'json'))
-        ->toBe('<pre class="c-code" data-lang="json"><code>[<span class="c-number">1</span>]</code></pre>')
+        ->toBe('<pre class="c-block c-scroll" data-lang="json"><code class="c-code">[<span class="c-number">1</span>]</code></pre>')
         ->and($highlighter->highlight('1', 'json'))
         ->toBe('<span class="hl-line" data-line="1"><span class="hl-number">1</span></span>');
 });
 
 test('block() labels the block with the canonical language id, whatever alias was used', function () {
-    expect(new Highlighter()->block('1', 'JavaScript'))->toStartWith('<pre class="hl-code" data-lang="js"><code>');
+    expect(new Highlighter()->block('1', 'JavaScript'))->toStartWith('<pre class="hl-block hl-scroll" data-lang="js"><code class="hl-code">');
 });
 
 test('block() widens the gutter once line numbers pass three digits', function () {
@@ -179,22 +180,22 @@ test('block() widens the gutter once line numbers pass three digits', function (
     $highlighter = new Highlighter();
 
     expect($highlighter->block($code, 'json', new RenderOptions(lineNumbers: true)))
-        ->toStartWith('<pre class="hl-code" data-lang="json" style="--hl-gutter:4ch"><code>')
+        ->toStartWith('<pre class="hl-block hl-scroll" data-lang="json" style="--hl-gutter-width:4ch"><code class="hl-code">')
         ->and($highlighter->block("x\ny", 'json', new RenderOptions(lineNumbers: true, firstLine: 99_999)))
-        ->toStartWith('<pre class="hl-code" data-lang="json" style="--hl-gutter:6ch"><code>')
+        ->toStartWith('<pre class="hl-block hl-scroll" data-lang="json" style="--hl-gutter-width:6ch"><code class="hl-code">')
         ->and($highlighter->block($code, 'json', new RenderOptions()))
-        ->toStartWith('<pre class="hl-code" data-lang="json"><code>')
+        ->toStartWith('<pre class="hl-block hl-scroll" data-lang="json"><code class="hl-code">')
         ->and($highlighter->block('x', 'json', new RenderOptions(lineNumbers: true)))
-        ->toStartWith('<pre class="hl-code" data-lang="json"><code>')
+        ->toStartWith('<pre class="hl-block hl-scroll" data-lang="json"><code class="hl-code">')
         ->and($highlighter->css())
-        ->toContain('min-width:var(--hl-gutter,3ch)');
+        ->toContain('min-width:var(--hl-gutter-width)');
 });
 
 test('block() escapes the language name it puts in data-lang', function () {
     $registry = new LanguageRegistry();
     $registry->register('a"<b', new HelgeSverre\Highlighter\Grammar\JsonLexer());
 
-    expect(new Highlighter($registry)->block('1', 'A"<b'))->toStartWith('<pre class="hl-code" data-lang="a&quot;&lt;b"><code>');
+    expect(new Highlighter($registry)->block('1', 'A"<b'))->toStartWith('<pre class="hl-block hl-scroll" data-lang="a&quot;&lt;b"><code class="hl-code">');
 });
 
 test('highlight() opens the renderer first, so runs written to it earlier are not included', function () {

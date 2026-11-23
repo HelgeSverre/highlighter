@@ -1,0 +1,61 @@
+# Main site, redirects, and static asset caching.
+ServerRoot "/etc/apache2"
+Listen 80
+ServerTokens Prod
+TraceEnable Off
+Define SITE_ROOT /var/www/example
+
+LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+LoadModule setenvif_module /usr/lib/apache2/modules/mod_setenvif.so
+LoadModule alias_module /usr/lib/apache2/modules/mod_alias.so
+LoadModule rewrite_module /usr/lib/apache2/modules/mod_rewrite.so
+LoadModule headers_module /usr/lib/apache2/modules/mod_headers.so
+LoadModule expires_module /usr/lib/apache2/modules/mod_expires.so
+LogFormat "%h %l %u %t \"%r\" %>s %b" combined
+
+<VirtualHost *:80>
+    ServerName example.com
+    ServerAlias www.example.com
+    DocumentRoot "${SITE_ROOT}/public"
+    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog "${APACHE_LOG_DIR}/access.log" combined
+
+    <Directory "${SITE_ROOT}/public">
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+    RewriteRule ^/?(.*)$ https://%1/$1 [L,R=301]
+    RewriteRule ^/?old/(\d+)$ /new/$1 [QSA,L]
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization},E=!NO_AUTH]
+</VirtualHost>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/png "access plus 1 month"
+</IfModule>
+
+<FilesMatch "\.(ico|pdf|flv)$">
+    Header set Cache-Control "max-age=29030400, public"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set Strict-Transport-Security "max-age=31536000" \
+        env=HTTPS
+    Header set Content-Security-Policy "default-src 'self'; \
+        img-src 'self' data:; frame-ancestors 'none'"
+    Header set X-Request-Id "%{UNIQUE_ID}e"
+</IfModule>
+
+KeepAlive On
+MaxKeepAliveRequests 100
+Timeout 60
+SetEnvIf Request_URI "^/health$" quiet
+ErrorDocument 404 /errors/404.html
+Redirect permanent /blog https://blog.example.com

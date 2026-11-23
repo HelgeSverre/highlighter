@@ -1,0 +1,70 @@
+// Order service API.
+syntax = "proto3";
+
+package shop.orders.v1;
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/descriptor.proto";
+import public "google/protobuf/duration.proto";
+
+option java_package = "com.example.shop.orders";
+
+/* A customer's order,
+   with its line items. */
+message Order {
+  reserved 4, 9 to 11;
+  reserved "legacy_total", "notes";
+
+  string id = 1;
+  Customer customer = 2;
+  repeated LineItem items = 3;
+  Status status = 5 [deprecated = true];
+  optional string coupon = 6;
+  map<string, string> labels = 7;
+  google.protobuf.Timestamp created_at = 8;
+
+  oneof payment {
+    CardPayment card = 12;
+    string invoice_ref = 13;
+  }
+
+  message LineItem {
+    string sku = 1;
+    int32 quantity = 2;
+    double unit_price = 3;
+    }
+
+  enum Status {
+    option allow_alias = true;
+    STATUS_UNSPECIFIED = 0;
+    STATUS_PAID = 1;
+    STATUS_SHIPPED = 2 [deprecated = true];
+    STATUS_DONE = 2;
+  }
+}
+
+message Customer {
+  string name = 1;
+  int64 balance = 3;
+}
+
+message CardPayment {
+  string last_four = 1;
+}
+
+message GetOrderRequest { string id = 1; }
+message WatchRequest { string customer_name = 1; }
+message LineItemChunk { bytes data = 1; }
+message UploadSummary { fixed64 total = 1; }
+
+extend google.protobuf.MessageOptions {
+  optional string audit_label = 50001;
+}
+
+service OrderService {
+  rpc GetOrder(GetOrderRequest) returns (Order);
+  rpc WatchOrders(WatchRequest) returns (stream Order);
+  rpc Upload(stream LineItemChunk) returns (UploadSummary) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}

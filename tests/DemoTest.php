@@ -51,8 +51,8 @@ test('the page loads with a highlighted PHP example, the theme stylesheet and ev
     expect($errors)
         ->toBe('')
         ->and($body)
-        ->toContain('<pre class="hl-code" data-lang="php">')
-        ->toContain('<style id="theme-css">.hl-code{')
+        ->toContain('<pre class="hl-block hl-scroll" data-lang="php"><code class="hl-code">')
+        ->toContain('<style id="theme-css">:where(.hl-block,.hl-inline){')
         ->toContain('<span class="hl-keyword">');
     foreach (new Highlighter()->languages()->ids() as $id) {
         expect($body)->toContain('<option value="' . $id . '"');
@@ -82,6 +82,19 @@ test('a live update highlights the posted code with the chosen renderer and them
         ->toBe(new Highlighter(theme: HelgeSverre\Highlighter\Theme\Themes::classic())->css())
         ->and(json_decode($json['emitted'], true))
         ->toContain(['kind' => 'property', 'text' => '"a"']);
+});
+
+test('bracket pairs and indent guides are switched on by their checkboxes', function () {
+    $plain = demo_update(['lang' => 'json', 'code' => "{\n    \"a\": [1]\n}"]);
+    $both = demo_update(['lang' => 'json', 'code' => "{\n    \"a\": [1]\n}", 'brackets' => '1', 'guides' => '1']);
+
+    expect($plain['display'])
+        ->not->toContain('hl-bracket-')
+        ->not->toContain('hl-indent')->and($both['display'])->toContain(
+            '<span class="hl-bracket-1">{</span>',
+            '<span class="hl-bracket-2">[</span>',
+            '<span class="hl-indent">    </span>',
+        );
 });
 
 test('the ANSI renderer is handed to the terminal byte for byte, with a readable copy alongside', function () {

@@ -51,7 +51,35 @@ test('languages resolve by id, alias and file extension, case-insensitively', fu
         ->and(array_map($registry->detect(...), ['Dockerfile', 'docker/Dockerfile.dev', 'Makefile', 'GNUmakefile', '.env', '.env.local', 'Gemfile', 'go.mod', 'env.php']))
         ->toBe(['dockerfile', 'dockerfile', 'makefile', 'makefile', 'env', 'env', 'ruby', null, 'php'])
         ->and(array_map($registry->detect(...), ['a.kt', 'a.hpp', 'a.cs', 'a.tf', 'a.vue', 'a.patch', 'build.mk', 'Cargo.toml', '.editorconfig']))
-        ->toBe(['kotlin', 'cpp', 'csharp', 'hcl', 'html', 'diff', 'makefile', 'toml', 'ini'])
+        ->toBe(['kotlin', 'cpp', 'csharp', 'hcl', 'vue', 'diff', 'makefile', 'toml', 'ini'])
+        ->and(array_map($registry->detect(...), [
+            'App.svelte',
+            'index.astro',
+            'post.mdx',
+            'tsconfig.jsonc',
+            'a.tsv',
+            'mix.exs',
+            'build.zig.zon',
+            'Main.hs',
+            'plot.R',
+            '.Rprofile',
+            'run.ps1',
+            'api.proto',
+        ]))
+        ->toBe(['svelte', 'astro', 'mdx', 'json5', 'tsv', 'elixir', 'zig', 'haskell', 'r', 'r', 'powershell', 'protobuf'])
+        // a whole file name beats its extension
+        ->and(array_map($registry->detect(...), [
+            'nginx.conf',
+            '/etc/apache2/apache2.conf',
+            'httpd.conf',
+            'tsconfig.json',
+            '.eslintrc.json',
+            '.babelrc',
+            'my.conf',
+            'package.json',
+            '.htaccess',
+        ]))
+        ->toBe(['nginx', 'apache', 'apache', 'json5', 'json5', 'json5', 'ini', 'json', 'apache'])
         ->and($registry->detect('notes.FSX'))
         ->toBe('fsharp')
         ->and($registry->detect('/a/b/index.d.ts'))
@@ -91,7 +119,30 @@ test('re-registering an id replaces its grammar for every alias', function () {
     $registry->register('js', grammar_of(TokenKind::Comment));
     $highlighter = new Highlighter($registry);
 
-    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(37);
+    expect($highlighter->highlight('x', 'javascript'))->toBe('<span class="hl-comment">x</span>')->and($registry->ids())->toHaveCount(57);
+});
+
+test('diff-<language> is a diff read in that language, for every language but diff itself', function () {
+    $registry = new LanguageRegistry();
+
+    expect($registry->tryGet('diff-php'))
+        ->toBeInstanceOf(HelgeSverre\Highlighter\Grammar\DiffLexer::class)
+        ->and($registry->tryGet('DIFF-JavaScript'))
+        ->toBeInstanceOf(HelgeSverre\Highlighter\Grammar\DiffLexer::class)
+        ->and($registry->tryGet('diff-nope'))
+        ->toBeNull()
+        ->and($registry->tryGet('diff-diff'))
+        ->toBeNull()
+        ->and($registry->tryGet('diff-patch'))
+        ->toBeNull()
+        ->and($registry->has('diff-php'))
+        ->toBeTrue()
+        ->and($registry->has('diff-nope'))
+        ->toBeFalse()
+        ->and($registry->idOf('diff-javascript'))
+        ->toBe('diff-js')
+        ->and($registry->ids())
+        ->not->toContain('diff-php');
 });
 
 test('registering a name that was an alias makes it a language of its own', function () {

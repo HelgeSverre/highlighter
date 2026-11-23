@@ -8,8 +8,16 @@ use InvalidArgumentException;
 
 /**
  * Thrown when {@see \HelgeSverre\Highlighter\Renderer\RenderOptions} is given a
- * line number that cannot exist: a first line below 1, or a list entry that is not
- * a positive whole number.
+ * value it cannot render:
+ *
+ * - a first line below 1;
+ * - an entry of a line list (`highlight`, `add`, `remove`, `focus`, `collapse`) that
+ *   is not a positive whole number or numeric string;
+ * - a collapsible range that is not `[from, to]` or `'from-to'`, that runs
+ *   backwards, or that overlaps another range;
+ * - a line anchor prefix that is not a letter or underscore followed by letters,
+ *   digits, `_`, `:`, `.` or `-`;
+ * - a bracket level count outside 1 to 6, or a tab size outside 1 to 16.
  */
 final class InvalidRenderOptionsException extends InvalidArgumentException implements HighlighterException
 {

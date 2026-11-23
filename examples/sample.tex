@@ -1,0 +1,72 @@
+% Lecture notes on damped oscillators
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{verbatim}
+\usepackage{hyperref}
+
+\newcommand{\dd}[1]{\,\mathrm{d}#1}
+\newcommand{\pair}[2]{\langle #1, #2 \rangle}
+\def\half#1{\frac{#1}{2}}
+
+\title{Damped Oscillators \& Their Energy}
+\author{A.\ Student}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+A mass on a spring loses energy at a rate of 5\% per cycle.~See
+Section~\ref{sec:model} and \cite[p.~12]{landau76, goldstein80}.
+Inline math such as $x(t) = A e^{-\gamma t} \cos(\omega t)$ sits in the
+text, and the shorthand \verb|\half{x}| is a macro defined above.
+The regimes form the set \{under, critical, over\}.
+Measured runs are listed at \url{https://example.org/~lab/runs%202024.csv}, and
+\href{https://en.wikipedia.org/wiki/Damping#Damped_sine_wave}{the damping article}
+derives the same result.
+
+\section{The model}
+\label{sec:model}
+
+The equation of motion reads
+\begin{equation}
+  m \ddot{x} + c \dot{x} + k x = 0, \qquad x_0 = 1.5
+  \label{eq:motion}
+\end{equation}
+and the energy follows from Equation~\eqref{eq:motion}:
+\[
+  E(t) = \half{1} k A^2 e^{-2\gamma t} \quad\text{for all $t \geq 0$}.
+\]
+Display math with double dollars also works:
+$$ \int_0^\infty e^{-2\gamma t} \dd{t} = \frac{1}{2\gamma} $$
+and \(\omega^2 = \omega_0^2 - \gamma^2\) gives the damped frequency.
+
+\begin{tabular}{lcr}
+  Mass & Spring & Damping \\
+  1.0 & 4.0 & 0.2 \\
+  2.5 & 4.0 & 0.5 \\
+\end{tabular}
+
+\begin{align}
+  a &= b + c \\
+  d &= e
+\end{align}
+
+\begin{lstlisting}[language=Python]
+def energy(t, a=1.0, g=0.1):
+    return 0.5 * a**2 * math.exp(-2 * g * t)  # 100% literal
+\end{lstlisting}
+
+\begin{verbatim}
+\section{Not a command} $x$ & 100%
+\end{verbatim}
+
+\begin{comment}
+Draft remarks that do not appear in the output.
+\end{comment}
+
+\bibliographystyle{plain}
+\end{document}
