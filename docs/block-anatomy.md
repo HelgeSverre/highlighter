@@ -88,6 +88,39 @@ Two modes decide which parts exist:
 - **Flat mode**, the default: the code holds tokens directly. There are no lines, so line states, line numbers, line anchors, collapsible ranges and wrap mode do not exist.
 - **Line mode**: any `RenderOptions` turns it on. Every source line becomes a line element, and the options add the rest.
 
+## Token kinds
+
+Every token carries one kind. Its class is `hl-` and the kind, and its colour is the custom property `--hl-` and the kind and `-color`.
+
+| Kind                  | Marks                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `keyword`             | reserved words: `if`, `return`, `class`                                                                               |
+| `type`                | type names: `int`, `String`, a declared class                                                                         |
+| `function`            | a function or method where it is called: `add(1, 2)`, `items.map(…)`, and built-in functions                          |
+| `function-definition` | the name a function or method is given where it is defined: `add` in `function add(`, `def add`, `fn add`, `func add` |
+| `parameter`           | a name a definition's parameter list introduces, not its type or default: `a` in `fn add(a: i32 = 1)`                 |
+| `variable`            | variables: `$total`, `@items`; named and keyword arguments in a call                                                  |
+| `string`              | string literals                                                                                                       |
+| `string-escape`       | escape sequences inside strings: `\n`                                                                                 |
+| `number`              | numbers                                                                                                               |
+| `comment`             | comments                                                                                                              |
+| `doc-comment`         | documentation comments: `/** … */`, `///`                                                                             |
+| `operator`            | operators                                                                                                             |
+| `punctuation`         | brackets, commas, semicolons                                                                                          |
+| `tag`                 | markup tag names, CSS selectors                                                                                       |
+| `attr-name`           | markup attribute names                                                                                                |
+| `attr-value`          | markup attribute values                                                                                               |
+| `property`            | members, fields and keys: `point.x`, `{ x: 0 }`                                                                       |
+| `constant`            | constants: `true`, `null`, `MAX_SIZE`                                                                                 |
+| `annotation`          | decorators, attributes, labels: `@Override`, `#[derive]`                                                              |
+| `inserted`            | added lines of a diff                                                                                                 |
+| `deleted`             | removed lines of a diff                                                                                               |
+| `diff-header`         | a diff's file header text other than the path                                                                         |
+| `diff-path`           | the path in a diff's file header                                                                                      |
+| `diff-range`          | the line ranges of a hunk header                                                                                      |
+
+A definition and a call are separate kinds so a theme can tell them apart; the built-in GitHub themes colour both the same purple, as GitHub does, and `classic` sets a definition in bold. Parameters are orange in the GitHub themes and the colour of variables in `classic`. A theme that gives no style to `function-definition` uses its `function` style, and one with no `parameter` style uses its `variable` style. Which languages mark definitions and parameters, and how far, is listed in [Adding a language](adding-a-language.md#definitions-and-parameters).
+
 ## Options that create each part
 
 | `RenderOptions` argument        | Creates                                                                                       |

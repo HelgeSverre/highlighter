@@ -55,7 +55,7 @@ test('shell tokenizes', function (string $code, string $expected) {
     ],
     'function definitions in all three spellings, a subshell body and a call' => [
         "greet() { echo hi; }\nfunction deploy { run; }\nfunction old () { :; }\nf() ( cd /; ls )\ngreet world",
-        'function:greet | punctuation:( | punctuation:) | keyword:{ | function:echo | operator:; | keyword:} | keyword:function | function:deploy | keyword:{ | function:run | operator:; | keyword:} | keyword:function | function:old | punctuation:( | punctuation:) | keyword:{ | function:: | operator:; | keyword:} | function:f | punctuation:( | punctuation:) | punctuation:( | function:cd | operator:; | function:ls | punctuation:) | function:greet',
+        'function-definition:greet | punctuation:( | punctuation:) | keyword:{ | function:echo | operator:; | keyword:} | keyword:function | function-definition:deploy | keyword:{ | function:run | operator:; | keyword:} | keyword:function | function-definition:old | punctuation:( | punctuation:) | keyword:{ | function:: | operator:; | keyword:} | function-definition:f | punctuation:( | punctuation:) | punctuation:( | function:cd | operator:; | function:ls | punctuation:) | function:greet',
     ],
     'options are properties; a word of digits is a number' => [
         'ls -la --color=auto --sort size -- -1 - 42 3.5 a1',
@@ -88,6 +88,14 @@ test('shell tokenizes', function (string $code, string $expected) {
     'a subshell, and a comment inside backticks that ends at the backtick' => [
         '(cd /tmp && ls) > out; x=`ls # c` y',
         'punctuation:( | function:cd | operator:&& | function:ls | punctuation:) | operator:> | operator:; | variable:x | operator:= | punctuation:` | function:ls | comment:# c | punctuation:` | function:y',
+    ],
+    'a definition may space its parentheses; a call with arguments in parentheses is not one' => [
+        "f ( ) { :; }\ng (x)",
+        'function-definition:f | punctuation:( | punctuation:) | keyword:{ | function:: | operator:; | keyword:} | function:g | punctuation:( | punctuation:)',
+    ],
+    'a name after function is a definition even inside a command substitution' => [
+        'x=$(function inner { :; })',
+        'variable:x | operator:= | punctuation:$( | keyword:function | function-definition:inner | keyword:{ | function:: | operator:; | keyword:} | punctuation:)',
     ],
     'broken input: unterminated double-quoted string' => [
         "echo \"abc \$x\nfi",
@@ -124,6 +132,42 @@ test('shell emits every byte once, plain runs included', function () {
         'plain:f',
     ]);
 });
+
+test('shell scales linearly on unfinished function definitions', function (string $unit) {
+    $lexer = new HelgeSverre\Highlighter\Grammar\ShellLexer();
+    $discard = new class implements HelgeSverre\Highlighter\Renderer\Renderer {
+        public function open(): void {}
+
+        public function write(HelgeSverre\Highlighter\TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+
+    // Best of three, so a busy machine does not turn into a false alarm.
+    $time = static function (string $input) use ($lexer, $discard): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $start = hrtime(true);
+            $lexer->tokenize($input, $discard);
+            $best = min($best, (hrtime(true) - $start) / 1e6);
+        }
+
+        return $best;
+    };
+
+    // 4x the input: linear work takes ~4x the time, quadratic ~16x.
+    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan(max(1.0, $small * 10), "{$small} ms at 8 KB, {$large} ms at 32 KB");
+})->with([
+    'names before an open parenthesis' => ['f ( '],
+    'function keywords' => ['function '],
+    'definitions' => ["f() {\n"],
+]);
 
 test('shell stops opening constructs past the nesting limit and stays lossless', function (string $unit) {
     $code = str_repeat($unit, 500) . ' echo done';

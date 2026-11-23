@@ -55,7 +55,7 @@ test('zig tokenizes', function (string $code, string $expected) {
 })->with([
     'declarations: keywords, function names, parameter and field names, types' => [
         'pub fn add(a: u8, b: u8) u8 { return a + b; }',
-        'keyword:pub | keyword:fn | function:add | punctuation:( | property:a | operator:: | type:u8 | punctuation:, | property:b | operator:: | type:u8 | punctuation:) | type:u8 | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:}',
+        'keyword:pub | keyword:fn | function-definition:add | punctuation:( | parameter:a | operator:: | type:u8 | punctuation:, | parameter:b | operator:: | type:u8 | punctuation:) | type:u8 | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:}',
     ],
     'control flow and error keywords' => [
         'defer x.deinit(); errdefer y(); const v = try f() catch 0 orelse 1;',
@@ -67,7 +67,7 @@ test('zig tokenizes', function (string $code, string $expected) {
     ],
     'primitive types, arbitrary-width integers and anytype' => [
         'var a: u8 = 0; var e: bool = true; fn g(x: anytype) u21 { return @as(i7, 0); }',
-        'keyword:var | property:a | operator:: | type:u8 | operator:= | number:0 | punctuation:; | keyword:var | property:e | operator:: | type:bool | operator:= | constant:true | punctuation:; | keyword:fn | function:g | punctuation:( | property:x | operator:: | type:anytype | punctuation:) | type:u21 | punctuation:{ | keyword:return | function:@as | punctuation:( | type:i7 | punctuation:, | number:0 | punctuation:) | punctuation:; | punctuation:}',
+        'keyword:var | property:a | operator:: | type:u8 | operator:= | number:0 | punctuation:; | keyword:var | property:e | operator:: | type:bool | operator:= | constant:true | punctuation:; | keyword:fn | function-definition:g | punctuation:( | parameter:x | operator:: | type:anytype | punctuation:) | type:u21 | punctuation:{ | keyword:return | function:@as | punctuation:( | type:i7 | punctuation:, | number:0 | punctuation:) | punctuation:; | punctuation:}',
     ],
     'integer types up to 128 bits; wider widths and look-alike names are not types' => [
         'var a: u128 = 0; var b: i0 = 0; var c: u129 = 0; const u8x = 1; const my_u8 = 2;',
@@ -133,7 +133,7 @@ x',
     ],
     'error sets, error values and error unions' => [
         'const E = error{ A, B }; return error.A; fn f() E!void {} fn g() !void {}',
-        'keyword:const | type:E | operator:= | keyword:error | punctuation:{ | type:A | punctuation:, | type:B | punctuation:} | punctuation:; | keyword:return | keyword:error | punctuation:. | type:A | punctuation:; | keyword:fn | function:f | punctuation:( | punctuation:) | type:E | operator:! | type:void | punctuation:{ | punctuation:} | keyword:fn | function:g | punctuation:( | punctuation:) | operator:! | type:void | punctuation:{ | punctuation:}',
+        'keyword:const | type:E | operator:= | keyword:error | punctuation:{ | type:A | punctuation:, | type:B | punctuation:} | punctuation:; | keyword:return | keyword:error | punctuation:. | type:A | punctuation:; | keyword:fn | function-definition:f | punctuation:( | punctuation:) | type:E | operator:! | type:void | punctuation:{ | punctuation:} | keyword:fn | function-definition:g | punctuation:( | punctuation:) | operator:! | type:void | punctuation:{ | punctuation:}',
     ],
     'capitalized names are types, including short and all-capital ones; snake case names are not' => [
         'const Point = struct { x: i32 }; const T2 = packed struct(u32) { a: u16 }; const UUID = 1; const IO = 2; const max_n = 3;',
@@ -159,6 +159,19 @@ const t = 1;',
     'an unterminated multiline string runs to the end of the input' => [
         '\\\\open',
         'string:\\\\open',
+    ],
+]);
+
+test('definitions, calls and parameters are told apart', function (string $code, string $expected) {
+    expect(zig_tokens($code))->toBe($expected);
+})->with([
+    'comptime and typed parameters, and a call' => [
+        'pub fn add(comptime T: type, a: T, b: T) T { return add(T, a, b); }',
+        'keyword:pub | keyword:fn | function-definition:add | punctuation:( | keyword:comptime | parameter:T | operator:: | type:type | punctuation:, | parameter:a | operator:: | type:T | punctuation:, | parameter:b | operator:: | type:T | punctuation:) | type:T | punctuation:{ | keyword:return | function:add | punctuation:( | type:T | punctuation:, | punctuation:, | punctuation:) | punctuation:; | punctuation:}',
+    ],
+    'a function type names no parameters' => [
+        'const F = *const fn (i32) void;',
+        'keyword:const | type:F | operator:= | operator:* | keyword:const | keyword:fn | punctuation:( | type:i32 | punctuation:) | type:void | punctuation:;',
     ],
 ]);
 

@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use HelgeSverre\Highlighter\Grammar\PhpLexer;
+use HelgeSverre\Highlighter\Renderer\Renderer;
+use HelgeSverre\Highlighter\TokenKind;
+
 test('php tokenizes', function (string $code, string $expected) {
     expect(tokens('php', $code))->toBe($expected);
 })->with([
     'keywords, types and variables' => [
         '<?php function f(int $a): ?string { return $a; }',
-        'annotation:<?php  | keyword:function | function:f | punctuation:( | type:int | variable:$a | punctuation:) | operator:: | operator:? | type:string | punctuation:{ | keyword:return | variable:$a | punctuation:; | punctuation:}',
+        'annotation:<?php  | keyword:function | function-definition:f | punctuation:( | type:int | parameter:$a | punctuation:) | operator:: | operator:? | type:string | punctuation:{ | keyword:return | variable:$a | punctuation:; | punctuation:}',
     ],
     'a bare snippet needs no open tag, and none is emitted' => ['$total = 1 + 2.5;', 'variable:$total | operator:= | number:1 | operator:+ | number:2.5 | punctuation:;'],
     'comments and doc comments' => [
@@ -66,8 +70,77 @@ test('php tokenizes', function (string $code, string $expected) {
     ],
     'constants: capitals with an underscore, and capitals after a double colon; an enum case and a class in capitals are types' => [
         '<?php echo PHP_EOL, E_ALL & ~E_NOTICE, self::MAX_LEN, Suit::Hearts, DEBUG, PDO::FETCH_ASSOC; function f(PDO $p) {}',
-        'annotation:<?php  | keyword:echo | constant:PHP_EOL | punctuation:, | constant:E_ALL | operator:& | operator:~ | constant:E_NOTICE | punctuation:, | type:self | operator::: | constant:MAX_LEN | punctuation:, | type:Suit | operator::: | type:Hearts | punctuation:, | type:DEBUG | punctuation:, | type:PDO | operator::: | constant:FETCH_ASSOC | punctuation:; | keyword:function | function:f | punctuation:( | type:PDO | variable:$p | punctuation:) | punctuation:{ | punctuation:}',
+        'annotation:<?php  | keyword:echo | constant:PHP_EOL | punctuation:, | constant:E_ALL | operator:& | operator:~ | constant:E_NOTICE | punctuation:, | type:self | operator::: | constant:MAX_LEN | punctuation:, | type:Suit | operator::: | type:Hearts | punctuation:, | type:DEBUG | punctuation:, | type:PDO | operator::: | constant:FETCH_ASSOC | punctuation:; | keyword:function | function-definition:f | punctuation:( | type:PDO | parameter:$p | punctuation:) | punctuation:{ | punctuation:}',
     ],
+]);
+
+test('php marks where a function is defined and the parameters it takes', function (string $code, string $expected) {
+    expect(tokens('php', $code))->toBe($expected);
+})->with([
+    'a function: typed, defaulted, by-reference and variadic parameters' => [
+        '<?php function add(int $a, ?Foo &$b = null, string ...$rest): int { return add($a, $b); }',
+        'annotation:<?php  | keyword:function | function-definition:add | punctuation:( | type:int | parameter:$a | punctuation:, | operator:? | type:Foo | operator:& | parameter:$b | operator:= | constant:null | punctuation:, | type:string | operator:... | parameter:$rest | punctuation:) | operator:: | type:int | punctuation:{ | keyword:return | function:add | punctuation:( | variable:$a | punctuation:, | variable:$b | punctuation:) | punctuation:; | punctuation:}',
+    ],
+    'a method named like a keyword' => [
+        '<?php class A { public static function list(array $items = [1, 2]) {} }',
+        'annotation:<?php  | keyword:class | type:A | punctuation:{ | keyword:public | keyword:static | keyword:function | function-definition:list | punctuation:( | keyword:array | parameter:$items | operator:= | punctuation:[ | number:1 | punctuation:, | number:2 | punctuation:] | punctuation:) | punctuation:{ | punctuation:} | punctuation:}',
+    ],
+    'promoted constructor parameters, attributes and a string default' => [
+        '<?php class P { public function __construct(private readonly int $x = 0, #[Sensitive] string $p = "a{$q}") {} }',
+        'annotation:<?php  | keyword:class | type:P | punctuation:{ | keyword:public | keyword:function | function-definition:__construct | punctuation:( | keyword:private | keyword:readonly | type:int | parameter:$x | operator:= | number:0 | punctuation:, | annotation:#[ | type:Sensitive | punctuation:] | type:string | parameter:$p | operator:= | string:" | string:a | punctuation:{ | variable:$q | punctuation:} | string:" | punctuation:) | punctuation:{ | punctuation:} | punctuation:}',
+    ],
+    'a reference-returning method' => [
+        '<?php function &ref(array &$a) {}',
+        'annotation:<?php  | keyword:function | operator:& | function-definition:ref | punctuation:( | keyword:array | operator:& | parameter:$a | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'closures and arrow functions; captured variables are not parameters' => [
+        '<?php $f = function ($a, $b = PHP_EOL) use ($c) { return $a; }; $g = fn(int $x): int => $x + $y; $h = static fn($v) => $v;',
+        'annotation:<?php  | variable:$f | operator:= | keyword:function | punctuation:( | parameter:$a | punctuation:, | parameter:$b | operator:= | constant:PHP_EOL | punctuation:) | keyword:use | punctuation:( | variable:$c | punctuation:) | punctuation:{ | keyword:return | variable:$a | punctuation:; | punctuation:} | punctuation:; | variable:$g | operator:= | keyword:fn | punctuation:( | type:int | parameter:$x | punctuation:) | operator:: | type:int | operator:=> | variable:$x | operator:+ | variable:$y | punctuation:; | variable:$h | operator:= | keyword:static | keyword:fn | punctuation:( | parameter:$v | punctuation:) | operator:=> | variable:$v | punctuation:;',
+    ],
+    'a default that calls or builds holds no parameters' => [
+        '<?php function f($a = new Foo($b), $c = [$d, $e]) {}',
+        'annotation:<?php  | keyword:function | function-definition:f | punctuation:( | parameter:$a | operator:= | keyword:new | type:Foo | punctuation:( | variable:$b | punctuation:) | punctuation:, | parameter:$c | operator:= | punctuation:[ | variable:$d | punctuation:, | variable:$e | punctuation:] | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'an imported function is no definition' => [
+        '<?php use function App\\helper; helper($z);',
+        'annotation:<?php  | keyword:use | keyword:function | punctuation:; | function:helper | punctuation:( | variable:$z | punctuation:) | punctuation:;',
+    ],
+    'a bare snippet' => [
+        'function greet(string $name): string { return "Hi $name"; }',
+        'keyword:function | function-definition:greet | punctuation:( | type:string | parameter:$name | punctuation:) | operator:: | type:string | punctuation:{ | keyword:return | string:" | string:Hi  | variable:$name | string:" | punctuation:; | punctuation:}',
+    ],
+]);
+
+test('parameter lists that never close or nest deeply stay linear', function (string $unit) {
+    $lexer = new PhpLexer();
+    $discard = new class implements Renderer {
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    $time = static function (string $code) use ($lexer, $discard): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $start = hrtime(true);
+            $lexer->tokenize($code, $discard);
+            $best = min($best, hrtime(true) - $start);
+        }
+
+        return $best;
+    };
+    $small = $time('<?php ' . str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time('<?php ' . str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan($small * 10);
+})->with([
+    'unclosed definitions' => ['function f('],
+    'unclosed lists' => ['function f($a = ['],
+    'arrow functions in defaults' => ['fn($a = fn($b) => '],
 ]);
 
 test('a bare short tag is never a tag, whatever short_open_tag says', function (string $code) {

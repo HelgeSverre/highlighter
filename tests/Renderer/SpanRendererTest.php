@@ -333,3 +333,21 @@ test('line mode: an inline change wraps the runs inside it, and a change left op
         ->and(new SpanRenderer()->drawsLineStates())
         ->toBeFalse();
 });
+
+test('a definition and a parameter get their own classes, which the stylesheet styles', function () {
+    $theme = Themes::githubDark();
+    $html = render(new SpanRenderer($theme), [
+        [K::Keyword,            'def'],
+        [K::Plain,              ' '],
+        [K::FunctionDefinition, 'f'],
+        [K::Plain,              '('],
+        [K::Parameter,          'x'],
+        [K::Plain,              ')'],
+    ]);
+
+    expect($html)
+        ->toBe('<span class="hl-keyword">def</span> <span class="hl-function-definition">f</span>(<span class="hl-parameter">x</span>)')
+        ->and($theme->css)
+        ->toContain('.hl-function-definition{color:var(--hl-function-definition-color,#d2a8ff)}')
+        ->toContain('.hl-parameter{color:var(--hl-parameter-color,#ffa657)}');
+});

@@ -34,7 +34,7 @@ test('a diff in a language reads its files in their own colours, with line state
 
     expect($block)
         ->toContain(
-            '<span class="hl-line hl-hunk-header" data-line="1"><span class="hl-diff-range">@@ -1 +1 @@</span> <span class="hl-keyword">function</span> <span class="hl-function">f</span>()</span>',
+            '<span class="hl-line hl-hunk-header" data-line="1"><span class="hl-diff-range">@@ -1 +1 @@</span> <span class="hl-keyword">function</span> <span class="hl-function-definition">f</span>()</span>',
         )
         ->toContain(
             '<span class="hl-line hl-removed" data-line="2"><span class="hl-deleted">-</span>    <span class="hl-keyword">return</span> <span class="hl-variable">$a</span> <span class="hl-operator">+</span> <span class="hl-inline-change"><span class="hl-number">1</span></span>;</span>',

@@ -17,8 +17,13 @@ use HelgeSverre\Highlighter\TokenKind;
  *     so `-->` and `|--` are operators;
  *   - a quote is a character literal only when a character (or escape) and a closing
  *     quote follow; primes inside names (`foldl'`) belong to the name;
- *   - `name :: Type` makes the name a function, but only outside brackets; inside
- *     braces it is a record field, inside parentheses a plain annotation;
+ *   - `name :: Type` makes the name a function definition, but only outside brackets;
+ *     inside braces it is a record field, inside parentheses a plain annotation;
+ *   - a line that starts with a name and reaches a lone `=` (or a guard `|`) through
+ *     nothing but patterns is an equation: the name is a definition and the names in
+ *     its argument patterns are parameters, as are those between a lambda's `\` and
+ *     its arrow. A binding without arguments is a definition only at the left margin,
+ *     where it is a top-level value; inside `let` and `where` it is a local variable;
  *   - `qualified`, `as` and `hiding` are keywords only inside an import declaration;
  *   - qualifiers (`Data.Map.`) and constructors are types.
  *
@@ -66,6 +71,9 @@ final class HaskellLexer implements Grammar
     /** `(<+>) ::` */
     private const string SIGNATURE_OPERATOR = '/\G\(([!#$%&*+.\/<=>?@\\\\^|~:-]+)\)[ \t]*::(?![!#$%&*+.\/<=>?@\\\\^|~:-])/';
 
+    /** How far past a name after `let` or `where` the look for its `=` goes. */
+    private const int MAX_BINDING = 256;
+
     /** Every printable ASCII byte starts some token; the rest is plain. */
     private const string PRINTABLE = '!"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~';
 
@@ -87,6 +95,9 @@ final class HaskellLexer implements Grammar
         $stack = []; // open brackets, innermost last
         $listEnd = 0; // end of the `a, b ::` list being written
         $noPragmaEnd = false; // no `#-}` anywhere after some point, so none after a later one either
+        $parametersEnd = 0; // end of the left-hand side of the equation being written
+        $bindingNext = false; // the last token was `let` or `where`, so a binding may start here
+        $lambda = -1; // the bracket depth of the lambda head being written, or -1
 
         while ($pos < $len) {
             $b = $code[$pos];
@@ -110,6 +121,8 @@ final class HaskellLexer implements Grammar
 
             $wasLineStart = $lineStart;
             $lineStart = false;
+            $binding = $bindingNext;
+            $bindingNext = false;
             $next = $code[$pos + 1] ?? '';
 
             if ($b === '{' && $next === '-') {
@@ -174,6 +187,11 @@ final class HaskellLexer implements Grammar
                     $stack[] = $b;
                 } elseif ($b === ')' || $b === ']' || $b === '}') {
                     array_pop($stack);
+                    if (count($stack) < $lambda) {
+                        $lambda = -1;
+                    }
+                } elseif (count($stack) === $lambda) {
+                    $lambda = -1;
                 }
 
                 $out->write(TokenKind::Punctuation, $b);
@@ -203,7 +221,14 @@ final class HaskellLexer implements Grammar
                     continue;
                 }
 
-                $out->write(TokenKind::Operator, substr($code, $pos, $run));
+                $operator = substr($code, $pos, $run);
+                if ($operator === '\\') {
+                    $lambda = count($stack);
+                } elseif (count($stack) === $lambda && $operator !== '@' && $operator !== '~' && $operator !== '!') {
+                    $lambda = -1;
+                }
+
+                $out->write(TokenKind::Operator, $operator);
                 $pos += $run;
 
                 continue;
@@ -225,22 +250,40 @@ final class HaskellLexer implements Grammar
                     $inImport = true;
                 }
 
+                $bindingNext = $word === 'let' || $word === 'where';
+                $lambda = -1;
                 $out->write(TokenKind::Keyword, $word);
             } elseif ($inImport && (self::IMPORT_WORDS[$word] ?? false)) {
                 $out->write(TokenKind::Keyword, $word);
+            } elseif ($pos < $parametersEnd || $lambda >= 0) {
+                // In a record pattern `P{field = x}` the field is matched and only `x` is bound.
+                $equals = $after + strspn($code, " \t", $after);
+                $field = end($stack) === '{' && ($code[$equals] ?? '') === '=' && ! str_contains(self::SYMBOLS, $code[$equals + 1] ?? ' ');
+                $out->write($field ? TokenKind::Property : TokenKind::Parameter, $word);
             } else {
                 $kind = TokenKind::Plain;
                 $top = $stack === [] ? '' : $stack[array_key_last($stack)];
                 if ($top === '' || $top === '{') {
                     $colons = $after + strspn($code, " \t", $after);
                     if (($code[$colons] ?? '') === ':' && ($code[$colons + 1] ?? '') === ':' && ! str_contains(self::SYMBOLS, $code[$colons + 2] ?? ' ')) {
-                        $kind = $top === '{' ? TokenKind::Property : TokenKind::Function;
+                        $kind = $top === '{' ? TokenKind::Property : TokenKind::FunctionDefinition;
                     } elseif ($top === '' && ($code[$colons] ?? '') === ',') {
                         if ($pos < $listEnd) {
-                            $kind = TokenKind::Function;
+                            $kind = TokenKind::FunctionDefinition;
                         } elseif ($wasLineStart && preg_match(self::SIGNATURE_LIST, $code, $m, 0, $after) === 1) {
-                            $kind = TokenKind::Function;
+                            $kind = TokenKind::FunctionDefinition;
                             $listEnd = $after + strlen($m[0]);
+                        }
+                    }
+                }
+
+                if ($kind === TokenKind::Plain && ($wasLineStart || $binding) && $top === '') {
+                    // After `let` and `where` the look may start many times on one line, so it is cut short there.
+                    [$end, $arguments] = $this->equation($code, $after, $wasLineStart ? $len : min($len, $after + self::MAX_BINDING));
+                    if ($end > 0) {
+                        $parametersEnd = $end;
+                        if ($arguments || $pos === 0 || $code[$pos - 1] === "\n") {
+                            $kind = TokenKind::FunctionDefinition;
                         }
                     }
                 }
@@ -260,10 +303,125 @@ final class HaskellLexer implements Grammar
         }
 
         $out->write(TokenKind::Punctuation, '(');
-        $out->write(TokenKind::Function, $m[1]);
+        $out->write(TokenKind::FunctionDefinition, $m[1]);
         $out->write(TokenKind::Punctuation, ')');
 
         return $pos + strlen($m[1]) + 2;
+    }
+
+    /**
+     * Where the left-hand side of the equation whose name ends at $at ends: at its lone `=`
+     * or guard `|`, or at the line break before an indented line that starts with one. 0
+     * when the rest of the line (up to $len) is not made of argument patterns. Also whether
+     * there are any. The look never leaves the line, and runs only for a name that starts
+     * one or follows `let` or `where`.
+     *
+     * @return array{int, bool}
+     */
+    private function equation(string $code, int $at, int $len): array
+    {
+        $depth = 0;
+        $arguments = false;
+        $i = $at;
+
+        while ($i < $len) {
+            $i += strspn($code, " \t", $i);
+            if ($i >= $len) {
+                return [0, false];
+            }
+
+            $c = $code[$i];
+
+            if ($c === "\n" || $c === "\r") {
+                $next = $i + ($c === "\r" && ($code[$i + 1] ?? '') === "\n" ? 2 : 1);
+                $indent = strspn($code, " \t", $next);
+                $mark = $next + $indent;
+                $continued = $indent > 0 && $depth === 0 && in_array($code[$mark] ?? '', ['=', '|'], true) && ! str_contains(self::SYMBOLS, $code[$mark + 1] ?? ' ');
+
+                return $continued ? [$i, $arguments] : [0, false];
+            }
+
+            if (str_contains($this->ident, $c)) {
+                $i += strspn($code, $this->ident, $i);
+                $arguments = true;
+
+                continue;
+            }
+
+            if ($c === '(' || $c === '[' || $c === '{') {
+                $depth++;
+                $arguments = true;
+                $i++;
+
+                continue;
+            }
+
+            if ($c === ')' || $c === ']' || $c === '}') {
+                if (--$depth < 0) {
+                    return [0, false];
+                }
+                $i++;
+
+                continue;
+            }
+
+            if ($c === '"') {
+                $j = $i + 1;
+                while (true) {
+                    $j += strcspn($code, "\"\\\n", $j);
+                    $q = $code[$j] ?? "\n";
+                    if ($q === "\n") {
+                        return [0, false];
+                    }
+                    $j += $q === '\\' ? 2 : 1;
+                    if ($q === '"') {
+                        break;
+                    }
+                }
+                $i = $j;
+                $arguments = true;
+
+                continue;
+            }
+
+            if ($c === "'") {
+                $close = $i + 2 + strcspn($code, "'\n", $i + 2, 8);
+                if (($code[$close] ?? '') !== "'") {
+                    return [0, false];
+                }
+                $i = $close + 1;
+                $arguments = true;
+
+                continue;
+            }
+
+            if (($c === ',' || $c === ';') && $depth > 0) {
+                $i++;
+
+                continue;
+            }
+
+            if (! str_contains(self::SYMBOLS, $c)) {
+                return [0, false];
+            }
+
+            $run = strspn($code, self::SYMBOLS, $i);
+            $symbol = substr($code, $i, $run);
+            if (strspn($symbol, '-') === $run && $run >= 2) {
+                return [0, false];
+            }
+            if ($depth === 0) {
+                if ($symbol === '=' || $symbol === '|') {
+                    return [$i, $arguments];
+                }
+                if ($symbol !== '@' && $symbol !== '~' && $symbol !== '!') {
+                    return [0, false];
+                }
+            }
+            $i += $run;
+        }
+
+        return [0, false];
     }
 
     /**

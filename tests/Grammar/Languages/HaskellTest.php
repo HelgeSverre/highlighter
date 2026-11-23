@@ -70,7 +70,7 @@ test('haskell tokenizes', function (string $code, string $expected) {
     ],
     'qualified, as and hiding are keywords only on import lines' => [
         "import qualified Data.Map as M\nimport Prelude hiding (lookup)\nas = qualified + hiding",
-        'keyword:import | keyword:qualified | type:Data.Map | keyword:as | type:M | keyword:import | type:Prelude | keyword:hiding | punctuation:( | punctuation:) | operator:= | operator:+',
+        'keyword:import | keyword:qualified | type:Data.Map | keyword:as | type:M | keyword:import | type:Prelude | keyword:hiding | punctuation:( | punctuation:) | function-definition:as | operator:= | operator:+',
     ],
     'an import ends at the next line that starts in column zero' => [
         "import A\n  as B\nas x",
@@ -78,7 +78,7 @@ test('haskell tokenizes', function (string $code, string $expected) {
     ],
     'a line comment' => [
         'x = 1 -- one',
-        'operator:= | number:1 | comment:-- one',
+        'function-definition:x | operator:= | number:1 | comment:-- one',
     ],
     'a comment of only dashes, and one at the end of input' => [
         "---\n--",
@@ -126,7 +126,7 @@ test('haskell tokenizes', function (string $code, string $expected) {
     ],
     'a string stops at a line break' => [
         "\"open\nx = 1",
-        'string:"open | operator:= | number:1',
+        'string:"open | function-definition:x | operator:= | number:1',
     ],
     'a backslash that ends a string is an escape of its own' => [
         '"a\\',
@@ -138,7 +138,7 @@ test('haskell tokenizes', function (string $code, string $expected) {
     ],
     'primes belong to names' => [
         "foldl' f x' = x'' + 1",
-        'operator:= | operator:+ | number:1',
+        "function-definition:foldl' | parameter:f | parameter:x' | operator:= | operator:+ | number:1",
     ],
     'a prime in front of a constructor is not a character' => [
         "'Just 'a 'x",
@@ -178,27 +178,27 @@ test('haskell tokenizes', function (string $code, string $expected) {
     ],
     'a signature makes the name a function' => [
         'main :: IO ()',
-        'function:main | operator::: | type:IO | punctuation:( | punctuation:)',
+        'function-definition:main | operator::: | type:IO | punctuation:( | punctuation:)',
     ],
     'a signature with a prime and one with no space before the colons' => [
         "go' ::Int\nf::Int",
-        "function:go' | operator::: | type:Int | function:f | operator::: | type:Int",
+        "function-definition:go' | operator::: | type:Int | function-definition:f | operator::: | type:Int",
     ],
     'a signature in an indented block' => [
         "  where\n    helper :: Int -> Int",
-        'keyword:where | function:helper | operator::: | type:Int | operator:-> | type:Int',
+        'keyword:where | function-definition:helper | operator::: | type:Int | operator:-> | type:Int',
     ],
     'several names share a signature' => [
         'a, b, c :: Int',
-        'function:a | punctuation:, | function:b | punctuation:, | function:c | operator::: | type:Int',
+        'function-definition:a | punctuation:, | function-definition:b | punctuation:, | function-definition:c | operator::: | type:Int',
     ],
     'a list of names with no signature is not one' => [
         "xs = a, b\na, b = c",
-        'operator:= | punctuation:, | punctuation:, | operator:=',
+        'function-definition:xs | operator:= | punctuation:, | punctuation:, | operator:=',
     ],
     'an operator signature' => [
         '(<+>) :: A -> A',
-        'punctuation:( | function:<+> | punctuation:) | operator::: | type:A | operator:-> | type:A',
+        'punctuation:( | function-definition:<+> | punctuation:) | operator::: | type:A | operator:-> | type:A',
     ],
     'an operator in parentheses with no signature is plain' => [
         '(<+>) a b',
@@ -216,9 +216,74 @@ test('haskell tokenizes', function (string $code, string $expected) {
         'x ::: y',
         'operator::::',
     ],
-    'a name that is only used is plain' => [
+    'a binding at the left margin is a definition, and the names it uses are plain' => [
         'main = putStrLn greeting',
-        'operator:=',
+        'function-definition:main | operator:=',
+    ],
+]);
+
+test('equations and lambdas bind parameters', function (string $code, string $expected) {
+    expect(haskell_tokens($code))->toBe($expected);
+})->with([
+    'the arguments of an equation are parameters, the right-hand side is not' => [
+        'add x y = x + y',
+        'function-definition:add | parameter:x | parameter:y | operator:= | operator:+',
+    ],
+    'patterns bind the names inside them, constructors stay types' => [
+        "go acc (x:xs) = go acc xs\nget (Just v) [] = v",
+        'function-definition:go | parameter:acc | punctuation:( | parameter:x | operator:: | parameter:xs | punctuation:) | operator:= | function-definition:get | punctuation:( | type:Just | parameter:v | punctuation:) | punctuation:[ | punctuation:] | operator:=',
+    ],
+    'as, lazy and bang patterns, a wildcard and a tuple' => [
+        'f all@(x:_) !y ~(a, b) = x',
+        'function-definition:f | parameter:all | operator:@ | punctuation:( | parameter:x | operator:: | parameter:_ | punctuation:) | operator:! | parameter:y | operator:~ | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:=',
+    ],
+    'a record pattern binds its field values' => [
+        'name P{pname = n} = n',
+        'function-definition:name | type:P | punctuation:{ | property:pname | operator:= | parameter:n | punctuation:} | operator:=',
+    ],
+    'literal patterns are not parameters' => [
+        "f \"a=b\" 'x' 0 = 1",
+        "function-definition:f | string:\"a=b\" | string:'x' | number:0 | operator:= | number:1",
+    ],
+    'a guard on the same line ends the arguments' => [
+        'sign n | n < 0 = -1',
+        'function-definition:sign | parameter:n | operator:| | operator:< | number:0 | operator:= | operator:- | number:1',
+    ],
+    'guards on the following lines' => [
+        "abs' n\n  | n < 0 = negate n\n  | otherwise = n",
+        "function-definition:abs' | parameter:n | operator:| | operator:< | number:0 | operator:= | operator:| | operator:=",
+    ],
+    'a local function in where and let is a definition, a local value is not' => [
+        "f = g 1\n  where g n = n\n        total = 2\nh = let k a = a in k",
+        'function-definition:f | operator:= | number:1 | keyword:where | function-definition:g | parameter:n | operator:= | operator:= | number:2 | function-definition:h | operator:= | keyword:let | function-definition:k | parameter:a | operator:= | keyword:in',
+    ],
+    'a statement in a do block is not an equation' => [
+        "main = do\n  x <- getLine\n  print (f x)\n  let y = 1\n  pure y",
+        'function-definition:main | operator:= | keyword:do | operator:<- | punctuation:( | punctuation:) | keyword:let | operator:= | number:1',
+    ],
+    'a comparison is not an equation' => [
+        'x == y',
+        'operator:==',
+    ],
+    'an infix definition is not read' => [
+        'a `op` b = a',
+        'operator:`op` | operator:=',
+    ],
+    'the arguments of a lambda are parameters up to the arrow' => [
+        'map (\\x y -> x + y) xs',
+        'punctuation:( | operator:\\ | parameter:x | parameter:y | operator:-> | operator:+ | punctuation:)',
+    ],
+    'a lambda may take patterns' => [
+        'foldr (\\(a, _) acc -> a) 0',
+        'punctuation:( | operator:\\ | punctuation:( | parameter:a | punctuation:, | parameter:_ | punctuation:) | parameter:acc | operator:-> | punctuation:) | number:0',
+    ],
+    'a lambda case has no parameters' => [
+        '\\case Just x -> x',
+        'operator:\\ | keyword:case | type:Just | operator:->',
+    ],
+    'a double backslash is an operator, not a lambda' => [
+        'xs \\\\ ys',
+        'operator:\\\\',
     ],
 ]);
 
@@ -239,9 +304,9 @@ test('the sample colours its constructs', function () {
         ->toContain('keyword:qualified | type:Data.Map.Strict | keyword:as')
         ->toContain('comment:{- A stock maps item names to counts.')
         ->toContain('property:itemName')
-        ->toContain('function:restock')
-        ->toContain('function:total | punctuation:, | function:count')
-        ->toContain('punctuation:( | function:<+> | punctuation:)')
+        ->toContain('function-definition:restock')
+        ->toContain('function-definition:total | punctuation:, | function-definition:count')
+        ->toContain('punctuation:( | function-definition:<+> | punctuation:)')
         ->toContain('operator:-->')
         ->toContain("string:'x'")
         ->toContain('string-escape:\\x41')
@@ -353,6 +418,11 @@ test('adversarial input scales linearly', function (string $unit) {
     'operator signatures that never match' => ["(<+>)\n"],
     'name lists that never reach the colons' => ["a, b, c\n"],
     'one long name list' => ['a, '],
+    'equation heads that never reach an equals sign' => ['f a (b '],
+    'equation heads, a line each' => ["f x (y\n"],
+    'let bindings that never reach an equals sign' => ['let a '],
+    'lambda openers' => ['\\x '],
+    'lambdas in parentheses that never reach the arrow' => ['(\\x '],
     'qualified names' => ['A.'],
     'dashes' => ['-'],
     'symbols' => ['<'],

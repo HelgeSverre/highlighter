@@ -414,7 +414,7 @@ final class NixLexer implements Grammar
                             $this->emit(TokenKind::Plain, substr($m[0], 0, $gap));
                         }
                         $isArg = $this->followsPatternOrPrecedesIt($code, $pos + strlen($m[0]));
-                        $this->emit($isArg ? TokenKind::Variable : TokenKind::Plain, $m[1]);
+                        $this->emit($isArg ? TokenKind::Parameter : TokenKind::Plain, $m[1]);
                         $pos += strlen($m[0]);
                     }
                     break;
@@ -466,7 +466,7 @@ final class NixLexer implements Grammar
         if ($expectParam && $pos < $patternEnd) {
             preg_match(self::CHAIN, $code, $m, 0, $pos);
             $name = $m[0];
-            $this->emit(TokenKind::Variable, $name);
+            $this->emit(TokenKind::Parameter, $name);
             $expectParam = false;
 
             return $pos + strlen($name);
@@ -517,7 +517,7 @@ final class NixLexer implements Grammar
 
             $after = $code[$end + strspn($code, " \t\r\n", $end)] ?? '';
             if ($after === '@' || $after === ':' && ($next !== ':' || ! $this->uriFollows($code, $end + 1))) {
-                $this->emit(TokenKind::Variable, $chain);
+                $this->emit(TokenKind::Parameter, $chain);
 
                 return $end;
             }

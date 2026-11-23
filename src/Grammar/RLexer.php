@@ -20,6 +20,10 @@ use HelgeSverre\Highlighter\TokenKind;
  *     matching bracket, the same number of dashes and the quote;
  *   - a name after `$` or `@` is a member, a name directly before `=` inside a call's
  *     parentheses is an argument name, and `\(x)` opens a lambda;
+ *   - the names in the parentheses of `function(…)` and `\(…)` are parameters (their
+ *     defaults are not), and a name that `<-`, `<<-` or `=` binds to such a function is
+ *     a definition. `obj$f <- function()` and `f = function()` as a call's argument stay
+ *     a member and an argument name: what they define is not a name in scope;
  *   - backticks quote any name: `my var`.
  *
  * Single pass; every byte is emitted once. A failed lookahead is bounded: `%…%` looks at
@@ -101,6 +105,7 @@ final class RLexer implements Grammar
         $prev = ' '; // '(' or ',' when the last token was one, else any other byte
         $member = false; // the last token was `$` or `@`
         $callable = false; // the last token can be called: a function name, `)`, `]`, `function`, `\`
+        $defines = false; // the last token was `function` or `\`, so `(` opens a parameter list
 
         $emit = static function (TokenKind $kind, int $from, int $to) use ($out, $code, &$plain): void {
             if ($from > $plain) {
@@ -123,6 +128,8 @@ final class RLexer implements Grammar
             $member = false;
             $wasCallable = $callable;
             $callable = false;
+            $wasDefines = $defines;
+            $defines = false;
 
             if ($b === '#') {
                 $end = $i + strcspn($code, "\n", $i);
@@ -165,7 +172,9 @@ final class RLexer implements Grammar
                 }
                 $j = min($j, $n);
                 $kind = $wasMember ? TokenKind::Property : TokenKind::Variable;
-                if ($this->calledAt($code, $n, $j)) {
+                if (! $wasMember && $this->definesFunction($code, $n, $j)) {
+                    $kind = TokenKind::FunctionDefinition;
+                } elseif ($this->calledAt($code, $n, $j)) {
                     $kind = TokenKind::Function;
                     $callable = true;
                 }
@@ -191,19 +200,19 @@ final class RLexer implements Grammar
                 $word = substr($code, $i, $end - $i);
                 $after = $end + strspn($code, " \t", $end);
                 $kind = null;
+                $bracket = $brackets === [] ? '' : $brackets[array_key_last($brackets)];
                 if ($wasMember) {
                     $kind = ($code[$after] ?? '') === '(' ? TokenKind::Function : TokenKind::Property;
-                } elseif (
-                    ($brackets === [] ? '' : $brackets[array_key_last($brackets)]) === 'f'
-                    && ($prev === '(' || $prev === ',')
-                    && ($code[$after] ?? '') === '='
-                    && ($code[$after + 1] ?? '') !== '='
-                ) {
+                } elseif ($bracket === 'p' && ($prev === '(' || $prev === ',')) {
+                    $kind = TokenKind::Parameter;
+                } elseif ($bracket === 'f' && ($prev === '(' || $prev === ',') && ($code[$after] ?? '') === '=' && ($code[$after + 1] ?? '') !== '=') {
                     $kind = TokenKind::Property;
                 } elseif (array_key_exists($word, self::KEYWORDS)) {
                     $kind = TokenKind::Keyword;
                 } elseif (array_key_exists($word, self::CONSTANTS)) {
                     $kind = TokenKind::Constant;
+                } elseif ($this->definesFunction($code, $n, $end)) {
+                    $kind = TokenKind::FunctionDefinition;
                 } elseif (($code[$after] ?? '') === '(') {
                     $kind = TokenKind::Function;
                 } elseif ($word === '...' || preg_match('/^\.\.[0-9]+$/', $word) === 1) {
@@ -212,6 +221,7 @@ final class RLexer implements Grammar
                 if ($kind !== null) {
                     $emit($kind, $i, $end);
                     $callable = $kind === TokenKind::Function || $word === 'function';
+                    $defines = $word === 'function' && $kind === TokenKind::Keyword;
                 }
                 $i = $end;
                 $prev = ' ';
@@ -237,6 +247,7 @@ final class RLexer implements Grammar
             if ($b === '\\' && ($code[$i + 1] ?? '') === '(') {
                 $emit(TokenKind::Keyword, $i, $i + 1);
                 $callable = true;
+                $defines = true;
                 $i++;
                 $prev = ' ';
 
@@ -263,7 +274,11 @@ final class RLexer implements Grammar
             if (str_contains(self::PUNCTUATION, $b)) {
                 $emit(TokenKind::Punctuation, $i, $i + 1);
                 if ($b === '(') {
-                    $brackets[] = $wasCallable ? 'f' : '(';
+                    $brackets[] = match (true) {
+                        $wasDefines => 'p',
+                        $wasCallable => 'f',
+                        default => '(',
+                    };
                 } elseif ($b === '[' || $b === '{') {
                     $brackets[] = $b;
                 } elseif ($b !== ',' && $b !== ';') {
@@ -283,6 +298,32 @@ final class RLexer implements Grammar
         if ($plain < $n) {
             $out->write(TokenKind::Plain, substr($code, $plain));
         }
+    }
+
+    /**
+     * Whether the name that ends at $pos is bound to a function: `<-`, `<<-` or `=` (not
+     * `==`), then `function` or `\(`, with blanks between and a line break after the arrow.
+     * The look covers only the blanks after the name, so it costs what the name does.
+     */
+    private function definesFunction(string $code, int $n, int $pos): bool
+    {
+        $pos += strspn($code, " \t", $pos);
+        if (($code[$pos] ?? '') === '=' && ($code[$pos + 1] ?? '') !== '=') {
+            $pos++;
+        } elseif (substr_compare($code, '<-', $pos, 2) === 0) {
+            $pos += 2;
+        } elseif (substr_compare($code, '<<-', $pos, 3) === 0) {
+            $pos += 3;
+        } else {
+            return false;
+        }
+
+        $pos += strspn($code, " \t\r\n", $pos);
+        if (($code[$pos] ?? '') === '\\') {
+            return ($code[$pos + 1] ?? '') === '(';
+        }
+
+        return substr_compare($code, 'function', $pos, 8) === 0 && (($pos + 8) >= $n || strspn($code, $this->nameBytes, $pos + 8, 1) === 0);
     }
 
     private function calledAt(string $code, int $n, int $pos): bool

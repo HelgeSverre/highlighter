@@ -16,7 +16,8 @@ First public version.
 - File names are detected as well as extensions: `Dockerfile`, `Dockerfile.dev`, `Makefile`, `.env.local`, `.htaccess`, `.Rprofile`. A whole file name can be registered ahead of its extension: `nginx.conf` is nginx, `httpd.conf` is Apache, and `tsconfig.json`, `jsconfig.json`, `.eslintrc.json` and `.babelrc` are JSON with comments.
 - Strings are read, not just delimited: escape sequences are their own token, and interpolations are highlighted as code in JavaScript template literals, Python f-strings, Kotlin, Dart, Swift, C#, Ruby, HCL, Scala (`s"…"`, `f"…"`, `sql"""…"""`), Elixir, Nix and PowerShell strings, and Ruby and HCL heredocs.
 - Beyond keywords: properties (`point.x`, `$order->amount`), field, parameter and key names (`x: number`), named and keyword arguments, decorators, CSS selectors and custom properties, Python soft keywords (`match`, `case`), Go declared types and keyed fields, Rust attributes, Rust and Zig doc comments (`///`, `//!`), Zig labels and `@"quoted identifiers"`, PHP constants, SQL tables, aliases and columns, shell `case` patterns.
-- New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`. `GrammarConfig` gained `interpolatorPrefixes`, `backtickNames`, `blockCalls`, `lineDocComments`, `colonLabels` and `quotedIdentifiers`.
+- Definitions are told from calls, and parameters from what surrounds them: token kinds `function-definition` (the name a function or method is given where it is defined) and `parameter` (a name a parameter list introduces, not its type or default). PHP, JavaScript, TypeScript, JSX, Python, Go, Rust, Kotlin, Swift, Scala, Zig, Lua, Ruby, Elixir, Haskell, R, PowerShell, Nix and Sema mark both, Protocol Buffers and Bash definitions only; arrow functions, Python lambdas and Ruby and Rust blocks name parameters too. `docs/adding-a-language.md` lists what each language marks and its limits.
+- New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`. `GrammarConfig` gained `interpolatorPrefixes`, `backtickNames`, `blockCalls`, `lineDocComments`, `colonLabels`, `quotedIdentifiers`, `parameterNames`, `arrowParameters`, `lambdaKeywords` and `pipeParameters`; the name after a `functionDeclarators` keyword is now a `function-definition`.
 
 ### Rendering
 
@@ -26,6 +27,7 @@ First public version.
 - In line mode a diff marks its own lines (added, removed, file header, hunk header), wraps the words that changed between paired lines in `hl-inline-change`, and can show `+N -M` in the header. A renderer can take part through the `DiffRenderer` interface.
 - Every colour and spacing in the stylesheet is a custom property declared at zero specificity, on the block and on inline code (`hl-inline`), so a page restyles a block by setting properties. The dark palette of a dual theme redefines the same properties.
 - Themes: `github-dark`, `github-light`, `classic` and `auto` (light and dark by `prefers-color-scheme` or a class). Each has six bracket colours and an unmatched-bracket colour; a custom `Theme` takes `bracketColors` and `unmatchedBracketColor`.
+- The GitHub themes colour a definition the purple of a call and a parameter orange, as GitHub does; `classic` sets a definition in bold and a parameter in the colour of its variables. A theme without a style for `function-definition` uses its `function` style, and one without a `parameter` style its `variable` style (`TokenKind::fallback()`), so themes written before keep colouring definitions.
 
 ### Framework bridges
 
@@ -33,6 +35,11 @@ First public version.
 - Laravel: an auto-discovered service provider with `@highlight … @endhighlight`, `<x-highlight>`, `@highlightStyles`, a config file and publishable stylesheets. The bodies are literal code, never compiled by Blade.
 - Twig: `Bridge\Twig\HighlighterExtension` with the `highlight` filter, the `{% highlight %}` tag and `highlight_css()`; it also serves Craft CMS.
 - Symfony: `Bridge\Symfony\HighlighterBundle` registers the highlighter, the shared `CodeBlocks` service and the Twig extension.
+- Statamic: an auto-discovered service provider adds the `{{ highlight }}` tag (pairs with literal bodies, `{{ highlight:php }}`, `{{ highlight:styles }}`) and the `highlight` modifier, highlights fenced code in Statamic's Markdown and Bard code blocks, and reads Code fields' modes. It uses the Laravel config, whose new `statamic` key switches the Markdown and Bard parts off. The Laravel provider also binds the CommonMark extension, for `Str::markdown()` and other converters.
+- Latte: `Bridge\Latte\HighlighterExtension` with the `highlight` filter, a `{highlight}` tag whose body is literal text, and `highlightStyles()`; registers in Nette under `latte: extensions:`.
+- Parsedown: `Bridge\Parsedown\HighlightedParsedown`, `HighlightedParsedownExtra` and the `HighlightsCodeBlocks` trait highlight Parsedown 1.8 code blocks with the same info strings, for Kirby and Pico among others.
+- Fluid: `<hl:highlight>` and `<hl:styles>` view helpers in `Bridge\Fluid\ViewHelpers`, for standalone Fluid and TYPO3.
+- `docs/bridges.md` has recipes for systems the bridges already cover: Drupal, Sulu, Sculpin, October and Winter CMS, HydePHP, Jigsaw, spatie/laravel-markdown, Filament, Tempest, Plates, Smarty, michelf/php-markdown and cebe/markdown.
 - Every bridge takes the `RenderOptions` names as options and throws `Bridge\InvalidOptionException` for an unknown name or a bad value. None of the framework packages is a dependency.
 
 ### Command line

@@ -18,6 +18,12 @@ enum TokenKind: string
     case Keyword = 'keyword';
     case Type = 'type';
     case Function = 'function';
+
+    /** The name a function or method is given where it is defined: `function name(`, `def name`, `fn name`. A call is {@see self::Function}. */
+    case FunctionDefinition = 'function-definition';
+
+    /** A name a function definition's parameter list introduces: `$a` in `function f(int $a = 1)`, `x` in `fn f(x: i32)`. Not its type or default. */
+    case Parameter = 'parameter';
     case Variable = 'variable';
     case String = 'string';
     case StringEscape = 'string-escape';
@@ -43,4 +49,18 @@ enum TokenKind: string
 
     /** The line ranges of a diff's hunk header, `@@ -1,5 +1,7 @@`. */
     case DiffRange = 'diff-range';
+
+    /**
+     * The kind whose style a theme without a style for this one uses: a definition
+     * looks like a call, a parameter like a variable. Null for the kinds that fall
+     * back to plain text.
+     */
+    public function fallback(): ?self
+    {
+        return match ($this) {
+            self::FunctionDefinition => self::Function,
+            self::Parameter => self::Variable,
+            default => null,
+        };
+    }
 }

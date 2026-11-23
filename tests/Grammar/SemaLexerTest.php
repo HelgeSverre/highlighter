@@ -31,11 +31,11 @@ test('sema tokenizes', function (string $code, string $expected) {
     ],
     'definition forms name what they define' => [
         '(define limit 10) (define (area w h) (* w h)) (defn urgent? [t] (:p t)) (deftool get-weather "doc" {:city 1})',
-        'punctuation:( | keyword:define | variable:limit | number:10 | punctuation:) | punctuation:( | keyword:define | punctuation:( | function:area | variable:w | variable:h | punctuation:) | punctuation:( | operator:* | punctuation:) | punctuation:) | punctuation:( | keyword:defn | function:urgent? | punctuation:[ | variable:t | punctuation:] | punctuation:( | property::p | punctuation:) | punctuation:) | punctuation:( | keyword:deftool | function:get-weather | string:"doc" | punctuation:{ | property::city | number:1 | punctuation:} | punctuation:)',
+        'punctuation:( | keyword:define | variable:limit | number:10 | punctuation:) | punctuation:( | keyword:define | punctuation:( | function-definition:area | parameter:w | parameter:h | punctuation:) | punctuation:( | operator:* | punctuation:) | punctuation:) | punctuation:( | keyword:defn | function-definition:urgent? | punctuation:[ | parameter:t | punctuation:] | punctuation:( | property::p | punctuation:) | punctuation:) | punctuation:( | keyword:deftool | function-definition:get-weather | string:"doc" | punctuation:{ | property::city | number:1 | punctuation:} | punctuation:)',
     ],
-    'parameters and let bindings are variables; the values they are bound to are code' => [
+    'parameters are parameters and let bindings variables; the values they are bound to are code' => [
         '(lambda (a & rest) (let* ((x (f a)) (y 2)) (when-let (z (g x)) (list x y z))))',
-        'punctuation:( | keyword:lambda | punctuation:( | variable:a | operator:& | variable:rest | punctuation:) | punctuation:( | keyword:let* | punctuation:( | punctuation:( | variable:x | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | variable:y | number:2 | punctuation:) | punctuation:) | punctuation:( | keyword:when-let | punctuation:( | variable:z | punctuation:( | function:g | punctuation:) | punctuation:) | punctuation:( | function:list | punctuation:) | punctuation:) | punctuation:) | punctuation:)',
+        'punctuation:( | keyword:lambda | punctuation:( | parameter:a | operator:& | parameter:rest | punctuation:) | punctuation:( | keyword:let* | punctuation:( | punctuation:( | variable:x | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | variable:y | number:2 | punctuation:) | punctuation:) | punctuation:( | keyword:when-let | punctuation:( | variable:z | punctuation:( | function:g | punctuation:) | punctuation:) | punctuation:( | function:list | punctuation:) | punctuation:) | punctuation:) | punctuation:)',
     ],
     'the short lambda and its arguments; % at the head of a list is modulo' => [
         '(map #(+ % %2 (% %1 2)) xs) #(apply f %&)',
@@ -64,6 +64,18 @@ test('sema tokenizes', function (string $code, string $expected) {
     'do loops and multiple-value forms bind variables' => [
         '(do ((i 0 (+ i 1))) ((= i 5)) (f i)) (let-values (((a b) (g 1)) ((c) (h))) (k a)) (define-values (q r) (div 7 2))',
         'punctuation:( | keyword:do | punctuation:( | punctuation:( | variable:i | number:0 | punctuation:( | operator:+ | number:1 | punctuation:) | punctuation:) | punctuation:) | punctuation:( | punctuation:( | operator:= | number:5 | punctuation:) | punctuation:) | punctuation:( | function:f | punctuation:) | punctuation:) | punctuation:( | keyword:let-values | punctuation:( | punctuation:( | punctuation:( | variable:a | variable:b | punctuation:) | punctuation:( | function:g | number:1 | punctuation:) | punctuation:) | punctuation:( | punctuation:( | variable:c | punctuation:) | punctuation:( | function:h | punctuation:) | punctuation:) | punctuation:) | punctuation:( | function:k | punctuation:) | punctuation:) | punctuation:( | keyword:define-values | punctuation:( | variable:q | variable:r | punctuation:) | punctuation:( | function:div | number:7 | number:2 | punctuation:) | punctuation:)',
+    ],
+    'fn and a function definition name their parameters; a call names nothing' => [
+        '(fn (x) (g x)) (defn add (a b . more) (+ a b)) (defun h () 1) (add 1 2)',
+        'punctuation:( | keyword:fn | punctuation:( | parameter:x | punctuation:) | punctuation:( | function:g | punctuation:) | punctuation:) | punctuation:( | keyword:defn | function-definition:add | punctuation:( | parameter:a | parameter:b | operator:. | parameter:more | punctuation:) | punctuation:( | operator:+ | punctuation:) | punctuation:) | punctuation:( | keyword:defun | function-definition:h | punctuation:( | punctuation:) | number:1 | punctuation:) | punctuation:( | function:add | number:1 | number:2 | punctuation:)',
+    ],
+    'a let inside a lambda binds variables, not parameters' => [
+        '(lambda (x) (let ((y x)) y))',
+        'punctuation:( | keyword:lambda | punctuation:( | parameter:x | punctuation:) | punctuation:( | keyword:let | punctuation:( | punctuation:( | variable:y | punctuation:) | punctuation:) | punctuation:) | punctuation:)',
+    ],
+    'a quoted list after lambda is data, not a parameter list' => [
+        "(list 'lambda '(a b))",
+        "punctuation:( | function:list | operator:' | operator:' | punctuation:( | punctuation:) | punctuation:)",
     ],
     'imaginary units are numbers' => [
         '(* +i -i 3+4i)',
@@ -99,5 +111,42 @@ test('a file with the .sema extension is detected, and the bundled sample uses e
     expect($highlighter->languages()->detect('agents/triage.sema'))
         ->toBe('sema')
         ->and($kinds)
-        ->toBe(['comment', 'constant', 'function', 'keyword', 'number', 'operator', 'plain', 'property', 'punctuation', 'string', 'variable']);
+        ->toBe(['comment', 'constant', 'function', 'function-definition', 'keyword', 'number', 'operator', 'parameter', 'plain', 'property', 'punctuation', 'string', 'variable']);
 });
+
+test('sema scales linearly on unclosed definitions and parameter lists', function (string $unit) {
+    $lexer = new HelgeSverre\Highlighter\Grammar\SemaLexer();
+    $discard = new class implements HelgeSverre\Highlighter\Renderer\Renderer {
+        public function open(): void {}
+
+        public function write(HelgeSverre\Highlighter\TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+
+    // Best of three, so a busy machine does not turn into a false alarm.
+    $time = static function (string $input) use ($lexer, $discard): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $start = hrtime(true);
+            $lexer->tokenize($input, $discard);
+            $best = min($best, (hrtime(true) - $start) / 1e6);
+        }
+
+        return $best;
+    };
+
+    // 4x the input: linear work takes ~4x the time, quadratic ~16x.
+    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan(max(1.0, $small * 10), "{$small} ms at 8 KB, {$large} ms at 32 KB");
+})->with([
+    'unclosed definitions' => ['(defn f ('],
+    'unclosed function defines' => ['(define (f '],
+    'unclosed lambdas' => ['(lambda (a '],
+    'unclosed lets' => ['(let ((a '],
+]);

@@ -1,0 +1,362 @@
+<?php
+
+declare(strict_types=1);
+
+namespace HelgeSverre\Highlighter\Grammar;
+
+use HelgeSverre\Highlighter\TokenKind;
+
+/**
+ * Reads a parameter list ahead of the {@see KeywordGrammar} scan, once, and says
+ * where its parameters start: the scan then needs one comparison per name.
+ *
+ * A list is the `(` after a definition's name, the `(` before an arrow function's
+ * arrow, a lambda's parameters up to its colon, or a block's `|…|`. Every bracket
+ * in it opens a frame; each frame is split into slots by its commas, and a slot
+ * reads as a pattern until a `:` starts its type or a `=` its default. A name is
+ * a parameter only where every frame from the list up to the name is in its
+ * pattern, and what follows the name makes it the slot's parameter, by the shape
+ * of the list:
+ *
+ *  - `last`: the name that ends the slot's pattern: `a`, `a = 1`, `a: T`, `T a`;
+ *  - `colon`: the name before the slot's colon (`x: i32`, `to point: Point`), and
+ *    inside a nested pattern as `last` (`(a, b): (i32, i32)`);
+ *  - `first`: the slot's first name, followed by its type or a comma (Go `a, b int`).
+ *
+ * Strings and comments are skipped with the grammar's own delimiters. A list is
+ * read only so far ({@see MAX_LIST}), and all reads of one input together read at
+ * most a few times its length, so hostile input stays linear: past that budget no
+ * more lists are read.
+ *
+ * @internal
+ */
+final class ParameterScan
+{
+    private const int PATTERN = 0;
+
+    private const int TYPE = 1;
+
+    private const int DEFAULT = 2;
+
+    /** A list longer than this is not one: the input was cut, or the bracket was something else. */
+    private const int MAX_LIST = 2048;
+
+    /** Brackets nested deeper than this are not a parameter list. */
+    private const int MAX_DEPTH = 32;
+
+    /** Where the list just read closed: its closing bracket, `|` or colon. */
+    public int $closedAt = -1;
+
+    /** The bytes read so far, against {@see $budget}. */
+    private int $spent = 0;
+
+    private readonly int $budget;
+
+    /** The bytes the reader stops at: names, brackets, separators, quotes and comment openers. */
+    private readonly string $stops;
+
+    /**
+     * @param array<string, TokenKind>     $lookup        the grammar's word lists
+     * @param list<string>                 $quotes        delimiters of strings the reader skips
+     * @param list<string>                 $lineComments
+     * @param list<array{string, string}>  $blockComments
+     */
+    public function __construct(
+        int $length,
+        private readonly string $identChars,
+        private readonly string $identStart,
+        private readonly array $lookup,
+        private readonly bool $caseSensitive,
+        private readonly bool $capitalizedTypes,
+        private readonly array $quotes,
+        private readonly array $lineComments,
+        private readonly array $blockComments,
+    ) {
+        $this->budget = (4 * $length) + 65_536;
+        $stops = $identStart . '()[]{},=:<>|?;' . implode('', $quotes);
+        foreach ($lineComments as $opener) {
+            $stops .= $opener[0];
+        }
+        foreach ($blockComments as [$opener]) {
+            $stops .= $opener[0];
+        }
+        $this->stops = count_chars($stops, 3);
+    }
+
+    /**
+     * The offsets where the list opening at $open starts its parameters, in order,
+     * or null when it does not close within reach, is not a list (a `;` in it), or,
+     * with $arrow, is not followed by that arrow. $root is the list's bracket: `(`,
+     * `|`, or `L` for a lambda's list, which starts after its keyword at $open and
+     * ends at a colon. {@see $closedAt} is set to where the list closed.
+     *
+     * @return list<int>|null
+     */
+    public function read(string $code, int $open, string $root, string $shape, string $arrow = ''): ?array
+    {
+        if ($this->spent > $this->budget) {
+            return null;
+        }
+        $len = strlen($code);
+        $limit = min($len, $open + self::MAX_LIST);
+        $stops = $this->stops;
+        $identChars = $this->identChars;
+        $lookup = $this->lookup;
+        $chars = [$root];
+        $regions = [self::PATTERN];
+        // The deepest frame at or below each frame whose slot is past its pattern, or -1.
+        $broken = [-1];
+        $named = [false];
+        $top = 0;
+        $starts = [];
+        $untyped = [];
+        $typed = false;
+        $i = $root === 'L' ? $open : $open + 1;
+        while ($i < $limit) {
+            $i += strcspn($code, $stops, $i, $limit - $i);
+            if ($i >= $limit) {
+                break;
+            }
+            $byte = $code[$i];
+
+            // A name: only one in a pattern can be a parameter, and only where what follows makes it the slot's.
+            if (str_contains($this->identStart, $byte)) {
+                $start = $i;
+                $i += strspn($code, $identChars, $i);
+                if ($broken[$top] >= 0) {
+                    continue;
+                }
+                $next = $i + strspn($code, " \t", $i);
+                $after = $code[$next] ?? '';
+                if ($shape === 'first') {
+                    // Go has no patterns: a slot is its name and type, and nothing nested names a parameter.
+                    if ($named[$top] || $top !== 0) {
+                        continue;
+                    }
+                    $listed = $lookup[substr($code, $start, $i - $start)] ?? null;
+                    if ($listed === TokenKind::Keyword) {
+                        continue;
+                    }
+                    $named[$top] = true;
+                    // `a, b int`: a name before a comma is a parameter only if another slot names its type;
+                    // in `func(Reader, int)` every slot is a type.
+                    if ($after === ',') {
+                        $untyped[] = $start;
+                        continue;
+                    }
+                    if (! ($next > $i && $after !== '' && str_contains($this->identStart . '*[.<', $after))) {
+                        continue;
+                    }
+                    $typed = true;
+                } else {
+                    $following = $code[$next + 1] ?? '';
+                    if ($top === 0 && $shape === 'colon') {
+                        $is = $after === ':' && $following !== ':' || $after === '?' && $following === ':';
+                    } else {
+                        $char = $chars[$top];
+                        $is = match ($after) {
+                            ',' => $char !== '<',
+                            ')' => $char === '(',
+                            ']' => $char === '[',
+                            '}' => $char === '{',
+                            '|' => $char === '|' && $following !== '|',
+                            '=' => $following !== '=' && $following !== '>' && $char !== '<',
+                            ':' => ($char === '(' || $char === '|' || $char === 'L') && $following !== ':',
+                            '?' => $char === '(' && ($following === ':' || $following === ',' || $following === ')' || $following === '='),
+                            default => false,
+                        };
+                    }
+                    if (! $is) {
+                        continue;
+                    }
+                    $word = substr($code, $start, $i - $start);
+                    $listed = $lookup[$this->caseSensitive ? $word : strtolower($word)] ?? null;
+                    // A capitalized name in a list read this way is a type: `(A, B) => C`.
+                    if ($shape === 'last' && $this->capitalizedTypes && $word[0] >= 'A' && $word[0] <= 'Z') {
+                        continue;
+                    }
+                }
+                // A keyword, type or constant is no parameter, nor a member (`this.x`).
+                if ($listed !== null && $listed !== TokenKind::Function || $start > 0 && $code[$start - 1] === '.' && ($code[$start - 2] ?? '') !== '.') {
+                    continue;
+                }
+                $starts[] = $start;
+                continue;
+            }
+
+            switch ($byte) {
+                case '(':
+                case '[':
+                case '{':
+                    if (($top + 1) >= self::MAX_DEPTH) {
+                        return $this->giveUp($i - $open);
+                    }
+                    $top++;
+                    $chars[$top] = $byte;
+                    $regions[$top] = self::PATTERN;
+                    $broken[$top] = $broken[$top - 1];
+                    $named[$top] = false;
+                    break;
+                case ')':
+                case ']':
+                case '}':
+                    $want = match ($byte) {
+                        ')' => '(',
+                        ']' => '[',
+                        default => '{',
+                    };
+                    // A `<` that compared, or a bracket left open, closes with the one around it.
+                    while ($top > 0 && $chars[$top] !== $want) {
+                        $top--;
+                    }
+                    if ($chars[$top] !== $want) {
+                        return $this->giveUp($i - $open);
+                    }
+                    if ($top === 0) {
+                        $this->closedAt = $i;
+                        $this->spent += $i - $open;
+                        if ($typed && $untyped !== []) {
+                            $starts = [...$starts, ...$untyped];
+                            sort($starts);
+                        }
+
+                        return $arrow === '' || $this->arrowFollows($code, $i, $arrow) ? $starts : null;
+                    }
+                    $top--;
+                    break;
+                case '|':
+                    if ($top === 0 && $root === '|') {
+                        $this->closedAt = $i;
+                        $this->spent += $i - $open;
+
+                        return $starts;
+                    }
+                    break;
+                case ',':
+                    if ($chars[$top] !== '<') {
+                        $regions[$top] = self::PATTERN;
+                        $broken[$top] = $top > 0 ? $broken[$top - 1] : -1;
+                        $named[$top] = false;
+                    }
+                    break;
+                case '=':
+                    $next = $code[$i + 1] ?? '';
+                    if ($next === '=' || $next === '>') {
+                        // `==`, `=>`: an operator, not a default.
+                        $i++;
+                    } elseif ($chars[$top] !== '<' && ! str_contains('=!<>+-*/%&|^:', $code[$i - 1])) {
+                        $regions[$top] = self::DEFAULT;
+                        $broken[$top] = $top;
+                    }
+                    break;
+                case ':':
+                    if (($code[$i + 1] ?? '') === ':') {
+                        $i++; // a path, `a::b`
+                    } elseif ($top === 0 && $root === 'L') {
+                        $this->closedAt = $i;
+                        $this->spent += $i - $open;
+
+                        return $starts;
+                    } elseif ($chars[$top] === '(' || $chars[$top] === '|' || $chars[$top] === 'L') {
+                        // In braces a colon follows a key; in a list it starts the type.
+                        $regions[$top] = self::TYPE;
+                        $broken[$top] = $top;
+                    }
+                    break;
+                case '<':
+                    // Generics, in a type: `Map<K, V>`. Not `<=` or Go's `<-chan`.
+                    if ($regions[$top] === self::TYPE && ! str_contains('=-', $code[$i + 1] ?? '=')) {
+                        if (($top + 1) >= self::MAX_DEPTH) {
+                            return $this->giveUp($i - $open);
+                        }
+                        $top++;
+                        $chars[$top] = '<';
+                        $regions[$top] = self::TYPE;
+                        $broken[$top] = $top;
+                        $named[$top] = false;
+                    }
+                    break;
+                case '>':
+                    if ($chars[$top] === '<' && ! str_contains('-=', $code[$i - 1])) {
+                        $top--;
+                    }
+                    break;
+                case ';':
+                    // No list holds one: `for (a; b; c)`, or a list cut off.
+                    if ($root !== '|') {
+                        return $this->giveUp($i - $open);
+                    }
+                    break;
+                case '?':
+                    break;
+                default:
+                    $i = $this->skip($code, $i, $limit);
+                    continue 2;
+            }
+            $i++;
+        }
+
+        return $this->giveUp($limit - $open);
+    }
+
+    /** Whether the arrow follows the list's closer at $at, directly or after a return type on the same line (`): T =>`). */
+    private function arrowFollows(string $code, int $at, string $arrow): bool
+    {
+        $next = $at + 1 + strspn($code, " \t", $at + 1);
+        if (substr_compare($code, $arrow, $next, 2) === 0) {
+            return true;
+        }
+        if (($code[$next] ?? '') !== ':' || ($code[$next + 1] ?? '') === ':') {
+            return false;
+        }
+        $window = substr($code, $next, 200);
+
+        return str_contains(substr($window, 0, strcspn($window, ";\n")), $arrow);
+    }
+
+    /** A list that was not one: what it cost is counted, and nothing is found. */
+    private function giveUp(int $bytes): null
+    {
+        $this->spent += $bytes;
+
+        return null;
+    }
+
+    /** Past the string or comment starting at $i, or past the byte when none starts there. */
+    private function skip(string $code, int $i, int $limit): int
+    {
+        foreach ($this->lineComments as $opener) {
+            if (substr_compare($code, $opener, $i, strlen($opener)) === 0) {
+                return $i + strcspn($code, "\n", $i, $limit - $i);
+            }
+        }
+        foreach ($this->blockComments as [$opener, $closer]) {
+            if (substr_compare($code, $opener, $i, strlen($opener)) !== 0) {
+                continue;
+            }
+            // Searched for within the list's reach only, so an unclosed comment costs no more than the list.
+            $end = strpos(substr($code, $i + strlen($opener), $limit - $i), $closer);
+
+            return $end === false ? $limit : $i + strlen($opener) + $end + strlen($closer);
+        }
+        $quote = $code[$i];
+        if (! in_array($quote, $this->quotes, true)) {
+            return $i + 1;
+        }
+        // To the closing quote, past escapes; a quote other than a backtick stops at the line's end.
+        $stops = $quote . '\\' . ($quote === '`' ? '' : "\n");
+        $j = $i + 1;
+        while ($j < $limit) {
+            $j += strcspn($code, $stops, $j, $limit - $j);
+            $byte = $code[$j] ?? '';
+            if ($byte === '\\') {
+                $j += 2;
+                continue;
+            }
+
+            return $byte === $quote ? $j + 1 : $j;
+        }
+
+        return $limit;
+    }
+}

@@ -71,7 +71,7 @@ test('scala tokenizes', function (string $code, string $expected) {
     ],
     'a def name is a function and a typed name is a property' => [
         '@tailrec def f(n: Int): Int',
-        'annotation:@tailrec | keyword:def | function:f | punctuation:( | property:n | operator:: | type:Int | punctuation:) | operator:: | type:Int',
+        'annotation:@tailrec | keyword:def | function-definition:f | punctuation:( | parameter:n | operator:: | type:Int | punctuation:) | operator:: | type:Int',
     ],
     'a val with a type annotation' => [
         'val x: Int = 1',
@@ -107,7 +107,7 @@ test('scala tokenizes', function (string $code, string $expected) {
     ],
     'a doc comment' => [
         '/** Docs. */ def f',
-        'doc-comment:/** Docs. */ | keyword:def | function:f',
+        'doc-comment:/** Docs. */ | keyword:def | function-definition:f',
     ],
     'number suffixes' => [
         '10L + 1.5f + 2e3 + 0x1FL + 1_000',
@@ -115,7 +115,7 @@ test('scala tokenizes', function (string $code, string $expected) {
     ],
     'annotations' => [
         '@main def run(): Unit',
-        'annotation:@main | keyword:def | function:run | punctuation:( | punctuation:) | operator:: | type:Unit',
+        'annotation:@main | keyword:def | function-definition:run | punctuation:( | punctuation:) | operator:: | type:Unit',
     ],
     'a backtick name is not a keyword' => [
         'val `type` = 1',
@@ -123,7 +123,7 @@ test('scala tokenizes', function (string $code, string $expected) {
     ],
     'all-caps names are types, not constants' => [
         'override def run: IO[Unit] = IO.println("hi")',
-        'keyword:override | keyword:def | function:run | operator:: | type:IO | punctuation:[ | type:Unit | punctuation:] | operator:= | type:IO | punctuation:. | function:println | punctuation:( | string:"hi" | punctuation:)',
+        'keyword:override | keyword:def | function-definition:run | operator:: | type:IO | punctuation:[ | type:Unit | punctuation:] | operator:= | type:IO | punctuation:. | function:println | punctuation:( | string:"hi" | punctuation:)',
     ],
     'acronym types stay types' => [
         'UUID URI ZIO MAX_SIZE',
@@ -159,11 +159,11 @@ test('scala tokenizes', function (string $code, string $expected) {
     ],
     'a backtick name with spaces is one token' => [
         'def `weird name`(a: Int) = a',
-        'keyword:def | function:`weird name` | punctuation:( | property:a | operator:: | type:Int | punctuation:) | operator:=',
+        'keyword:def | function-definition:`weird name` | punctuation:( | parameter:a | operator:: | type:Int | punctuation:) | operator:=',
     ],
     'a method called with a block is a function' => [
         'xs.map { x => x * 2 }',
-        'punctuation:. | function:map | punctuation:{ | operator:=> | operator:* | number:2 | punctuation:}',
+        'punctuation:. | function:map | punctuation:{ | parameter:x | operator:=> | operator:* | number:2 | punctuation:}',
     ],
     'a plain word is not a type, a call is a function' => [
         'foo(bar)',
@@ -208,6 +208,23 @@ test('scala tokenizes', function (string $code, string $expected) {
     'a plain string keeps doubled dollars as text' => [
         '"$$x"',
         'string:"$$x"',
+    ],
+]);
+
+test('definitions, calls and parameters are told apart', function (string $code, string $expected) {
+    expect(scala_tokens($code))->toBe($expected);
+})->with([
+    'definitions, curried and contextual parameter lists, and calls' => [
+        'def f[A](x: Int, ys: List[A] = Nil)(using ctx: Ctx): Int = f(x, ys)',
+        'keyword:def | function-definition:f | punctuation:[ | type:A | punctuation:] | punctuation:( | parameter:x | operator:: | type:Int | punctuation:, | parameter:ys | operator:: | type:List | punctuation:[ | type:A | punctuation:] | operator:= | type:Nil | punctuation:) | punctuation:( | keyword:using | parameter:ctx | operator:: | type:Ctx | punctuation:) | operator:: | type:Int | operator:= | function:f | punctuation:( | punctuation:, | punctuation:)',
+    ],
+    'lambdas: a tuple of names and one name before the arrow' => [
+        'xs.map((a, b) => a + b).filter(y => y > 0)',
+        'punctuation:. | function:map | punctuation:( | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:=> | operator:+ | punctuation:) | punctuation:. | function:filter | punctuation:( | parameter:y | operator:=> | operator:> | number:0 | punctuation:)',
+    ],
+    'a case pattern and a function type are not lambdas' => [
+        "xs match { case x => x; case (a, b) => a }\nval g: (Int, Int) => Int = h",
+        'keyword:match | punctuation:{ | keyword:case | operator:=> | punctuation:; | keyword:case | punctuation:( | punctuation:, | punctuation:) | operator:=> | punctuation:} | keyword:val | property:g | operator:: | punctuation:( | type:Int | punctuation:, | type:Int | punctuation:) | operator:=> | type:Int | operator:=',
     ],
 ]);
 

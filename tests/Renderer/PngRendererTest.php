@@ -168,3 +168,21 @@ test('an image larger than the pixel limit is refused before it is allocated', f
 
     expect(static fn () => $renderer->flush())->toThrow(ImageRenderException::class, 'The image would be 1010x15 pixels; the limit is 10000 pixels in total.');
 });
+
+test('a definition and a parameter are drawn in their own colours', function () {
+    $png = render(new PngRenderer(Themes::githubDark(), (string) png_font(), null, new ImageOptions(fontSize: 20, padding: 0)), [
+        [K::FunctionDefinition, 'MM'],
+        [K::Plain,              "\n"],
+        [K::Parameter,          'MM'],
+    ]);
+    $image = imagecreatefromstring($png);
+    assert($image instanceof GdImage, 'the PNG decodes');
+    $width = imagesx($image);
+    $half = intdiv(imagesy($image), 2);
+
+    // github-dark: a definition is #d2a8ff, a parameter #ffa657.
+    expect(png_has_color($image, 0, 0, $width, $half, 0xd2, 0xa8, 0xff))
+        ->toBeTrue()
+        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0xff, 0xa6, 0x57))
+        ->toBeTrue();
+});

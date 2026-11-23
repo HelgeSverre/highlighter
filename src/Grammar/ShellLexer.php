@@ -16,7 +16,8 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  *   - what the next word is: a command, an argument, a loop variable, a `case`
  *     pattern, a function name. The first word of a command is a Function, keywords
- *     are recognized only there, and `NAME=value` in front of it is an assignment;
+ *     are recognized only there, and `NAME=value` in front of it is an assignment.
+ *     The name in `name() {` and `function name {` is a definition;
  *   - a stack of open constructs (`$(…)`, `$((…))`, `"…"`, `${…}`, backticks,
  *     heredoc bodies), each with its own word state.
  *
@@ -429,9 +430,13 @@ final class ShellLexer implements Grammar
 
                     return;
                 }
-                $this->emit(TokenKind::Function, $end);
                 // `name() {` defines a function, so its body starts a command.
-                $this->expect = $whole && $this->definitionParens() ? self::COMMAND : self::ARGUMENT;
+                $defines = $whole && $this->definitionParensAt($end) > 0;
+                $this->emit($defines ? TokenKind::FunctionDefinition : TokenKind::Function, $end);
+                if ($defines) {
+                    $this->definitionParens();
+                }
+                $this->expect = $defines ? self::COMMAND : self::ARGUMENT;
                 if (self::DECLARATIONS[$word] ?? false) {
                     $this->flags |= self::DECLARING;
                 }
@@ -477,7 +482,7 @@ final class ShellLexer implements Grammar
                 return;
 
             case self::FUNCTION_NAME:
-                $this->emit(TokenKind::Function, $end);
+                $this->emit(TokenKind::FunctionDefinition, $end);
                 if ($whole) {
                     $this->definitionParens();
                 }
@@ -554,24 +559,33 @@ final class ShellLexer implements Grammar
     }
 
     /** The `()` of a function definition after its name, if it is there. */
-    private function definitionParens(): bool
+    private function definitionParens(): void
     {
+        $close = $this->definitionParensAt($this->pos);
+        if ($close === 0) {
+            return;
+        }
+
         $code = $this->code;
         $open = $this->pos + strspn($code, " \t", $this->pos);
-        if (($code[$open] ?? '') !== '(') {
-            return false;
-        }
-        $close = $open + 1 + strspn($code, " \t", $open + 1);
-        if (($code[$close] ?? '') !== ')') {
-            return false;
-        }
 
         $this->emit(TokenKind::Plain, $open);
         $this->emit(TokenKind::Punctuation, $open + 1);
         $this->emit(TokenKind::Plain, $close);
         $this->emit(TokenKind::Punctuation, $close + 1);
+    }
 
-        return true;
+    /** Where the `)` of the `( )` that a function name ending at $at may be followed by is, or 0. */
+    private function definitionParensAt(int $at): int
+    {
+        $code = $this->code;
+        $open = $at + strspn($code, " \t", $at);
+        if (($code[$open] ?? '') !== '(') {
+            return 0;
+        }
+        $close = $open + 1 + strspn($code, " \t", $open + 1);
+
+        return ($code[$close] ?? '') === ')' ? $close : 0;
     }
 
     /** A quote, an expansion or an escape begins or continues a word: it takes the word's place. */

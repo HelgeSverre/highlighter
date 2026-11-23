@@ -20,6 +20,17 @@ use HelgeSverre\Highlighter\TokenKind;
  */
 final class PhpLexer implements Grammar
 {
+    /**
+     * Ids the lexer gives no token: a read-ahead marks a function's name and its
+     * parameters with them, so classifying them costs nothing extra.
+     */
+    private const int DEFINITION = -1;
+
+    private const int PARAMETER = -2;
+
+    /** How many more tokens the reads of parameter lists may look at in this input. */
+    private int $budget = 0;
+
     /** Names that read as types rather than plain identifiers. */
     private const array TYPE_NAMES = [
         'int' => true,
@@ -51,17 +62,100 @@ final class PhpLexer implements Grammar
         }
 
         $count = count($tokens);
+        $this->budget = (4 * $count) + 4096;
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
                 if ($token[1] === '') {
                     continue; // the engine emits an empty string token inside "$a[ 1]"
                 }
+                // At `function`, the tokens of its name and list are marked ahead, in place.
                 $out->write($this->classifyToken($token[0], $token[1], $tokens, $i), $token[1]);
             } else {
                 $out->write($this->classifyLiteral($token), $token);
             }
         }
+    }
+
+    /**
+     * At `function` or `fn`: read its name and parameter list ahead, so the tokens
+     * there are classified as a definition and as parameters when they come. A
+     * variable directly in the list, before any `=` in its slot, is a parameter:
+     * `function f(int $a = 1, Foo ...$rest)`. `use function App\helper;` imports a
+     * function and defines none. All reads together look at a few times the tokens,
+     * so unclosed lists stay linear.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function readDefinition(array &$tokens, int $index): TokenKind
+    {
+        if ($this->previousSignificantId($tokens, $index) === T_USE) {
+            return TokenKind::Keyword;
+        }
+        $count = count($tokens);
+        $i = $this->skipTrivia($tokens, $index + 1, $count);
+        // Only `&` may come before the name: `function &getReference()`.
+        if (($tokens[$i] ?? null) === '&' || is_array($tokens[$i] ?? null) && $tokens[$i][0] === T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG) {
+            $i = $this->skipTrivia($tokens, $i + 1, $count);
+        }
+        $name = $tokens[$i] ?? null;
+        // Any word names a method, a reserved one too: `function list()`.
+        if (is_array($name) && $name[0] !== T_VARIABLE && strspn($name[1], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_', 0, 1) === 1) {
+            $tokens[$i][0] = self::DEFINITION;
+            $i = $this->skipTrivia($tokens, $i + 1, $count);
+        }
+        if (($tokens[$i] ?? null) !== '(') {
+            return TokenKind::Keyword;
+        }
+        $depth = 1;
+        $inDefault = false;
+        for ($i++; $i < $count && $depth > 0 && $this->budget > 0; $i++) {
+            $this->budget--;
+            $token = $tokens[$i];
+            if (is_array($token)) {
+                $id = $token[0];
+                if ($id === T_VARIABLE && $depth === 1 && ! $inDefault) {
+                    $tokens[$i][0] = self::PARAMETER;
+                } elseif ($id === T_ATTRIBUTE || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
+                    $depth++;
+                }
+                continue;
+            }
+            switch ($token) {
+                case '(':
+                case '[':
+                case '{':
+                    $depth++;
+                    break;
+                case ')':
+                case ']':
+                case '}':
+                    $depth--;
+                    break;
+                case ',':
+                    $inDefault = $depth === 1 ? false : $inDefault;
+                    break;
+                case '=':
+                    $inDefault = $inDefault || $depth === 1;
+                    break;
+            }
+        }
+
+        return TokenKind::Keyword;
+    }
+
+    /**
+     * The index of the first token at or after $i that is not whitespace or a comment.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function skipTrivia(array $tokens, int $i, int $count): int
+    {
+        while ($i < $count && is_array($tokens[$i]) && ($tokens[$i][0] === T_WHITESPACE || $tokens[$i][0] === T_COMMENT || $tokens[$i][0] === T_DOC_COMMENT)) {
+            $i++;
+        }
+
+        return $i;
     }
 
     /**
@@ -153,18 +247,21 @@ final class PhpLexer implements Grammar
     /**
      * @param array<int, array{int, string, int}|string> $tokens
      */
-    private function classifyToken(int $id, string $text, array $tokens, int $index): TokenKind
+    private function classifyToken(int $id, string $text, array &$tokens, int $index): TokenKind
     {
         return match ($id) {
             T_WHITESPACE, T_INLINE_HTML => TokenKind::Plain,
             T_COMMENT => TokenKind::Comment,
             T_DOC_COMMENT => TokenKind::DocComment,
             T_VARIABLE, T_STRING_VARNAME => TokenKind::Variable, // incl. the name in "${name}"
+            self::PARAMETER => TokenKind::Parameter,
+            self::DEFINITION => TokenKind::FunctionDefinition,
             T_LNUMBER, T_DNUMBER, T_NUM_STRING => TokenKind::Number, // incl. the 0 in "$a[0]"
             T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_START_HEREDOC, T_END_HEREDOC => TokenKind::String,
             T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_NS_SEPARATOR => TokenKind::Punctuation,
             T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO, T_CLOSE_TAG, T_ATTRIBUTE => TokenKind::Annotation,
             T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE => $this->classifyName($text, $tokens, $index),
+            T_FUNCTION, T_FN => $this->readDefinition($tokens, $index),
             // Every other named token is either a reserved word or a symbolic operator;
             // the first byte tells them apart (`function`/`instanceof` vs `->`/`=>`/`&&`).
             default => strspn($text, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_', 0, 1) === 1

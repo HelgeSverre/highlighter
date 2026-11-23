@@ -49,20 +49,93 @@ function elixir_tokens(string $code): string
     return implode(' | ', $out);
 }
 
+test('definitions name their function and bind their parameters', function (string $code, string $expected) {
+    expect(elixir_tokens($code))->toBe($expected);
+})->with([
+    'a default after the double backslash is not a parameter' => [
+        'def add(a, b \\\\ 0), do: a',
+        'keyword:def | function-definition:add | punctuation:( | parameter:a | punctuation:, | parameter:b | operator:\\\\ | number:0 | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'a default that calls a function binds nothing either' => [
+        'defp f(n \\\\ length(xs), m), do: n',
+        'keyword:defp | function-definition:f | punctuation:( | parameter:n | operator:\\\\ | function:length | punctuation:( | punctuation:) | punctuation:, | parameter:m | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'map, list and tuple patterns bind the names inside them' => [
+        'def f(%{key: v} = map, [h | t], {x, _y}), do: v',
+        'keyword:def | function-definition:f | punctuation:( | punctuation:% | punctuation:{ | property:key | punctuation:: | parameter:v | punctuation:} | operator:= | parameter:map | punctuation:, | punctuation:[ | parameter:h | operator:| | parameter:t | punctuation:] | punctuation:, | punctuation:{ | parameter:x | punctuation:, | parameter:_y | punctuation:} | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'a struct pattern binds its values, not its module' => [
+        'def name(%User{name: n}), do: n',
+        'keyword:def | function-definition:name | punctuation:( | punctuation:% | type:User | punctuation:{ | property:name | punctuation:: | parameter:n | punctuation:} | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'a pinned name is matched, not bound' => [
+        'def f(^x, y), do: y',
+        'keyword:def | function-definition:f | punctuation:( | operator:^ | punctuation:, | parameter:y | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'the type after a double colon in a binary pattern is not a parameter' => [
+        'def f(<<a::binary-size(4), rest::binary>>), do: rest',
+        'keyword:def | function-definition:f | punctuation:( | punctuation:<< | parameter:a | operator::: | operator:- | function:size | punctuation:( | number:4 | punctuation:) | punctuation:, | parameter:rest | operator::: | punctuation:>> | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+    'a guard after the parameter list binds nothing' => [
+        'defguard is_even(v) when rem(v, 2) == 0',
+        'keyword:defguard | function-definition:is_even | punctuation:( | parameter:v | punctuation:) | keyword:when | function:rem | punctuation:( | punctuation:, | number:2 | punctuation:) | operator:== | number:0',
+    ],
+    'a parameter may share its name with a Kernel function' => [
+        'defmacro wrap(max), do: max',
+        'keyword:defmacro | function-definition:wrap | punctuation:( | parameter:max | punctuation:) | punctuation:, | property:do | punctuation:: | function:max',
+    ],
+    'a parameter list may span lines' => [
+        "def f(a,\n      b) do\n  a\nend",
+        'keyword:def | function-definition:f | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | keyword:do | keyword:end',
+    ],
+    'a call is neither a definition nor a parameter list' => [
+        'add(a, b) Math.add(a, b)',
+        'function:add | punctuation:( | punctuation:, | punctuation:) | type:Math | punctuation:. | function:add | punctuation:( | punctuation:, | punctuation:)',
+    ],
+    'the function a spec names is not its definition' => [
+        '@spec add(integer) :: integer',
+        'annotation:@spec | function:add | punctuation:( | type:integer | punctuation:) | operator::: | type:integer',
+    ],
+    'the arguments of fn are parameters up to the arrow' => [
+        'fn a, b -> a + b end',
+        'keyword:fn | parameter:a | punctuation:, | parameter:b | operator:-> | operator:+ | keyword:end',
+    ],
+    'a fn guard binds nothing' => [
+        'fn {:ok, x} when x > 0 -> x end',
+        'keyword:fn | punctuation:{ | constant::ok | punctuation:, | parameter:x | punctuation:} | keyword:when | operator:> | number:0 | operator:-> | keyword:end',
+    ],
+    'a fn without arguments has no parameters' => [
+        'fn -> x end',
+        'keyword:fn | operator:-> | keyword:end',
+    ],
+    'a fn passed to a call ends its head at the arrow' => [
+        'Enum.map(xs, fn x -> x * 2 end)',
+        'type:Enum | punctuation:. | function:map | punctuation:( | punctuation:, | keyword:fn | parameter:x | operator:-> | operator:* | number:2 | keyword:end | punctuation:)',
+    ],
+    'a fn whose first clause starts on the next line' => [
+        "fn\n  {:ok, x} -> x\n  {:error, e} -> e\nend",
+        'keyword:fn | punctuation:{ | constant::ok | punctuation:, | parameter:x | punctuation:} | operator:-> | punctuation:{ | constant::error | punctuation:, | punctuation:} | operator:-> | keyword:end',
+    ],
+    'names in a string inside a parameter list are not its parameters' => [
+        'def f("#{x}" <> rest), do: rest',
+        'keyword:def | function-definition:f | punctuation:( | string:" | punctuation:#{ | punctuation:} | string:" | operator:<> | parameter:rest | punctuation:) | punctuation:, | property:do | punctuation::',
+    ],
+]);
+
 test('elixir tokenizes', function (string $code, string $expected) {
     expect(elixir_tokens($code))->toBe($expected);
 })->with([
     'a module with a function' => [
         "defmodule App.Greeter do\n  def hello(name), do: name\nend",
-        'keyword:defmodule | type:App | punctuation:. | type:Greeter | keyword:do | keyword:def | function:hello | punctuation:( | punctuation:) | punctuation:, | property:do | punctuation:: | keyword:end',
+        'keyword:defmodule | type:App | punctuation:. | type:Greeter | keyword:do | keyword:def | function-definition:hello | punctuation:( | parameter:name | punctuation:) | punctuation:, | property:do | punctuation:: | keyword:end',
     ],
     'a function is declared by def and defp even without parentheses' => [
         'def run do defp helper, do: 1 end',
-        'keyword:def | function:run | keyword:do | keyword:defp | function:helper | punctuation:, | property:do | punctuation:: | number:1 | keyword:end',
+        'keyword:def | function-definition:run | keyword:do | keyword:defp | function-definition:helper | punctuation:, | property:do | punctuation:: | number:1 | keyword:end',
     ],
     'fn, the arrow and true, false and nil' => [
         'fn x -> x end; true; false; nil',
-        'keyword:fn | operator:-> | keyword:end | punctuation:; | constant:true | punctuation:; | constant:false | punctuation:; | constant:nil',
+        'keyword:fn | parameter:x | operator:-> | keyword:end | punctuation:; | constant:true | punctuation:; | constant:false | punctuation:; | constant:nil',
     ],
     'atoms, with a question mark or a bang, and the module atoms of Erlang' => [
         ':ok :done? :save! :erlang',
@@ -363,4 +436,8 @@ test('adversarial input scales linearly', function (string $unit) {
     'dots' => ['.'],
     'a long name' => ['a'],
     'a long number' => ['1'],
+    'unclosed definitions' => ['def f('],
+    'unclosed definitions with a default' => ['def f(a \\\\ '],
+    'fn heads without an arrow' => ['fn a, '],
+    'fn heads with brackets' => ['fn {'],
 ]);

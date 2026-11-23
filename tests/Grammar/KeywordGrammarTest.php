@@ -16,7 +16,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: keywords, numbers, comments, a multi-line template string' => [
         'js',
         "const x = 0xFF; // c\nfunction foo(a) { return `t\n\${a}`; } /* b */ /** d */",
-        "keyword:const | operator:= | number:0xFF | punctuation:; | comment:// c | keyword:function | function:foo | punctuation:( | punctuation:) | punctuation:{ | keyword:return | string:`t\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:} | comment:/* b */ | doc-comment:/** d */",
+        "keyword:const | operator:= | number:0xFF | punctuation:; | comment:// c | keyword:function | function-definition:foo | punctuation:( | parameter:a | punctuation:) | punctuation:{ | keyword:return | string:`t\n | punctuation:\${ | punctuation:} | string:` | punctuation:; | punctuation:} | comment:/* b */ | doc-comment:/** d */",
     ],
     'js: capitalized names are types; a member named like a keyword is not one' => [
         'js',
@@ -31,7 +31,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: operators stop at comments; an open string stops at the line break' => [
         'js',
         "x = a =>/* c */ b; y *=// note\nz = 'open\nlet w = 1.5e-3 + 10n + .5",
-        "operator:= | operator:=> | comment:/* c */ | punctuation:; | operator:*= | comment:// note | operator:= | string:'open | keyword:let | operator:= | number:1.5e-3 | operator:+ | number:10n | operator:+ | number:.5",
+        "operator:= | parameter:a | operator:=> | comment:/* c */ | punctuation:; | operator:*= | comment:// note | operator:= | string:'open | keyword:let | operator:= | number:1.5e-3 | operator:+ | number:10n | operator:+ | number:.5",
     ],
     'js: a keyword after a comment or a spread stays a keyword; only a real member is demoted' => [
         'js',
@@ -101,7 +101,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'jsx: nested elements, text, attributes and expressions that contain elements' => [
         'jsx',
         "return (\n  <div className=\"a\" onClick={() => go(1)} {...rest}>\n    Hi {user.name}, <b>bold</b> & {list.map((x) => <Item key={x.id} v='1' />)}\n  </div>\n);",
-        "keyword:return | punctuation:( | punctuation:< | tag:div | attr-name:className | operator:= | attr-value:\"a\" | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | number:1 | punctuation:) | punctuation:} | punctuation:{ | punctuation:. | punctuation:. | punctuation:. | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | property:name | punctuation:} | punctuation:< | tag:b | punctuation:> | punctuation:</ | tag:b | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | punctuation:( | punctuation:) | operator:=> | punctuation:< | tag:Item | attr-name:key | operator:= | punctuation:{ | punctuation:. | property:id | punctuation:} | attr-name:v | operator:= | attr-value:'1' | punctuation:/> | punctuation:) | punctuation:} | punctuation:</ | tag:div | punctuation:> | punctuation:) | punctuation:;",
+        "keyword:return | punctuation:( | punctuation:< | tag:div | attr-name:className | operator:= | attr-value:\"a\" | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | number:1 | punctuation:) | punctuation:} | punctuation:{ | punctuation:. | punctuation:. | punctuation:. | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | property:name | punctuation:} | punctuation:< | tag:b | punctuation:> | punctuation:</ | tag:b | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | punctuation:( | parameter:x | punctuation:) | operator:=> | punctuation:< | tag:Item | attr-name:key | operator:= | punctuation:{ | punctuation:. | property:id | punctuation:} | attr-name:v | operator:= | attr-value:'1' | punctuation:/> | punctuation:) | punctuation:} | punctuation:</ | tag:div | punctuation:> | punctuation:) | punctuation:;",
     ],
     'jsx: fragments, dotted names, comparisons that are not elements, a brace inside a string' => [
         'jsx',
@@ -111,7 +111,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'tsx: generics stay operators and types; an element after a ternary is an element' => [
         'tsx',
         'function id<T>(x: T): Array<T> { return x as T; } const n = a < 3 ? <p>lt</p> : null',
-        'keyword:function | function:id | operator:< | type:T | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:{ | keyword:return | keyword:as | type:T | punctuation:; | punctuation:} | keyword:const | operator:= | operator:< | number:3 | operator:? | punctuation:< | tag:p | punctuation:> | punctuation:</ | tag:p | punctuation:> | operator:: | constant:null',
+        'keyword:function | function-definition:id | operator:< | type:T | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:{ | keyword:return | keyword:as | type:T | punctuation:; | punctuation:} | keyword:const | operator:= | operator:< | number:3 | operator:? | punctuation:< | tag:p | punctuation:> | punctuation:</ | tag:p | punctuation:> | operator:: | constant:null',
     ],
     'ts: without jsx, an angle bracket in value position is still an operator' => [
         'ts',
@@ -136,7 +136,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'python: decorators, docstrings, string prefixes, builtins and number forms' => [
         'python',
         "@cache\ndef area(r: float = 1e3) -> None:\n    \"\"\"Doc\n    string.\"\"\"\n    print(f\"{r}\", rb'\\d', len(xs), 0x1F, 1_000, 3j)  # c",
-        "annotation:@cache | keyword:def | function:area | punctuation:( | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:f\" | punctuation:{ | punctuation:} | string:\" | punctuation:, | string:rb'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
+        "annotation:@cache | keyword:def | function-definition:area | punctuation:( | parameter:r | operator:: | type:float | operator:= | number:1e3 | punctuation:) | operator:-> | constant:None | operator:: | string:\"\"\"Doc\n    string.\"\"\" | function:print | punctuation:( | string:f\" | punctuation:{ | punctuation:} | string:\" | punctuation:, | string:rb'\\d' | punctuation:, | function:len | punctuation:( | punctuation:) | punctuation:, | number:0x1F | punctuation:, | number:1_000 | punctuation:, | number:3j | punctuation:) | comment:# c",
     ],
     'python: an open string stops at the line break; a triple-quoted one runs on; a member is not a keyword' => [
         'python',
@@ -151,7 +151,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'go: declarations, short assignment, runes, raw strings, imaginary numbers' => [
         'go',
         "func (s *Server) Run(n int) error {\n\tx := `raw\n\"str\"`\n\treturn fmt.Errorf(\"e %d\", len(x)+2i, 'a', nil) // c\n}",
-        "keyword:func | punctuation:( | operator:* | punctuation:) | function:Run | punctuation:( | type:int | punctuation:) | type:error | punctuation:{ | operator::= | string:`raw\n\"str\"` | keyword:return | punctuation:. | function:Errorf | punctuation:( | string:\"e %d\" | punctuation:, | function:len | punctuation:( | punctuation:) | operator:+ | number:2i | punctuation:, | string:'a' | punctuation:, | constant:nil | punctuation:) | comment:// c | punctuation:}",
+        "keyword:func | punctuation:( | parameter:s | operator:* | punctuation:) | function-definition:Run | punctuation:( | parameter:n | type:int | punctuation:) | type:error | punctuation:{ | operator::= | string:`raw\n\"str\"` | keyword:return | punctuation:. | function:Errorf | punctuation:( | string:\"e %d\" | punctuation:, | function:len | punctuation:( | punctuation:) | operator:+ | number:2i | punctuation:, | string:'a' | punctuation:, | constant:nil | punctuation:) | comment:// c | punctuation:}",
     ],
     'go: a raw string has no escapes, so a trailing backslash does not hide its closing backtick' => [
         'go',
@@ -166,7 +166,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: lifetimes versus character literals' => [
         'rust',
         "fn f<'a>(x: &'a str) -> &'static str { let c = ['x', '\\n', '\\u{1F600}', 'é', '\\'']; 'outer: loop { break 'outer; } }",
-        "keyword:fn | function:f | operator:< | annotation:'a | operator:> | punctuation:( | property:x | operator:: | operator:& | annotation:'a | type:str | punctuation:) | operator:-> | operator:& | annotation:'static | type:str | punctuation:{ | keyword:let | operator:= | punctuation:[ | string:'x' | punctuation:, | string:'\\n' | punctuation:, | string:'\\u{1F600}' | punctuation:, | string:'é' | punctuation:, | string:'\\'' | punctuation:] | punctuation:; | annotation:'outer | operator:: | keyword:loop | punctuation:{ | keyword:break | annotation:'outer | punctuation:; | punctuation:} | punctuation:}",
+        "keyword:fn | function-definition:f | operator:< | annotation:'a | operator:> | punctuation:( | parameter:x | operator:: | operator:& | annotation:'a | type:str | punctuation:) | operator:-> | operator:& | annotation:'static | type:str | punctuation:{ | keyword:let | operator:= | punctuation:[ | string:'x' | punctuation:, | string:'\\n' | punctuation:, | string:'\\u{1F600}' | punctuation:, | string:'é' | punctuation:, | string:'\\'' | punctuation:] | punctuation:; | annotation:'outer | operator:: | keyword:loop | punctuation:{ | keyword:break | annotation:'outer | punctuation:; | punctuation:} | punctuation:}",
     ],
     'rust: raw strings, macros, attributes, numeric suffixes and doc comments' => [
         'rust',
@@ -176,7 +176,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: three slashes and a bang open doc comments, four slashes a plain one' => [
         'rust',
         "//// rule\n/// outer\n//! inner\n//!/ still inner\n// plain\nfn f() {}",
-        'comment://// rule | doc-comment:/// outer | doc-comment://! inner | doc-comment://!/ still inner | comment:// plain | keyword:fn | function:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+        'comment://// rule | doc-comment:/// outer | doc-comment://! inner | doc-comment://!/ still inner | comment:// plain | keyword:fn | function-definition:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
     ],
     'rust: a string spans lines; an open quote, raw string or label at the end of input' => [
         'rust',
@@ -236,12 +236,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'python: a decorator may be dotted; an at sign after a value is the matrix operator' => [
         'python',
         "@app.route(\"/\")\n@property\ndef f(): return a @ b @c",
-        'annotation:@app.route | punctuation:( | string:"/" | punctuation:) | annotation:@property | keyword:def | function:f | punctuation:( | punctuation:) | operator:: | keyword:return | operator:@ | operator:@',
+        'annotation:@app.route | punctuation:( | string:"/" | punctuation:) | annotation:@property | keyword:def | function-definition:f | punctuation:( | punctuation:) | operator:: | keyword:return | operator:@ | operator:@',
     ],
     'python: argument names before a single equals sign; members that are not called are properties' => [
         'python',
         "sorted(xs, key=len, reverse=True)\ndef f(a, b=2): x = 1; y=2\nf(a == b, c=d,\n  e=1)\nself.orders.append(o.total)",
-        'function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | function:len | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | keyword:def | function:f | punctuation:( | punctuation:, | variable:b | operator:= | number:2 | punctuation:) | operator:: | operator:= | number:1 | punctuation:; | operator:= | number:2 | function:f | punctuation:( | operator:== | punctuation:, | variable:c | operator:= | punctuation:, | variable:e | operator:= | number:1 | punctuation:) | constant:self | punctuation:. | property:orders | punctuation:. | function:append | punctuation:( | punctuation:. | property:total | punctuation:)',
+        'function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | function:len | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | keyword:def | function-definition:f | punctuation:( | parameter:a | punctuation:, | parameter:b | operator:= | number:2 | punctuation:) | operator:: | operator:= | number:1 | punctuation:; | operator:= | number:2 | function:f | punctuation:( | operator:== | punctuation:, | variable:c | operator:= | punctuation:, | variable:e | operator:= | number:1 | punctuation:) | constant:self | punctuation:. | property:orders | punctuation:. | function:append | punctuation:( | punctuation:. | property:total | punctuation:)',
     ],
     'js: decorators, properties and optional chaining' => [
         'js',
@@ -261,7 +261,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'go: a declared type is a type wherever it appears later, but not as a member or inside a comment' => [
         'go',
         "type entry struct { v int }\nvar e entry = entry{1}; m := map[string]entry{}; x.entry; type ID = string; var i ID\n// type of thing\nfunc (c *Cache) Get() { c.hits++; fmt.Println(c.mu) }",
-        'keyword:type | type:entry | keyword:struct | punctuation:{ | type:int | punctuation:} | keyword:var | type:entry | operator:= | type:entry | punctuation:{ | number:1 | punctuation:} | punctuation:; | operator::= | keyword:map | punctuation:[ | type:string | punctuation:] | type:entry | punctuation:{ | punctuation:} | punctuation:; | punctuation:. | property:entry | punctuation:; | keyword:type | type:ID | operator:= | type:string | punctuation:; | keyword:var | type:ID | comment:// type of thing | keyword:func | punctuation:( | operator:* | punctuation:) | function:Get | punctuation:( | punctuation:) | punctuation:{ | punctuation:. | property:hits | operator:++ | punctuation:; | punctuation:. | function:Println | punctuation:( | punctuation:. | property:mu | punctuation:) | punctuation:}',
+        'keyword:type | type:entry | keyword:struct | punctuation:{ | type:int | punctuation:} | keyword:var | type:entry | operator:= | type:entry | punctuation:{ | number:1 | punctuation:} | punctuation:; | operator::= | keyword:map | punctuation:[ | type:string | punctuation:] | type:entry | punctuation:{ | punctuation:} | punctuation:; | punctuation:. | property:entry | punctuation:; | keyword:type | type:ID | operator:= | type:string | punctuation:; | keyword:var | type:ID | comment:// type of thing | keyword:func | punctuation:( | parameter:c | operator:* | punctuation:) | function-definition:Get | punctuation:( | punctuation:) | punctuation:{ | punctuation:. | property:hits | operator:++ | punctuation:; | punctuation:. | function:Println | punctuation:( | punctuation:. | property:mu | punctuation:) | punctuation:}',
     ],
     'go: every name in a grouped type declaration is a type' => [
         'go',
@@ -296,7 +296,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: a name directly before a colon is a property in a member, parameter, key or index signature' => [
         'ts',
         "interface P {\n  readonly x: number\n  name?: string\n  [key: string]: T\n}\nconst o: P = { x: 0, type: 'a' };\nfunction describe<T extends P>(point: T): string {}",
-        'keyword:interface | type:P | punctuation:{ | keyword:readonly | property:x | operator:: | type:number | property:name | operator:?: | type:string | punctuation:[ | property:key | operator:: | type:string | punctuation:] | operator:: | type:T | punctuation:} | keyword:const | property:o | operator:: | type:P | operator:= | punctuation:{ | property:x | operator:: | number:0 | punctuation:, | property:type | operator:: | string:\'a\' | punctuation:} | punctuation:; | keyword:function | function:describe | operator:< | type:T | keyword:extends | type:P | operator:> | punctuation:( | property:point | operator:: | type:T | punctuation:) | operator:: | type:string | punctuation:{ | punctuation:}',
+        'keyword:interface | type:P | punctuation:{ | keyword:readonly | property:x | operator:: | type:number | property:name | operator:?: | type:string | punctuation:[ | property:key | operator:: | type:string | punctuation:] | operator:: | type:T | punctuation:} | keyword:const | property:o | operator:: | type:P | operator:= | punctuation:{ | property:x | operator:: | number:0 | punctuation:, | property:type | operator:: | string:\'a\' | punctuation:} | punctuation:; | keyword:function | function-definition:describe | operator:< | type:T | keyword:extends | type:P | operator:> | punctuation:( | parameter:point | operator:: | type:T | punctuation:) | operator:: | type:string | punctuation:{ | punctuation:}',
     ],
     'ts: a ternary branch, a case label, a capitalized key and default are not properties' => [
         'ts',
@@ -316,12 +316,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust: a generic function name, parameters and fields; a bound, a path and a called capital name are not' => [
         'rust',
         "pub fn tokenize<'src>(source: &'src str, n: usize) -> R where\n    T: Display,\n{ let p = Point { x: 1, y }; let mut q: i32 = a::b; HTTP::get(); URL(1); MAX }\nstruct S {\n    name: String,\n}",
-        'keyword:pub | keyword:fn | function:tokenize | operator:< | annotation:\'src | operator:> | punctuation:( | property:source | operator:: | operator:& | annotation:\'src | type:str | punctuation:, | property:n | operator:: | type:usize | punctuation:) | operator:-> | type:R | keyword:where | type:T | operator:: | type:Display | punctuation:, | punctuation:{ | keyword:let | operator:= | type:Point | punctuation:{ | property:x | operator:: | number:1 | punctuation:, | punctuation:} | punctuation:; | keyword:let | keyword:mut | property:q | operator:: | type:i32 | operator:= | type:a | operator::: | punctuation:; | type:HTTP | operator::: | function:get | punctuation:( | punctuation:) | punctuation:; | type:URL | punctuation:( | number:1 | punctuation:) | punctuation:; | constant:MAX | punctuation:} | keyword:struct | type:S | punctuation:{ | property:name | operator:: | type:String | punctuation:, | punctuation:}',
+        'keyword:pub | keyword:fn | function-definition:tokenize | operator:< | annotation:\'src | operator:> | punctuation:( | parameter:source | operator:: | operator:& | annotation:\'src | type:str | punctuation:, | parameter:n | operator:: | type:usize | punctuation:) | operator:-> | type:R | keyword:where | type:T | operator:: | type:Display | punctuation:, | punctuation:{ | keyword:let | operator:= | type:Point | punctuation:{ | property:x | operator:: | number:1 | punctuation:, | punctuation:} | punctuation:; | keyword:let | keyword:mut | property:q | operator:: | type:i32 | operator:= | type:a | operator::: | punctuation:; | type:HTTP | operator::: | function:get | punctuation:( | punctuation:) | punctuation:; | type:URL | punctuation:( | number:1 | punctuation:) | punctuation:; | constant:MAX | punctuation:} | keyword:struct | type:S | punctuation:{ | property:name | operator:: | type:String | punctuation:, | punctuation:}',
     ],
     'go: a generic function name; a type used above its declaration; names in a group, but not fields in a body' => [
         'go',
         "func New[K comparable]() *Cache[K] { return &Cache[K]{m: make(map[K]entry)} }\ntype (\n\tA int\n\tB struct {\n\t\tfield int\n\t}\n)\ntype Cache[K comparable] struct{}\ntype entry struct{}\nvar typed (\n\tnope int\n)",
-        'keyword:func | function:New | punctuation:[ | type:comparable | punctuation:] | punctuation:( | punctuation:) | operator:* | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | keyword:return | operator:& | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | property:m | operator:: | function:make | punctuation:( | keyword:map | punctuation:[ | punctuation:] | type:entry | punctuation:) | punctuation:} | punctuation:} | keyword:type | punctuation:( | type:A | type:int | type:B | keyword:struct | punctuation:{ | type:int | punctuation:} | punctuation:) | keyword:type | type:Cache | punctuation:[ | type:comparable | punctuation:] | keyword:struct | punctuation:{ | punctuation:} | keyword:type | type:entry | keyword:struct | punctuation:{ | punctuation:} | keyword:var | function:typed | punctuation:( | type:int | punctuation:)',
+        'keyword:func | function-definition:New | punctuation:[ | type:comparable | punctuation:] | punctuation:( | punctuation:) | operator:* | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | keyword:return | operator:& | type:Cache | punctuation:[ | punctuation:] | punctuation:{ | property:m | operator:: | function:make | punctuation:( | keyword:map | punctuation:[ | punctuation:] | type:entry | punctuation:) | punctuation:} | punctuation:} | keyword:type | punctuation:( | type:A | type:int | type:B | keyword:struct | punctuation:{ | type:int | punctuation:} | punctuation:) | keyword:type | type:Cache | punctuation:[ | type:comparable | punctuation:] | keyword:struct | punctuation:{ | punctuation:} | keyword:type | type:entry | keyword:struct | punctuation:{ | punctuation:} | keyword:var | function:typed | punctuation:( | type:int | punctuation:)',
     ],
     'python: a called name in capitals is a type' => [
         'python',
@@ -396,12 +396,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'kotlin: typed names, a declared function, string templates and a raw string' => [
         'kotlin',
         "data class Line(val name: String, val price: Double = 1.0)\nfun total(lines: List<Line>): Double = lines.sumOf { it.price }\nval s = \"n: \${lines.size}\\n\"; val r = \"\"\"raw \${x}\"\"\"; when (x) { is Ok -> 1 }",
-        'keyword:data | keyword:class | type:Line | punctuation:( | keyword:val | property:name | operator:: | type:String | punctuation:, | keyword:val | property:price | operator:: | type:Double | operator:= | number:1.0 | punctuation:) | keyword:fun | function:total | punctuation:( | property:lines | operator:: | type:List | operator:< | type:Line | operator:> | punctuation:) | operator:: | type:Double | operator:= | punctuation:. | property:sumOf | punctuation:{ | punctuation:. | property:price | punctuation:} | keyword:val | operator:= | string:"n:  | punctuation:${ | punctuation:. | property:size | punctuation:} | string-escape:\\n | string:" | punctuation:; | keyword:val | operator:= | string:"""raw  | punctuation:${ | punctuation:} | string:""" | punctuation:; | keyword:when | punctuation:( | punctuation:) | punctuation:{ | keyword:is | type:Ok | operator:-> | number:1 | punctuation:}',
+        'keyword:data | keyword:class | type:Line | punctuation:( | keyword:val | property:name | operator:: | type:String | punctuation:, | keyword:val | property:price | operator:: | type:Double | operator:= | number:1.0 | punctuation:) | keyword:fun | function-definition:total | punctuation:( | parameter:lines | operator:: | type:List | operator:< | type:Line | operator:> | punctuation:) | operator:: | type:Double | operator:= | punctuation:. | property:sumOf | punctuation:{ | punctuation:. | property:price | punctuation:} | keyword:val | operator:= | string:"n:  | punctuation:${ | punctuation:. | property:size | punctuation:} | string-escape:\\n | string:" | punctuation:; | keyword:val | operator:= | string:"""raw  | punctuation:${ | punctuation:} | string:""" | punctuation:; | keyword:when | punctuation:( | punctuation:) | punctuation:{ | keyword:is | type:Ok | operator:-> | number:1 | punctuation:}',
     ],
     'swift: labels, typed names, enum cases with and without a list, attributes' => [
         'swift',
         "struct Point: Equatable { var x: Double }\nenum Shape { case circle(center: Point, radius: Double)\n  case north, south }\n@MainActor func move(to point: Point) -> Double { switch s { case .north: return origin(x: 1) } }",
-        'keyword:struct | type:Point | operator:: | type:Equatable | punctuation:{ | keyword:var | property:x | operator:: | type:Double | punctuation:} | keyword:enum | type:Shape | punctuation:{ | keyword:case | function:circle | punctuation:( | property:center | operator:: | type:Point | punctuation:, | property:radius | operator:: | type:Double | punctuation:) | keyword:case | punctuation:, | punctuation:} | annotation:@MainActor | keyword:func | function:move | punctuation:( | operator:: | type:Point | punctuation:) | operator:-> | type:Double | punctuation:{ | keyword:switch | punctuation:{ | keyword:case | punctuation:. | property:north | operator:: | keyword:return | function:origin | punctuation:( | property:x | operator:: | number:1 | punctuation:) | punctuation:} | punctuation:}',
+        'keyword:struct | type:Point | operator:: | type:Equatable | punctuation:{ | keyword:var | property:x | operator:: | type:Double | punctuation:} | keyword:enum | type:Shape | punctuation:{ | keyword:case | function:circle | punctuation:( | property:center | operator:: | type:Point | punctuation:, | property:radius | operator:: | type:Double | punctuation:) | keyword:case | punctuation:, | punctuation:} | annotation:@MainActor | keyword:func | function-definition:move | punctuation:( | parameter:point | operator:: | type:Point | punctuation:) | operator:-> | type:Double | punctuation:{ | keyword:switch | punctuation:{ | keyword:case | punctuation:. | property:north | operator:: | keyword:return | function:origin | punctuation:( | property:x | operator:: | number:1 | punctuation:) | punctuation:} | punctuation:}',
     ],
     'c: preprocessor lines, a header in angle brackets, arrow members, struct names and macros' => [
         'c',
@@ -421,12 +421,12 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ruby: symbols, instance and global variables, interpolation, keyword arguments, a regex and a block comment' => [
         'ruby',
         "class Cart\n  attr_reader :items\n  def initialize(currency: :nok) = @items = []\n  def to_s = \"#{@items.size} items\\n\" + 'raw #{x}'\nend\n\$stdout.puts Shop::Cart.new(currency: :eur) if x =~ /^p/ && @@count > MAX\n=begin\nnotes\n=end",
-        "keyword:class | type:Cart | keyword:attr_reader | constant::items | keyword:def | function:initialize | punctuation:( | property:currency | operator:: | constant::nok | punctuation:) | operator:= | variable:@items | operator:= | punctuation:[ | punctuation:] | keyword:def | function:to_s | operator:= | string:\" | punctuation:#{ | variable:@items | punctuation:. | property:size | punctuation:} | string: items | string-escape:\\n | string:\" | operator:+ | string:'raw #{x}' | keyword:end | variable:\$stdout | punctuation:. | property:puts | type:Shop | operator::: | type:Cart | punctuation:. | function:new | punctuation:( | property:currency | operator:: | constant::eur | punctuation:) | keyword:if | operator:=~ | string:/^p/ | operator:&& | variable:@@count | operator:> | constant:MAX | comment:=begin\nnotes\n=end",
+        "keyword:class | type:Cart | keyword:attr_reader | constant::items | keyword:def | function-definition:initialize | punctuation:( | parameter:currency | operator:: | constant::nok | punctuation:) | operator:= | variable:@items | operator:= | punctuation:[ | punctuation:] | keyword:def | function-definition:to_s | operator:= | string:\" | punctuation:#{ | variable:@items | punctuation:. | property:size | punctuation:} | string: items | string-escape:\\n | string:\" | operator:+ | string:'raw #{x}' | keyword:end | variable:\$stdout | punctuation:. | property:puts | type:Shop | operator::: | type:Cart | punctuation:. | function:new | punctuation:( | property:currency | operator:: | constant::eur | punctuation:) | keyword:if | operator:=~ | string:/^p/ | operator:&& | variable:@@count | operator:> | constant:MAX | comment:=begin\nnotes\n=end",
     ],
     'lua: long comments and long strings, methods, builtins and operators' => [
         'lua',
         "--[[ long\ncomment ]] local t = setmetatable({}, Cache) -- line\nfunction Cache:get(key) return self.values[key] ~= nil and #self.order end\nprint([[raw\ntext]], \"a\\n\", 0xFF)",
-        "comment:--[[ long\ncomment ]] | keyword:local | operator:= | function:setmetatable | punctuation:( | punctuation:{ | punctuation:} | punctuation:, | punctuation:) | comment:-- line | keyword:function | function:Cache | operator:: | function:get | punctuation:( | punctuation:) | keyword:return | punctuation:. | property:values | punctuation:[ | punctuation:] | operator:~= | constant:nil | keyword:and | operator:# | punctuation:. | property:order | keyword:end | function:print | punctuation:( | string:[[raw\ntext]] | punctuation:, | string:\"a | string-escape:\\n | string:\" | punctuation:, | number:0xFF | punctuation:)",
+        "comment:--[[ long\ncomment ]] | keyword:local | operator:= | function:setmetatable | punctuation:( | punctuation:{ | punctuation:} | punctuation:, | punctuation:) | comment:-- line | keyword:function | operator:: | function-definition:get | punctuation:( | parameter:key | punctuation:) | keyword:return | punctuation:. | property:values | punctuation:[ | punctuation:] | operator:~= | constant:nil | keyword:and | operator:# | punctuation:. | property:order | keyword:end | function:print | punctuation:( | string:[[raw\ntext]] | punctuation:, | string:\"a | string-escape:\\n | string:\" | punctuation:, | number:0xFF | punctuation:)",
     ],
     'scss: variables, at-rules, a module function, a nested modifier and line comments' => [
         'scss',
@@ -506,7 +506,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'rust, swift, kotlin and dart: block comments nest' => [
         'rust',
         '/* a /* b */ c */ fn x() {} /** d /* e */ f */ let y; /* open /* closed */',
-        'comment:/* a /* b */ c */ | keyword:fn | function:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | doc-comment:/** d /* e */ f */ | keyword:let | punctuation:; | comment:/* open /* closed */',
+        'comment:/* a /* b */ c */ | keyword:fn | function-definition:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | doc-comment:/** d /* e */ f */ | keyword:let | punctuation:; | comment:/* open /* closed */',
     ],
 ]);
 
@@ -549,6 +549,126 @@ test('jsx element text is plain, and an unclosed element runs to the end without
         ->and(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), runs('jsx', '<div>unclosed {a <b'))))
         ->toBe('<div>unclosed {a <b');
 });
+
+test('definitions, calls and parameters are told apart', function (string $language, string $code, string $expected) {
+    expect(tokens($language, $code))->toBe($expected);
+})->with([
+    'js: definition, default, rest and destructuring' => [
+        'js',
+        'function add(a, b = 1, ...rest) { return add(a, rest); }',
+        'keyword:function | function-definition:add | punctuation:( | parameter:a | punctuation:, | parameter:b | operator:= | number:1 | punctuation:, | punctuation:. | punctuation:. | punctuation:. | parameter:rest | punctuation:) | punctuation:{ | keyword:return | function:add | punctuation:( | punctuation:, | punctuation:) | punctuation:; | punctuation:}',
+    ],
+    'js: destructured parameters with a default and a rename' => [
+        'js',
+        'function draw({ x, y: top = 0 }, [first, , third]) {}',
+        'keyword:function | function-definition:draw | punctuation:( | punctuation:{ | parameter:x | punctuation:, | property:y | operator:: | parameter:top | operator:= | number:0 | punctuation:} | punctuation:, | punctuation:[ | parameter:first | punctuation:, | punctuation:, | parameter:third | punctuation:] | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'js: anonymous functions, generators and arrows' => [
+        'js',
+        'const f = function (x) {}; function* gen(n) {} items.map((item, i) => item + i).filter(x => x > 0); run(async (job) => job);',
+        'keyword:const | operator:= | keyword:function | punctuation:( | parameter:x | punctuation:) | punctuation:{ | punctuation:} | punctuation:; | keyword:function | operator:* | function-definition:gen | punctuation:( | parameter:n | punctuation:) | punctuation:{ | punctuation:} | punctuation:. | function:map | punctuation:( | punctuation:( | parameter:item | punctuation:, | parameter:i | punctuation:) | operator:=> | operator:+ | punctuation:) | punctuation:. | function:filter | punctuation:( | parameter:x | operator:=> | operator:> | number:0 | punctuation:) | punctuation:; | function:run | punctuation:( | keyword:async | punctuation:( | parameter:job | punctuation:) | operator:=> | punctuation:) | punctuation:;',
+    ],
+    'js: a grouping parenthesis and a call hold no parameters' => [
+        'js',
+        'y = (a + b) * c; f(a, b); g((x)); if (ok) { (z) }',
+        'operator:= | punctuation:( | operator:+ | punctuation:) | operator:* | punctuation:; | function:f | punctuation:( | punctuation:, | punctuation:) | punctuation:; | function:g | punctuation:( | punctuation:( | punctuation:) | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:( | punctuation:) | punctuation:}',
+    ],
+    'js: a default holds an arrow of its own' => [
+        'js',
+        'function f(cb = (e) => e, n = g(h, i)) {}',
+        'keyword:function | function-definition:f | punctuation:( | parameter:cb | operator:= | punctuation:( | parameter:e | punctuation:) | operator:=> | punctuation:, | parameter:n | operator:= | function:g | punctuation:( | punctuation:, | punctuation:) | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'ts: typed, optional and generic parameters, and a return type' => [
+        'ts',
+        'function first<T>(items: Array<T>, fallback?: T, ...more: T[]): T | undefined {}',
+        'keyword:function | function-definition:first | operator:< | type:T | operator:> | punctuation:( | parameter:items | operator:: | type:Array | operator:< | type:T | operator:> | punctuation:, | parameter:fallback | operator:?: | type:T | punctuation:, | punctuation:. | punctuation:. | punctuation:. | parameter:more | operator:: | type:T | punctuation:[ | punctuation:] | punctuation:) | operator:: | type:T | operator:| | constant:undefined | punctuation:{ | punctuation:}',
+    ],
+    'ts: a typed arrow function with a return type' => [
+        'ts',
+        'const load = async (id: string, opts: Map<string, number> = new Map()): Promise<User> => fetch(id);',
+        'keyword:const | operator:= | keyword:async | punctuation:( | parameter:id | operator:: | type:string | punctuation:, | parameter:opts | operator:: | type:Map | operator:< | type:string | punctuation:, | type:number | operator:> | operator:= | keyword:new | type:Map | punctuation:( | punctuation:) | punctuation:) | operator:: | type:Promise | operator:< | type:User | operator:> | operator:=> | function:fetch | punctuation:( | punctuation:) | punctuation:;',
+    ],
+    'ts: a type or a default is no parameter, though a function type names its own' => [
+        'ts',
+        'function f(a: Foo, b: (x: number) => void = noop) {}',
+        'keyword:function | function-definition:f | punctuation:( | parameter:a | operator:: | type:Foo | punctuation:, | parameter:b | operator:: | punctuation:( | parameter:x | operator:: | type:number | punctuation:) | operator:=> | type:void | operator:= | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'python: positional, typed, defaulted, star and keyword parameters' => [
+        'python',
+        "def area(self, r: float = 1.0, *args, scale=2, **kwargs) -> float:\n    return area(r, scale=3)",
+        'keyword:def | function-definition:area | punctuation:( | constant:self | punctuation:, | parameter:r | operator:: | type:float | operator:= | number:1.0 | punctuation:, | operator:* | parameter:args | punctuation:, | parameter:scale | operator:= | number:2 | punctuation:, | operator:** | parameter:kwargs | punctuation:) | operator:-> | type:float | operator:: | keyword:return | function:area | punctuation:( | punctuation:, | variable:scale | operator:= | number:3 | punctuation:)',
+    ],
+    'python: lambdas, and a keyword argument in a call is not a parameter' => [
+        'python',
+        "key = lambda item, n=0: item[n]\nsorted(xs, key=lambda x: -x, reverse=True)\nf = lambda: None",
+        'operator:= | keyword:lambda | parameter:item | punctuation:, | parameter:n | operator:= | number:0 | operator:: | punctuation:[ | punctuation:] | function:sorted | punctuation:( | punctuation:, | variable:key | operator:= | keyword:lambda | parameter:x | operator:: | operator:- | punctuation:, | variable:reverse | operator:= | constant:True | punctuation:) | operator:= | keyword:lambda | operator:: | constant:None',
+    ],
+    'go: names before their types, receivers and variadics' => [
+        'go',
+        "func (s *Server) Handle(w http.ResponseWriter, a, b int, rest ...string) error {\n\treturn s.Handle(w, a, b)\n}",
+        'keyword:func | punctuation:( | parameter:s | operator:* | punctuation:) | function-definition:Handle | punctuation:( | parameter:w | punctuation:. | property:ResponseWriter | punctuation:, | parameter:a | punctuation:, | parameter:b | type:int | punctuation:, | parameter:rest | punctuation:. | punctuation:. | punctuation:. | type:string | punctuation:) | type:error | punctuation:{ | keyword:return | punctuation:. | function:Handle | punctuation:( | punctuation:, | punctuation:, | punctuation:) | punctuation:}',
+    ],
+    'go: unnamed parameters, generics and function literals' => [
+        'go',
+        "type H func(http.Handler, int) error\nfunc Map[K comparable, V any](m map[K]V) {}\nf := func(x int) int { return x }",
+        'keyword:type | type:H | keyword:func | punctuation:( | punctuation:. | property:Handler | punctuation:, | type:int | punctuation:) | type:error | keyword:func | function-definition:Map | punctuation:[ | type:comparable | punctuation:, | type:any | punctuation:] | punctuation:( | parameter:m | keyword:map | punctuation:[ | punctuation:] | punctuation:) | punctuation:{ | punctuation:} | operator::= | keyword:func | punctuation:( | parameter:x | type:int | punctuation:) | type:int | punctuation:{ | keyword:return | punctuation:}',
+    ],
+    'rust: patterns, mut, self and closures' => [
+        'rust',
+        'fn merge<T: Ord>(&mut self, mut left: Vec<T>, (a, b): (i32, i32)) -> Vec<T> { left.iter().map(|x| x * 2); let g = move |acc: i32, y| acc + y; merge(left) }',
+        'keyword:fn | function-definition:merge | operator:< | type:T | operator:: | type:Ord | operator:> | punctuation:( | operator:& | keyword:mut | keyword:self | punctuation:, | keyword:mut | parameter:left | operator:: | type:Vec | operator:< | type:T | operator:> | punctuation:, | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:: | punctuation:( | type:i32 | punctuation:, | type:i32 | punctuation:) | punctuation:) | operator:-> | type:Vec | operator:< | type:T | operator:> | punctuation:{ | punctuation:. | function:iter | punctuation:( | punctuation:) | punctuation:. | function:map | punctuation:( | operator:| | parameter:x | operator:| | operator:* | number:2 | punctuation:) | punctuation:; | keyword:let | operator:= | keyword:move | operator:| | parameter:acc | operator:: | type:i32 | punctuation:, | parameter:y | operator:| | operator:+ | punctuation:; | function:merge | punctuation:( | punctuation:) | punctuation:}',
+    ],
+    'rust: a fn pointer type and a bitwise or hold no parameters' => [
+        'rust',
+        'fn apply(f: fn(i32) -> i32, n: i32) -> i32 { f(n) | 1 }',
+        'keyword:fn | function-definition:apply | punctuation:( | parameter:f | operator:: | keyword:fn | punctuation:( | type:i32 | punctuation:) | operator:-> | type:i32 | punctuation:, | parameter:n | operator:: | type:i32 | punctuation:) | operator:-> | type:i32 | punctuation:{ | function:f | punctuation:( | punctuation:) | operator:| | number:1 | punctuation:}',
+    ],
+    'kotlin: typed, vararg and defaulted parameters, extensions and generics' => [
+        'kotlin',
+        'fun <T> List<T>.chunk(size: Int, vararg extra: T, step: Int = size): List<T> = chunk(size)',
+        'keyword:fun | operator:< | type:T | operator:> | type:List | operator:< | type:T | operator:> | punctuation:. | function-definition:chunk | punctuation:( | parameter:size | operator:: | type:Int | punctuation:, | keyword:vararg | parameter:extra | operator:: | type:T | punctuation:, | parameter:step | operator:: | type:Int | operator:= | punctuation:) | operator:: | type:List | operator:< | type:T | operator:> | operator:= | function:chunk | punctuation:( | punctuation:)',
+    ],
+    'swift: argument labels are not parameters' => [
+        'swift',
+        'func move(to point: Point, by delta: Int = 1, _ animated: Bool) -> Bool { move(to: p, by: 2, true) }',
+        'keyword:func | function-definition:move | punctuation:( | parameter:point | operator:: | type:Point | punctuation:, | parameter:delta | operator:: | type:Int | operator:= | number:1 | punctuation:, | parameter:animated | operator:: | type:Bool | punctuation:) | operator:-> | type:Bool | punctuation:{ | function:move | punctuation:( | property:to | operator:: | punctuation:, | property:by | operator:: | number:2 | punctuation:, | constant:true | punctuation:) | punctuation:}',
+    ],
+    'lua: tables, methods and varargs' => [
+        'lua',
+        "function M.load(path, ...) end\nfunction Cache:get(key) end\nlocal f = function(a, b) return a end",
+        'keyword:function | punctuation:. | function-definition:load | punctuation:( | parameter:path | punctuation:, | punctuation:. | punctuation:. | punctuation:. | punctuation:) | keyword:end | keyword:function | operator:: | function-definition:get | punctuation:( | parameter:key | punctuation:) | keyword:end | keyword:local | operator:= | keyword:function | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | keyword:return | keyword:end',
+    ],
+    'ruby: keyword, splat and block parameters, and blocks' => [
+        'ruby',
+        "def self.build(name, size = 1, *rest, key:, opt: 2, **o, &blk)\n  items.each { |item, i| puts item }\n  items.map do |x| x end\nend",
+        'keyword:def | constant:self | punctuation:. | function-definition:build | punctuation:( | parameter:name | punctuation:, | parameter:size | operator:= | number:1 | punctuation:, | operator:* | parameter:rest | punctuation:, | parameter:key | operator:: | punctuation:, | parameter:opt | operator:: | number:2 | punctuation:, | operator:** | parameter:o | punctuation:, | operator:& | parameter:blk | punctuation:) | punctuation:. | property:each | punctuation:{ | operator:| | parameter:item | punctuation:, | parameter:i | operator:| | function:puts | punctuation:} | punctuation:. | property:map | keyword:do | operator:| | parameter:x | operator:| | keyword:end | keyword:end',
+    ],
+    'ruby: an or is not a block\'s parameters' => [
+        'ruby',
+        "a = b | c\nx ||= y",
+        'operator:= | operator:| | operator:||=',
+    ],
+    'kotlin: a generic receiver is a type, the name after it the definition' => [
+        'kotlin',
+        'fun <T> List<T>.chunk(size: Int, vararg extra: T, step: Int = size): List<T> = chunk(size)',
+        'keyword:fun | operator:< | type:T | operator:> | type:List | operator:< | type:T | operator:> | punctuation:. | function-definition:chunk | punctuation:( | parameter:size | operator:: | type:Int | punctuation:, | keyword:vararg | parameter:extra | operator:: | type:T | punctuation:, | parameter:step | operator:: | type:Int | operator:= | punctuation:) | operator:: | type:List | operator:< | type:T | operator:> | operator:= | function:chunk | punctuation:( | punctuation:)',
+    ],
+    'jsx: a component\'s destructured props and an event handler\'s parameter' => [
+        'jsx',
+        'const Card = ({ title, items = [] }) => <ul onClick={(e) => go(e)}>{items.map(i => <li>{i}</li>)}</ul>;',
+        'keyword:const | type:Card | operator:= | punctuation:( | punctuation:{ | parameter:title | punctuation:, | parameter:items | operator:= | punctuation:[ | punctuation:] | punctuation:} | punctuation:) | operator:=> | punctuation:< | tag:ul | attr-name:onClick | operator:= | punctuation:{ | punctuation:( | parameter:e | punctuation:) | operator:=> | function:go | punctuation:( | punctuation:) | punctuation:} | punctuation:> | punctuation:{ | punctuation:. | function:map | punctuation:( | parameter:i | operator:=> | punctuation:< | tag:li | punctuation:> | punctuation:{ | punctuation:} | punctuation:</ | tag:li | punctuation:> | punctuation:) | punctuation:} | punctuation:</ | tag:ul | punctuation:> | punctuation:;',
+    ],
+    'js: a parenthesis that closes far away or not at all holds no parameters' => [
+        'js',
+        'x = (a, b',
+        'operator:= | punctuation:( | punctuation:,',
+    ],
+    'ts: a ternary\'s branch in parentheses is not an arrow function' => [
+        'ts',
+        'v = ok ? (a) : b;',
+        'operator:= | operator:? | punctuation:( | punctuation:) | operator:: | punctuation:;',
+    ],
+]);
 
 /**
  * The non-plain runs a grammar built from $spec writes for $code, as "kind:text" joined by " | ".
@@ -627,6 +747,54 @@ test('each shared option does what it documents, and nothing of it happens when 
         'variable:@"a b" | operator:+ | operator:@ | string:"open',
         'operator:@ | string:"a b" | operator:+ | operator:@ | string:"open',
     ],
+    'functionDeclarators: the name after the keyword is a definition, through a receiver to the member' => [
+        ['keywords' => ['def'], 'functionDeclarators' => ['def']],
+        'def a() def b.c d()',
+        'keyword:def | function-definition:a | punctuation:( | punctuation:) | keyword:def | punctuation:. | function-definition:c | function:d | punctuation:( | punctuation:)',
+        'function:a | punctuation:( | punctuation:) | punctuation:. | property:c | function:d | punctuation:( | punctuation:)',
+    ],
+    'parameterNames last: the name that ends a slot\'s pattern, before its type or default' => [
+        ['keywords' => ['def'], 'functionDeclarators' => ['def'], 'parameterNames' => 'last', 'colonNames' => true],
+        'def f(a, b: T = c, [d, e]) f(a)',
+        'keyword:def | function-definition:f | punctuation:( | parameter:a | punctuation:, | parameter:b | operator:: | operator:= | punctuation:, | punctuation:[ | parameter:d | punctuation:, | parameter:e | punctuation:] | punctuation:) | function:f | punctuation:( | punctuation:)',
+        'function:f | punctuation:( | punctuation:, | operator:: | operator:= | punctuation:, | punctuation:[ | punctuation:, | punctuation:] | punctuation:) | function:f | punctuation:( | punctuation:)',
+    ],
+    'parameterNames colon: the name before the slot\'s colon, not a label before it' => [
+        ['keywords' => ['fn'], 'functionDeclarators' => ['fn'], 'parameterNames' => 'colon'],
+        'fn f(to x: T, (a, b): P, U)',
+        'keyword:fn | function-definition:f | punctuation:( | parameter:x | operator:: | punctuation:, | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:: | punctuation:, | punctuation:)',
+        'function:f | punctuation:( | operator:: | punctuation:, | punctuation:( | punctuation:, | punctuation:) | operator:: | punctuation:, | punctuation:)',
+    ],
+    'parameterNames first: the slot\'s first name, followed by its type' => [
+        ['keywords' => ['func'], 'functionDeclarators' => ['func'], 'parameterNames' => 'first'],
+        'func f(a, b T, c *U) func g(T, U)',
+        'keyword:func | function-definition:f | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:, | parameter:c | operator:* | punctuation:) | keyword:func | function-definition:g | punctuation:( | punctuation:, | punctuation:)',
+        'function:f | punctuation:( | punctuation:, | punctuation:, | operator:* | punctuation:) | function:g | punctuation:( | punctuation:, | punctuation:)',
+    ],
+    'arrowParameters =>: a name or a parenthesis before the arrow, not a grouping' => [
+        ['arrowParameters' => '=>'],
+        'f((a, b) => a, c => c, (d + e))',
+        'function:f | punctuation:( | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:=> | punctuation:, | parameter:c | operator:=> | punctuation:, | punctuation:( | operator:+ | punctuation:) | punctuation:)',
+        'function:f | punctuation:( | punctuation:( | punctuation:, | punctuation:) | operator:=> | punctuation:, | operator:=> | punctuation:, | punctuation:( | operator:+ | punctuation:) | punctuation:)',
+    ],
+    'arrowParameters ->: the same with a thin arrow' => [
+        ['arrowParameters' => '->'],
+        'f((a, b) -> a, c -> c)',
+        'function:f | punctuation:( | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:-> | punctuation:, | parameter:c | operator:-> | punctuation:)',
+        'function:f | punctuation:( | punctuation:( | punctuation:, | punctuation:) | operator:-> | punctuation:, | operator:-> | punctuation:)',
+    ],
+    'lambdaKeywords: the names up to the colon' => [
+        ['keywords' => ['lambda'], 'lambdaKeywords' => ['lambda']],
+        'lambda a, b=c: a',
+        'keyword:lambda | parameter:a | punctuation:, | parameter:b | operator:= | operator::',
+        'punctuation:, | operator:= | operator::',
+    ],
+    'pipeParameters: a block\'s names between bars where a value starts, not a bitwise or' => [
+        ['pipeParameters' => true],
+        '{ |a, b| a } x | y',
+        'punctuation:{ | operator:| | parameter:a | punctuation:, | parameter:b | operator:| | punctuation:} | operator:|',
+        'punctuation:{ | operator:| | punctuation:, | operator:| | punctuation:} | operator:|',
+    ],
     'rawStrings: a closer of three equal bytes ends at the last of a longer run' => [
         ['rawStrings' => ['"""']],
         '"""a "b"""" + 1',
@@ -638,6 +806,53 @@ test('each shared option does what it documents, and nothing of it happens when 
 test('a one-byte raw string closer does not swallow the next string', function () {
     expect(config_tokens(['rawStrings' => ['`']], '`a``b`'))->toBe('string:`a` | string:`b`');
 });
+
+test('parameter lists that never close, nest or repeat scale linearly', function (string $method, string $unit) {
+    $grammar = new KeywordGrammar(Configs::{$method}());
+    $discard = new class implements Renderer {
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    $time = static function (string $input) use ($grammar, $discard): float {
+        $start = hrtime(true);
+        $grammar->tokenize($input, $discard);
+
+        return (hrtime(true) - $start) / 1e6;
+    };
+
+    // A list is read ahead when it opens; a read that ran to the end from every opener would be quadratic.
+    $small = INF;
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $small = min($small, $time(str_repeat($unit, (int) (32_768 / strlen($unit)))));
+    }
+    $large = INF;
+    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+        $large = min($large, $time(str_repeat($unit, (int) (262_144 / strlen($unit)))));
+    }
+
+    expect($large)->toBeLessThan($small * 12, "{$method}: {$small} ms at 32 KB, {$large} ms at 256 KB");
+})->with([
+    'js: definitions that never close' => ['javascript', 'function f('],
+    'js: a list that never closes' => ['javascript', 'function f(a, '],
+    'js: arrow functions nested in defaults' => ['javascript', '(a = (b) => '],
+    'js: parentheses before an arrow that never close' => ['javascript', '(a, (b, c) => '],
+    'ts: generics in types that never close' => ['typescript', 'function f(a: Map<'],
+    'python: definitions that never close' => ['python', 'def a(a, '],
+    'python: lambdas without a colon' => ['python', 'lambda a, '],
+    'go: receivers that never close' => ['go', 'func (a '],
+    'go: unnamed parameters' => ['go', 'func f(a, '],
+    'rust: generics that never close' => ['rust', 'fn f<'],
+    'rust: closures that never close' => ['rust', '= |a, '],
+    'ruby: blocks that never close' => ['ruby', '{ |a, '],
+    'kotlin: generics before the name' => ['kotlin', 'fun <'],
+    'scala: lists that follow each other' => ['scala', 'def f(a: A)('],
+]);
 
 test('names before colons, case lists, interpolations, heredocs and equals names scale linearly at sizes where a search to the end shows', function (string $method, string $unit) {
     $grammar = new KeywordGrammar(Configs::{$method}());

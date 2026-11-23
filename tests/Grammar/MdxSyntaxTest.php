@@ -69,7 +69,7 @@ test('mdx tokenizes', function (string $code, string $expected) {
     ],
     'a blank line inside an exported function does not end it' => [
         "export function F() {\n  const a = 1\n\n  return a\n}\n\n*x*",
-        'keyword:export | keyword:function | function:F | punctuation:( | punctuation:) | punctuation:{ | keyword:const | operator:= | number:1 | keyword:return | punctuation:} | constant:*x*',
+        'keyword:export | keyword:function | function-definition:F | punctuation:( | punctuation:) | punctuation:{ | keyword:const | operator:= | number:1 | keyword:return | punctuation:} | constant:*x*',
     ],
     'an expression in text' => ['Total: {count * 2} items', 'punctuation:{ | operator:* | number:2 | punctuation:}'],
     'a comment is a comment in braces' => ['{/* note */}', 'punctuation:{ | comment:/* note */ | punctuation:}'],
@@ -95,7 +95,7 @@ test('mdx tokenizes', function (string $code, string $expected) {
     ],
     'an expression over several lines' => [
         "{items.map(i =>\n  <li>{i}</li>\n)}\nafter *x*",
-        'punctuation:{ | punctuation:. | function:map | punctuation:( | operator:=> | punctuation:< | tag:li | punctuation:> | punctuation:{ | punctuation:} | punctuation:</ | tag:li | punctuation:> | punctuation:) | punctuation:} | constant:*x*',
+        'punctuation:{ | punctuation:. | function:map | punctuation:( | parameter:i | operator:=> | punctuation:< | tag:li | punctuation:> | punctuation:{ | punctuation:} | punctuation:</ | tag:li | punctuation:> | punctuation:) | punctuation:} | constant:*x*',
     ],
     'braces in strings, templates and comments do not close an expression' => [
         '{f(\'}\', `}${a}`) /* } */}',

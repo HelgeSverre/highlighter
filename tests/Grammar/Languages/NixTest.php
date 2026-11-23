@@ -74,7 +74,7 @@ test('nix tokenizes', function (string $code, string $expected) {
     ],
     'a lambda parameter before a colon is a variable' => [
         'x: y: x',
-        'variable:x | punctuation:: | variable:y | punctuation::',
+        'parameter:x | punctuation:: | parameter:y | punctuation::',
     ],
     'a colon glued to text is a URI, not a parameter' => [
         'x:y',
@@ -82,15 +82,15 @@ test('nix tokenizes', function (string $code, string $expected) {
     ],
     'a pattern names its parameters, defaults and the ellipsis' => [
         '{ a, b ? 1, ... }: a',
-        'punctuation:{ | variable:a | punctuation:, | variable:b | operator:? | number:1 | punctuation:, | punctuation:... | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:a | punctuation:, | parameter:b | operator:? | number:1 | punctuation:, | punctuation:... | punctuation:} | punctuation::',
     ],
     'a default may hold a braced set and a call' => [
         '{ pkgs ? import <nixpkgs> { }, lib }: lib',
-        'punctuation:{ | variable:pkgs | operator:? | keyword:import | string:<nixpkgs> | punctuation:{ | punctuation:} | punctuation:, | variable:lib | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:pkgs | operator:? | keyword:import | string:<nixpkgs> | punctuation:{ | punctuation:} | punctuation:, | parameter:lib | punctuation:} | punctuation::',
     ],
     'an argument binding on either side of a pattern' => [
         '{ a }@args: 1 ; all@{ b, ... }: 2',
-        'punctuation:{ | variable:a | punctuation:} | operator:@ | variable:args | punctuation:: | number:1 | punctuation:; | variable:all | operator:@ | punctuation:{ | variable:b | punctuation:, | punctuation:... | punctuation:} | punctuation:: | number:2',
+        'punctuation:{ | parameter:a | punctuation:} | operator:@ | parameter:args | punctuation:: | number:1 | punctuation:; | parameter:all | operator:@ | punctuation:{ | parameter:b | punctuation:, | punctuation:... | punctuation:} | punctuation:: | number:2',
     ],
     'an attribute set that is not a pattern keeps its names as properties' => [
         '{ a = 1; }',
@@ -146,15 +146,15 @@ test('nix tokenizes', function (string $code, string $expected) {
     ],
     'comments between pattern entries do not hide the parameters' => [
         "{ lib\n, stdenv\n, fetchFromGitHub # source\n, cmake ? null\n}:\nx",
-        'punctuation:{ | variable:lib | punctuation:, | variable:stdenv | punctuation:, | variable:fetchFromGitHub | comment:# source | punctuation:, | variable:cmake | operator:? | constant:null | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:lib | punctuation:, | parameter:stdenv | punctuation:, | parameter:fetchFromGitHub | comment:# source | punctuation:, | parameter:cmake | operator:? | constant:null | punctuation:} | punctuation::',
     ],
     'block comments between pattern entries do not hide the parameters' => [
         '{ a /* one, two */, b }: a',
-        'punctuation:{ | variable:a | comment:/* one, two */ | punctuation:, | variable:b | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:a | comment:/* one, two */ | punctuation:, | parameter:b | punctuation:} | punctuation::',
     ],
     'a default string holding commas and braces keeps the pattern' => [
         '{ pkgs, name ? "a,b", ... }: pkgs',
-        'punctuation:{ | variable:pkgs | punctuation:, | variable:name | operator:? | string:"a,b" | punctuation:, | punctuation:... | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:pkgs | punctuation:, | parameter:name | operator:? | string:"a,b" | punctuation:, | punctuation:... | punctuation:} | punctuation::',
     ],
     'dollar dollar brace is literal text in strings' => [
         'z = "$${notInterp}";',
@@ -190,15 +190,23 @@ test('nix tokenizes', function (string $code, string $expected) {
     ],
     'a lambda parameter may be followed by a spaced colon' => [
         'f = x : x;',
-        'property:f | operator:= | variable:x | punctuation:: | punctuation:;',
+        'property:f | operator:= | parameter:x | punctuation:: | punctuation:;',
     ],
     'a spaced colon before text is a lambda, not a URI' => [
         'x :y',
-        'variable:x | punctuation::',
+        'parameter:x | punctuation::',
     ],
     'an argument binding may be spaced from its pattern' => [
         'a @ { b }: b',
-        'variable:a | operator:@ | punctuation:{ | variable:b | punctuation:} | punctuation::',
+        'parameter:a | operator:@ | punctuation:{ | parameter:b | punctuation:} | punctuation::',
+    ],
+    'a default and the body use names but bind none' => [
+        '{ a ? b, b }: a: c: a + b',
+        'punctuation:{ | parameter:a | operator:? | punctuation:, | parameter:b | punctuation:} | punctuation:: | parameter:a | punctuation:: | parameter:c | punctuation:: | operator:+',
+    ],
+    'a let binding is a property, not a parameter, and its use is plain' => [
+        'let x = 1; in map (y: y) [ x ]',
+        'keyword:let | property:x | operator:= | number:1 | punctuation:; | keyword:in | function:map | punctuation:( | parameter:y | punctuation:: | punctuation:) | punctuation:[ | punctuation:]',
     ],
     'a float may start with a dot' => [
         'r = .5 + .25e2;',
@@ -210,15 +218,15 @@ test('nix tokenizes', function (string $code, string $expected) {
     ],
     'a default may hold braces nested two deep' => [
         '{ extra ? { a = { b = 1; }; }, c }: c',
-        'punctuation:{ | variable:extra | operator:? | punctuation:{ | property:a | operator:= | punctuation:{ | property:b | operator:= | number:1 | punctuation:; | punctuation:} | punctuation:; | punctuation:} | punctuation:, | variable:c | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:extra | operator:? | punctuation:{ | property:a | operator:= | punctuation:{ | property:b | operator:= | number:1 | punctuation:; | punctuation:} | punctuation:; | punctuation:} | punctuation:, | parameter:c | punctuation:} | punctuation::',
     ],
     'a default may be an indented string holding a comma' => [
         "{ a ? ''x, y'', b }: b",
-        "punctuation:{ | variable:a | operator:? | string:''x, y'' | punctuation:, | variable:b | punctuation:} | punctuation::",
+        "punctuation:{ | parameter:a | operator:? | string:''x, y'' | punctuation:, | parameter:b | punctuation:} | punctuation::",
     ],
     'a default may end in a primed name' => [
         "{ a ? x', b }: b",
-        'punctuation:{ | variable:a | operator:? | punctuation:, | variable:b | punctuation:} | punctuation::',
+        'punctuation:{ | parameter:a | operator:? | punctuation:, | parameter:b | punctuation:} | punctuation::',
     ],
     'a doubled dollar is literal, so a third dollar may still interpolate' => [
         '"$$${x}" + "$$" + "$${y}"',
@@ -310,4 +318,6 @@ test('nix scales linearly for every opener', function (string $unit) {
     'nested braced default' => ['{a?{b{'],
     'indented string default' => ["{a?''"],
     'backslash' => ['"\\'],
+    'curried lambdas' => ['x: '],
+    'argument bindings' => ['a@'],
 ]);

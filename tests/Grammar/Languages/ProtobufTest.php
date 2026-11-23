@@ -103,7 +103,7 @@ test('protobuf tokenizes', function (string $code, string $expected) {
     ],
     'service with unary and streaming rpcs' => [
         'service S { rpc A(Req) returns (stream Res); rpc B(stream Req) returns (Res); }',
-        'keyword:service | type:S | punctuation:{ | keyword:rpc | function:A | punctuation:( | type:Req | punctuation:) | keyword:returns | punctuation:( | keyword:stream | type:Res | punctuation:) | punctuation:; | keyword:rpc | function:B | punctuation:( | keyword:stream | type:Req | punctuation:) | keyword:returns | punctuation:( | type:Res | punctuation:) | punctuation:; | punctuation:}',
+        'keyword:service | type:S | punctuation:{ | keyword:rpc | function-definition:A | punctuation:( | type:Req | punctuation:) | keyword:returns | punctuation:( | keyword:stream | type:Res | punctuation:) | punctuation:; | keyword:rpc | function-definition:B | punctuation:( | keyword:stream | type:Req | punctuation:) | keyword:returns | punctuation:( | type:Res | punctuation:) | punctuation:; | punctuation:}',
     ],
     'option statement' => [
         'option java_package = "x.y";',
@@ -167,7 +167,7 @@ test('the sample colours its constructs', function () {
         ->toContain('keyword:message | type:Order')
         ->toContain('keyword:enum | type:Status')
         ->toContain('keyword:service | type:OrderService')
-        ->toContain('keyword:rpc | function:GetOrder')
+        ->toContain('keyword:rpc | function-definition:GetOrder')
         ->toContain('keyword:returns')
         ->toContain('keyword:stream | type:Order')
         ->toContain('keyword:oneof | property:payment')

@@ -58,6 +58,12 @@ test('fromArray rejects malformed specs with the package exception, naming the k
     'backtick names where a backtick is no identifier byte' => [['backtickNames' => true], 'backtickNames'],
     'labels without colon names' => [['colonLabels' => true], 'colonLabels'],
     'block calls as a string' => [['blockCalls' => 'yes'], 'blockCalls'],
+    'a parameter shape that is not one of the three' => [['parameterNames' => 'name: Type'], 'parameterNames'],
+    'parameter names as a list' => [['parameterNames' => ['last']], 'parameterNames'],
+    'an arrow that is neither => nor ->' => [['arrowParameters' => '~>'], 'arrowParameters'],
+    'an empty lambda keyword' => [['lambdaKeywords' => ['']], 'lambdaKeywords'],
+    'lambda keywords as a string' => [['lambdaKeywords' => 'lambda'], 'lambdaKeywords'],
+    'pipe parameters as a string' => [['pipeParameters' => 'yes'], 'pipeParameters'],
 ]);
 
 test('the language options accept what their languages need', function () {
@@ -81,6 +87,30 @@ test('the language options accept what their languages need', function () {
         ->and($config->interpolatorPrefixes && $config->backtickNames && $config->colonLabels && $config->blockCalls)
         ->toBeTrue();
 });
+
+test('the parameter options accept every shape and arrow, also from JSON', function (string $shape, string $arrow) {
+    $config = GrammarConfig::fromJson(json_encode([
+        'functionDeclarators' => ['def'],
+        'parameterNames' => $shape,
+        'arrowParameters' => $arrow,
+        'lambdaKeywords' => ['lambda'],
+        'pipeParameters' => true,
+    ], JSON_THROW_ON_ERROR));
+
+    expect($config->parameterNames)
+        ->toBe($shape)
+        ->and($config->arrowParameters)
+        ->toBe($arrow)
+        ->and($config->lambdaKeywords)
+        ->toBe(['lambda'])
+        ->and($config->pipeParameters)
+        ->toBeTrue();
+})->with([
+    'last, fat arrow' => ['last', '=>'],
+    'colon, thin arrow' => ['colon', '->'],
+    'first, no arrow' => ['first', ''],
+    'none' => ['', ''],
+]);
 
 test('config errors are catchable through the package marker interface', function () {
     try {

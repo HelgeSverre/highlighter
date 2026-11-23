@@ -16,8 +16,10 @@ use HelgeSverre\Highlighter\TokenKind;
  *   - the symbol at the head of a list is a special form (`define`, `match`, `defagent`),
  *     an operator (`+`, `<=`) or a call; anywhere else it is plain data;
  *   - a quoted list (`'(a b c)`) is data, so its head is not a call;
- *   - the name after a definition form is highlighted as what it defines, and
- *     parameters and `let` bindings as variables;
+ *   - the name after a function definition form (`defn`, `(define (name …) …)`) is a
+ *     definition and a variable definition's a variable; the names in the parameter
+ *     list of a definition, `lambda` or `fn` are parameters, and `let` bindings and
+ *     `define-values` names are variables;
  *   - the clauses of `match`, `cond` and `case` start with a pattern, not a call;
  *   - `:keyword`, `#t`/`#f`/`nil`, `#\a` characters, `#"regex"` literals, `#x1F`
  *     numbers and the short-lambda arguments `%`, `%1`, `%&` are recognized as such;
@@ -77,7 +79,7 @@ final class SemaLexer implements Grammar
         'do' => 'let', // (do ((i 0 (+ i 1))) ((= i 5)) …)
         'let-values' => 'values', // (let-values (((a b) expr)) …)
         'let*-values' => 'values',
-        'define-values' => 'params', // (define-values (a b) expr)
+        'define-values' => 'names', // (define-values (a b) expr)
         'parameterize' => 'let',
         'if-let' => 'pair', // (if-let (a expr) …)
         'when-let' => 'pair',
@@ -182,7 +184,7 @@ final class SemaLexer implements Grammar
                     $regions[] = [$depth, $pending];
                     $pending = null;
                 } elseif ($formals) {
-                    $regions[] = [$depth, 'params'];
+                    $regions[] = [$depth, 'names'];
                 } elseif ($naming === 'variable' && $opener === '(') {
                     // (define (name args) …): the head is the function's name, the rest its parameters.
                     $naming = 'function';
@@ -195,8 +197,8 @@ final class SemaLexer implements Grammar
                 $head = false;
                 $binds = false;
                 $formals = $dataAt === null && $style === 'values' && $depth === ($regionDepth + 1);
-                if ($dataAt !== null || $style === 'params') {
-                    // data, or a parameter list: nothing in it is a call
+                if ($dataAt !== null || $style === 'params' || $style === 'names') {
+                    // data, or a list of names: nothing in it is a call
                 } elseif ($style === 'pair' && $depth === $regionDepth || $style === 'let' && $depth === ($regionDepth + 1)) {
                     $binds = true;
                 } elseif (($style === 'let' || $style === 'values') && $depth === $regionDepth || $formals) {
@@ -289,14 +291,17 @@ final class SemaLexer implements Grammar
 
             if ($naming !== null && ! self::isNumber($word)) {
                 // The name a definition form introduces; a function's parameter list follows it.
-                $out->write($naming === 'function' ? TokenKind::Function : TokenKind::Variable, $word);
+                $out->write($naming === 'function' ? TokenKind::FunctionDefinition : TokenKind::Variable, $word);
                 $pending = $naming === 'function' && in_array($definer, self::PARAMETERIZED, true) && (array_last($regions)[0] ?? null) !== $depth ? 'params' : null;
                 $naming = null;
                 continue;
             }
 
-            $inParameters = $dataAt === null && (array_last($regions)[1] ?? '') === 'params';
-            $kind = $this->classify($word, $wasHead, $wasBinds || $inParameters);
+            $names = $dataAt === null ? array_last($regions)[1] ?? '' : '';
+            $kind = $this->classify($word, $wasHead, $wasBinds || $names === 'params' || $names === 'names');
+            if ($kind === TokenKind::Variable && $names === 'params' && ! $wasBinds) {
+                $kind = TokenKind::Parameter;
+            }
             $out->write($kind, $word);
 
             if ($kind === TokenKind::Keyword && $wasHead) {

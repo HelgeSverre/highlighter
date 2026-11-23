@@ -20,11 +20,17 @@ use HelgeSverre\Highlighter\TokenKind;
  *   - `:name` is an atom but `a::b` is an operator, `key:` in a keyword list is a
  *     property but `Mod.fun` is a call, `@doc """…"""` is documentation.
  *
- * A name is a call when a parenthesis follows it, when it follows `Module.`, when
- * `def` or `defp` declares it, or when `&name/1` captures it. Names after another
- * dot are properties unless called. Calls without parentheses to local functions
- * (`puts x`) are not recognized: they cannot be told from a variable by looking at
- * the line.
+ * A name is a call when a parenthesis follows it, when it follows `Module.`, or when
+ * `&name/1` captures it; the name `def`, `defp`, `defmacro` or `defguard` gives is a
+ * definition. Names after another dot are properties unless called. Calls without
+ * parentheses to local functions (`puts x`) are not recognized: they cannot be told
+ * from a variable by looking at the line.
+ *
+ * The names a definition's parenthesised argument patterns bind are parameters, and
+ * so are those of the first clause head of a `fn`. A default after `\\`, a type after
+ * `::`, a pinned `^name` and a `when` guard bind nothing. A definition without
+ * parentheses (`def add a, b do`) and the later clauses of a multi-clause `fn` are
+ * not read: their heads cannot be told from the body without a parser.
  *
  * Single pass; the stack is capped, so nothing nests past a fixed depth, and every
  * byte is emitted once.
@@ -53,6 +59,19 @@ final class ElixirLexer implements Grammar
 
     /** The last token was `@spec` or `@callback`, so the name that follows is the function being specified. */
     private const int SPECIFIED = 64;
+
+    /** The last token was a `^`: the name it pins is matched against, not bound. */
+    private const int PINNED = 128;
+
+    /** The last token was a definition's name and a `(` follows it directly: its parameter list. */
+    private const int DEFINED = 256;
+
+    /** Where the parameter state is: in no head, in a `def name(…)` list, or in a `fn … ->` head. */
+    private const int HEAD_NONE = 0;
+
+    private const int HEAD_DEF = 1;
+
+    private const int HEAD_FN = 2;
 
     private const string IDENT = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@';
 
@@ -211,6 +230,21 @@ final class ElixirLexer implements Grammar
     /** The rest of the line is a typespec: names are types. */
     private bool $typespec = false;
 
+    /** The head whose names are parameters: one of the HEAD_ constants. */
+    private int $head = self::HEAD_NONE;
+
+    /**
+     * Where the head is read: the code frame it is in (names in a string or an
+     * interpolation inside it are not its parameters), the brackets open inside it (the
+     * `(` of a `def` list counts as the first), the depth a default or a type started at
+     * (until a comma at that depth nothing is bound; 0 when there is none), whether a
+     * `when` guard of a `fn` has started, and whether the `fn` head has a token yet, after
+     * which a line break at its top level ends it.
+     *
+     * @var array{frame: int, depth: int, skip: int, guard: bool, seen: bool}
+     */
+    private array $headState = ['frame' => -1, 'depth' => 0, 'skip' => 0, 'guard' => false, 'seen' => false];
+
     public function tokenize(string $code, Renderer $out): void
     {
         $this->out = $out;
@@ -219,6 +253,7 @@ final class ElixirLexer implements Grammar
         $this->pos = 0;
         $this->context = 0;
         $this->typespec = false;
+        $this->head = self::HEAD_NONE;
         $this->frames = [$this->codeFrame()];
 
         while ($this->pos < $this->len) {
@@ -276,8 +311,12 @@ final class ElixirLexer implements Grammar
 
         $blank = strspn($code, self::BLANK, $pos);
         if ($blank > 0) {
-            if ($this->typespec && str_contains(substr($code, $pos, $blank), "\n")) {
+            $fnHeadOpen = $this->head === self::HEAD_FN && $this->headState['seen'] && $this->headState['depth'] === 0;
+            if (($this->typespec || $fnHeadOpen) && str_contains(substr($code, $pos, $blank), "\n")) {
                 $this->typespec = false;
+                if ($fnHeadOpen) {
+                    $this->head = self::HEAD_NONE;
+                }
             }
             $this->out->write(TokenKind::Plain, substr($code, $pos, $blank));
             $this->pos += $blank;
@@ -295,6 +334,7 @@ final class ElixirLexer implements Grammar
 
         $context = $this->context;
         $this->context = 0;
+        $pending = ($context & self::DEFINED) !== 0;
         $documented = ($context & self::DOCUMENTED) !== 0;
 
         if ($byte === '"' || $byte === "'") {
@@ -308,7 +348,7 @@ final class ElixirLexer implements Grammar
         }
 
         if ($byte === ':') {
-            $this->atom();
+            $this->atom($top);
 
             return;
         }
@@ -348,7 +388,7 @@ final class ElixirLexer implements Grammar
         }
 
         if (strpbrk($byte, self::START) !== false) {
-            $this->name($context);
+            $this->name($context, $top);
 
             return;
         }
@@ -357,6 +397,7 @@ final class ElixirLexer implements Grammar
             $this->frames[$top]['depth']++;
             $this->out->write(TokenKind::Punctuation, '{');
             $this->pos++;
+            $this->headOpen($top);
 
             return;
         }
@@ -366,8 +407,12 @@ final class ElixirLexer implements Grammar
             $this->pos++;
             if ($this->frames[$top]['depth'] > 0) {
                 $this->frames[$top]['depth']--;
+                $this->headClose($top);
             } elseif ($top > 0) {
                 array_pop($this->frames);
+                if ($top === $this->headState['frame']) {
+                    $this->head = self::HEAD_NONE;
+                }
             }
 
             return;
@@ -393,6 +438,11 @@ final class ElixirLexer implements Grammar
             if (($code[$pos + 1] ?? '') === $byte && ($code[$pos + 2] ?? '') !== $byte) {
                 $this->out->write(TokenKind::Punctuation, $byte . $byte);
                 $this->pos += 2;
+                if ($byte === '<') {
+                    $this->headOpen($top);
+                } else {
+                    $this->headClose($top);
+                }
 
                 return;
             }
@@ -401,15 +451,37 @@ final class ElixirLexer implements Grammar
         if (strpbrk($byte, self::PUNCTUATION) !== false) {
             $this->out->write(TokenKind::Punctuation, $byte);
             $this->pos++;
+            if ($byte === '(' && $pending) {
+                $this->head = self::HEAD_DEF;
+                $this->headState = ['frame' => $top, 'depth' => 1, 'skip' => 0, 'guard' => false, 'seen' => true];
+            } elseif ($byte === '(' || $byte === '[') {
+                $this->headOpen($top);
+            } elseif ($byte === ')' || $byte === ']') {
+                $this->headClose($top);
+            } elseif ($byte === ',' && $this->headState['skip'] >= $this->headState['depth'] && $top === $this->headState['frame']) {
+                $this->headState['skip'] = 0;
+            }
 
             return;
         }
 
         if (strpbrk($byte, self::OPERATORS) !== false) {
             $run = strspn($code, self::OPERATORS, $pos);
-            $this->out->write(TokenKind::Operator, substr($code, $pos, $run));
+            $operator = substr($code, $pos, $run);
+            $this->out->write(TokenKind::Operator, $operator);
             $this->pos += $run;
-            $this->context = $run === 1 && $byte === '&' ? self::CAPTURED : 0;
+            $this->context = match (true) {
+                $operator === '&' => self::CAPTURED,
+                $operator[$run - 1] === '^' => self::PINNED,
+                default => 0,
+            };
+            if ($this->head !== self::HEAD_NONE && $top === $this->headState['frame']) {
+                if ($operator === '->' && $this->head === self::HEAD_FN && $this->headState['depth'] === 0) {
+                    $this->head = self::HEAD_NONE;
+                } elseif ($operator === '\\\\' && $this->headState['skip'] === 0) {
+                    $this->headState['skip'] = $this->headState['depth'];
+                }
+            }
 
             return;
         }
@@ -469,7 +541,7 @@ final class ElixirLexer implements Grammar
     }
 
     /** `:name`, `:"quoted"`, `::`; a lone colon is punctuation. */
-    private function atom(): void
+    private function atom(int $top): void
     {
         $code = $this->code;
         $pos = $this->pos;
@@ -478,6 +550,9 @@ final class ElixirLexer implements Grammar
         if ($next === ':') {
             $this->out->write(TokenKind::Operator, '::');
             $this->pos += 2;
+            if ($this->head !== self::HEAD_NONE && $top === $this->headState['frame'] && $this->headState['skip'] === 0) {
+                $this->headState['skip'] = max(1, $this->headState['depth']);
+            }
 
             return;
         }
@@ -572,7 +647,32 @@ final class ElixirLexer implements Grammar
         $this->pos = $end;
     }
 
-    private function name(int $context): void
+    /** A bracket opens inside the head being read. */
+    private function headOpen(int $top): void
+    {
+        if ($this->head !== self::HEAD_NONE && $top === $this->headState['frame']) {
+            $this->headState['depth']++;
+            $this->headState['seen'] = true;
+        }
+    }
+
+    /** A bracket closes inside the head being read; the `)` of a `def` list ends it. */
+    private function headClose(int $top): void
+    {
+        if ($this->head === self::HEAD_NONE || $top !== $this->headState['frame']) {
+            return;
+        }
+
+        $this->headState['depth']--;
+        if ($this->headState['skip'] > $this->headState['depth']) {
+            $this->headState['skip'] = 0;
+        }
+        if ($this->headState['depth'] < ($this->head === self::HEAD_DEF ? 1 : 0)) {
+            $this->head = self::HEAD_NONE;
+        }
+    }
+
+    private function name(int $context, int $top): void
     {
         $code = $this->code;
         $pos = $this->pos;
@@ -607,7 +707,29 @@ final class ElixirLexer implements Grammar
         }
 
         $kind = $this->classify($name, $next, $context);
-        $this->context = $kind === TokenKind::Keyword && array_key_exists($name, self::DECLARATORS) ? self::DECLARED : 0;
+        $this->context = match (true) {
+            $kind === TokenKind::Keyword && array_key_exists($name, self::DECLARATORS) => self::DECLARED,
+            $kind === TokenKind::FunctionDefinition && $next === '(' => self::DEFINED,
+            default => 0,
+        };
+
+        if ($this->head !== self::HEAD_NONE && $top === $this->headState['frame']) {
+            $this->headState['seen'] = true;
+            $bindable = $kind === TokenKind::Plain || $kind === TokenKind::Function && $next !== '(' && array_key_exists($name, self::BUILTINS);
+            if ($bindable && $this->headState['skip'] === 0 && ! $this->headState['guard'] && ($context & self::PINNED) === 0) {
+                $kind = TokenKind::Parameter;
+            } elseif ($kind === TokenKind::Keyword && $this->head === self::HEAD_FN) {
+                if ($name === 'when') {
+                    $this->headState['guard'] = true;
+                } elseif ($name === 'end' || $name === 'do') {
+                    $this->head = self::HEAD_NONE;
+                }
+            }
+        } elseif ($kind === TokenKind::Keyword && $name === 'fn' && ! $this->typespec) {
+            $this->head = self::HEAD_FN;
+            $this->headState = ['frame' => $top, 'depth' => 0, 'skip' => 0, 'guard' => false, 'seen' => false];
+        }
+
         $this->out->write($kind, $name);
     }
 
@@ -639,9 +761,13 @@ final class ElixirLexer implements Grammar
             return TokenKind::Constant;
         }
 
+        if (($context & self::DECLARED) !== 0) {
+            return TokenKind::FunctionDefinition;
+        }
+
         $called = $next === '(' || $next === '/' && ($context & self::CAPTURED) !== 0;
 
-        return $called || ($context & self::DECLARED) !== 0 || array_key_exists($name, self::BUILTINS) ? TokenKind::Function : TokenKind::Plain;
+        return $called || array_key_exists($name, self::BUILTINS) ? TokenKind::Function : TokenKind::Plain;
     }
 
     private function scanString(int $top): void

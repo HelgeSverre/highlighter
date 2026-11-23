@@ -58,7 +58,7 @@ test('powershell tokenizes', function (string $code, string $expected) {
     ],
     'all the statement keywords' => [
         'function f { param() begin {} process {} end {} } foreach ($i in 1) {} for (;;) {} while (1) {} do {} until (1) switch (1) { default {} } try {} catch {} finally {} throw break continue exit',
-        'keyword:function | function:f | punctuation:{ | keyword:param | punctuation:( | punctuation:) | keyword:begin | punctuation:{ | punctuation:} | keyword:process | punctuation:{ | punctuation:} | keyword:end | punctuation:{ | punctuation:} | punctuation:} | keyword:foreach | punctuation:( | variable:$i | keyword:in | number:1 | punctuation:) | punctuation:{ | punctuation:} | keyword:for | punctuation:( | punctuation:; | punctuation:; | punctuation:) | punctuation:{ | punctuation:} | keyword:while | punctuation:( | number:1 | punctuation:) | punctuation:{ | punctuation:} | keyword:do | punctuation:{ | punctuation:} | keyword:until | punctuation:( | number:1 | punctuation:) | keyword:switch | punctuation:( | number:1 | punctuation:) | punctuation:{ | keyword:default | punctuation:{ | punctuation:} | punctuation:} | keyword:try | punctuation:{ | punctuation:} | keyword:catch | punctuation:{ | punctuation:} | keyword:finally | punctuation:{ | punctuation:} | keyword:throw | keyword:break | keyword:continue | keyword:exit',
+        'keyword:function | function-definition:f | punctuation:{ | keyword:param | punctuation:( | punctuation:) | keyword:begin | punctuation:{ | punctuation:} | keyword:process | punctuation:{ | punctuation:} | keyword:end | punctuation:{ | punctuation:} | punctuation:} | keyword:foreach | punctuation:( | variable:$i | keyword:in | number:1 | punctuation:) | punctuation:{ | punctuation:} | keyword:for | punctuation:( | punctuation:; | punctuation:; | punctuation:) | punctuation:{ | punctuation:} | keyword:while | punctuation:( | number:1 | punctuation:) | punctuation:{ | punctuation:} | keyword:do | punctuation:{ | punctuation:} | keyword:until | punctuation:( | number:1 | punctuation:) | keyword:switch | punctuation:( | number:1 | punctuation:) | punctuation:{ | keyword:default | punctuation:{ | punctuation:} | punctuation:} | keyword:try | punctuation:{ | punctuation:} | keyword:catch | punctuation:{ | punctuation:} | keyword:finally | punctuation:{ | punctuation:} | keyword:throw | keyword:break | keyword:continue | keyword:exit',
     ],
     'variables: scoped, drive, braced, automatic and constants' => [
         '$env:PATH ${braced name} $script:x $_ $? $true $False $NULL',
@@ -150,7 +150,7 @@ test('powershell tokenizes', function (string $code, string $expected) {
     ],
     'function names' => [
         'function Do-It { } function foo { } filter Bar { }',
-        'keyword:function | function:Do-It | punctuation:{ | punctuation:} | keyword:function | function:foo | punctuation:{ | punctuation:} | keyword:filter | function:Bar | punctuation:{ | punctuation:}',
+        'keyword:function | function-definition:Do-It | punctuation:{ | punctuation:} | keyword:function | function-definition:foo | punctuation:{ | punctuation:} | keyword:filter | function-definition:Bar | punctuation:{ | punctuation:}',
     ],
     'a bareword directly before a parenthesis is a definition or call' => [
         'foo(1) bar (1) if(1) $x.y(2)',
@@ -171,6 +171,35 @@ test('powershell tokenizes', function (string $code, string $expected) {
     'nested sub-expressions in strings' => [
         '"a $("b $(1)") c"',
         'string:"a  | punctuation:$( | string:"b  | punctuation:$( | number:1 | punctuation:) | string:" | punctuation:) | string: c"',
+    ],
+]);
+
+test('powershell definitions and their parameters', function (string $code, string $expected) {
+    expect(powershell_tokens($code))->toBe($expected);
+})->with([
+    'a param block declares parameters; types, attributes and defaults are not parameters' => [
+        'function Get-Thing { param($a, [int]$b = 1, [Parameter(Mandatory=$true)][string]$c = $env:X) $a }',
+        'keyword:function | function-definition:Get-Thing | punctuation:{ | keyword:param | punctuation:( | parameter:$a | punctuation:, | punctuation:[ | type:int | punctuation:] | parameter:$b | operator:= | number:1 | punctuation:, | punctuation:[ | annotation:Parameter | punctuation:( | property:Mandatory | operator:= | constant:$true | punctuation:) | punctuation:] | punctuation:[ | type:string | punctuation:] | parameter:$c | operator:= | variable:$env:X | punctuation:) | variable:$a | punctuation:}',
+    ],
+    'a function may list its parameters after its name' => [
+        'function f ($x, $y = $z) { $x }',
+        'keyword:function | function-definition:f | punctuation:( | parameter:$x | punctuation:, | parameter:$y | operator:= | variable:$z | punctuation:) | punctuation:{ | variable:$x | punctuation:}',
+    ],
+    'a default in parentheses binds nothing, and the list goes on after it' => [
+        'param ( $a = (Get-Date), [switch]$Force )',
+        'keyword:param | punctuation:( | parameter:$a | operator:= | punctuation:( | function:Get-Date | punctuation:) | punctuation:, | punctuation:[ | type:switch | punctuation:] | parameter:$Force | punctuation:)',
+    ],
+    'filter and workflow define too' => [
+        'filter Only-Odd { $_ } workflow Run-It {}',
+        'keyword:filter | function-definition:Only-Odd | punctuation:{ | variable:$_ | punctuation:} | keyword:workflow | function-definition:Run-It | punctuation:{ | punctuation:}',
+    ],
+    'a call is not a definition and its arguments are not parameters' => [
+        'Get-Thing -Name $a; f($b)',
+        'function:Get-Thing | operator:-Name | variable:$a | punctuation:; | function:f | punctuation:( | variable:$b | punctuation:)',
+    ],
+    'parentheses that do not follow the name or param open no list' => [
+        'function f { ($a) }',
+        'keyword:function | function-definition:f | punctuation:{ | punctuation:( | variable:$a | punctuation:) | punctuation:}',
     ],
 ]);
 
@@ -255,4 +284,7 @@ test('powershell scales linearly', function (string $unit) {
     'hyphenated words' => ['a-b-'],
     'words before an equals sign' => ['a      '],
     'comments' => ['#'],
+    'unclosed param blocks' => ['param($a, '],
+    'unclosed parameter lists with defaults' => ['function f($a = '],
+    'function names' => ['function f '],
 ]);

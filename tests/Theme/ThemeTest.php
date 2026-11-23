@@ -73,6 +73,38 @@ test('a kind without a style falls back to plain text, and counts as unstyled', 
         ->not->toContain(K::Keyword);
 });
 
+test('a definition falls back to the function style and a parameter to the variable style, before plain text', function () {
+    $theme = new Theme('tiny', [K::Function->value => new Style('#00f'), K::Variable->value => new Style('#0f0')], foreground: '#222');
+
+    expect($theme->style(K::FunctionDefinition)->color)
+        ->toBe('#00f')
+        ->and($theme->style(K::Parameter)->color)
+        ->toBe('#0f0')
+        ->and(new Theme('bare', [], foreground: '#222')->style(K::Parameter)->color)
+        ->toBe('#222')
+        ->and($theme->withStyle(K::Parameter, new Style('#f80'))->style(K::Parameter)->color)
+        ->toBe('#f80');
+});
+
+test('the built-in themes colour definitions like calls and parameters apart from both', function (Theme $theme, string $definition, string $parameter) {
+    expect($theme->style(K::FunctionDefinition)->color)
+        ->toBe($definition)
+        ->and($theme->style(K::Parameter)->color)
+        ->toBe($parameter)
+        ->and($theme->style(K::Parameter))
+        ->not
+        ->toEqual($theme->style(K::Function))
+        ->and($theme->css)
+        ->toContain('.hl-function-definition{color:var(--hl-function-definition-color,' . $definition)
+        ->toContain('.hl-parameter{color:var(--hl-parameter-color,' . $parameter . ')}');
+})->with([
+    // GitHub colours a definition the purple of a call, and a parameter orange.
+    'github-dark' => [Themes::githubDark(), '#d2a8ff', '#ffa657'],
+    'github-light' => [Themes::githubLight(), '#6f42c1', '#e36209'],
+    // classic sets a definition in bold, and a parameter in the brown of its variables.
+    'classic' => [Themes::classic(), '#808080', '#a52a2a'],
+]);
+
 test('the plain style is the Plain entry when there is one, else the foreground', function () {
     expect(new Theme('t', [], foreground: '#123')->plain()->color)
         ->toBe('#123')
@@ -136,10 +168,10 @@ test('built-in themes resolve by name', function () {
 test('the stylesheet opens with the custom properties, then the block, scroll area, code and one rule per styled kind', function () {
     $css = explode("\n", Themes::classic()->css);
 
-    expect(array_slice($css, 0, 26))->toBe([
+    expect(array_slice($css, 0, 28))->toBe([
         ':where(.hl-block,.hl-inline){'
             . '--hl-block-background:#fffdf7;--hl-block-color:#000000;--hl-keyword-color:#0000ff;--hl-type-color:#800080;--hl-function-color:#808080;'
-            . '--hl-variable-color:#a52a2a;--hl-string-color:#0000ff;--hl-string-escape-color:#000080;--hl-number-color:#a52a2a;--hl-comment-color:#008000;'
+            . '--hl-function-definition-color:#808080;--hl-parameter-color:#a52a2a;--hl-variable-color:#a52a2a;--hl-string-color:#0000ff;--hl-string-escape-color:#000080;--hl-number-color:#a52a2a;--hl-comment-color:#008000;'
             . '--hl-doc-comment-color:#008000;--hl-tag-color:#800080;--hl-attr-name-color:#0000ff;--hl-attr-value-color:#0000ff;'
             . '--hl-property-color:#808080;--hl-constant-color:#a52a2a;--hl-annotation-color:#800080;--hl-inserted-color:#008000;--hl-deleted-color:#d00000;'
             . '--hl-diff-header-color:#666666;--hl-diff-path-color:#000000;--hl-diff-range-color:#800080;'
@@ -173,6 +205,8 @@ test('the stylesheet opens with the custom properties, then the block, scroll ar
         '.hl-keyword{color:var(--hl-keyword-color,#0000ff);font-weight:bold}',
         '.hl-type{color:var(--hl-type-color,#800080)}',
         '.hl-function{color:var(--hl-function-color,#808080)}',
+        '.hl-function-definition{color:var(--hl-function-definition-color,#808080);font-weight:bold}',
+        '.hl-parameter{color:var(--hl-parameter-color,#a52a2a)}',
         '.hl-variable{color:var(--hl-variable-color,#a52a2a)}',
         '.hl-string{color:var(--hl-string-color,#0000ff)}',
         '.hl-string-escape{color:var(--hl-string-escape-color,#000080)}',
@@ -293,14 +327,14 @@ test('a dual theme adds the dark palette in a media block, resetting weight and 
         ->toBe(
             "@media (prefers-color-scheme:dark){\n"
             . ':where(.hl-block,.hl-inline){--hl-block-background:#0d1117;--hl-block-color:#c9d1d9;--hl-keyword-color:#ff7b72;--hl-type-color:#ffa657;'
-            . '--hl-function-color:#d2a8ff;--hl-variable-color:#79c0ff;--hl-string-color:#a5d6ff;--hl-string-escape-color:#79c0ff;--hl-number-color:#79c0ff;'
+            . '--hl-function-color:#d2a8ff;--hl-function-definition-color:#d2a8ff;--hl-parameter-color:#ffa657;--hl-variable-color:#79c0ff;--hl-string-color:#a5d6ff;--hl-string-escape-color:#79c0ff;--hl-number-color:#79c0ff;'
             . '--hl-comment-color:#8b949e;--hl-doc-comment-color:#8b949e;--hl-operator-color:#ff7b72;--hl-tag-color:#7ee787;--hl-attr-name-color:#79c0ff;'
             . '--hl-attr-value-color:#a5d6ff;--hl-property-color:#79c0ff;--hl-constant-color:#79c0ff;--hl-annotation-color:#d2a8ff;'
             . '--hl-inserted-color:#7ee787;--hl-deleted-color:#ffa198;--hl-diff-header-color:#8b949e;--hl-diff-path-color:#e6edf3;--hl-diff-range-color:#d2a8ff;'
             . '--hl-bracket-1-color:#79c0ff;--hl-bracket-2-color:#56d364;--hl-bracket-3-color:#e3b341;--hl-bracket-4-color:#ffa198;--hl-bracket-5-color:#ff9bce;'
             . "--hl-bracket-6-color:#d2a8ff;--hl-bracket-unmatched-color:#f85149}\n"
-            // Comments are italic on both sides, so only the keyword weight needs a reset.
-            . ".hl-keyword{font-weight:normal}\n"
+            // Comments are italic on both sides, so only the bold of keywords and definitions needs a reset.
+            . ".hl-keyword,.hl-function-definition{font-weight:normal}\n"
             . '}',
         );
 });

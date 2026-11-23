@@ -283,3 +283,16 @@ test('rendering time grows linearly with the input', function () {
 
     expect($time($large) / max(1.0, $time($small)))->toBeLessThan(10);
 });
+
+test('a definition and a parameter are filled with their own colours', function () {
+    $svg = render(new SvgRenderer(Themes::githubDark()), [
+        [K::FunctionDefinition, 'f'],
+        [K::Plain,              '('],
+        [K::Parameter,          'x'],
+        [K::Plain,              ')'],
+    ]);
+
+    expect($svg)
+        ->toMatch('/<tspan[^>]*fill="#d2a8ff"[^>]*>f<\/tspan>/')
+        ->toMatch('/<tspan[^>]*fill="#ffa657"[^>]*>x<\/tspan>/');
+});

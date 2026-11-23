@@ -35,6 +35,12 @@ final class KeywordGrammar implements Grammar
     /** Code nested deeper than this (JSX in expressions in JSX, interpolations in strings in interpolations) is left as text. */
     private const int MAX_JSX_DEPTH = 40;
 
+    /** Keywords after which a parenthesis holds a value, so it may be an arrow function's parameters: `return (a) => a`. */
+    private const array ARROW_KEYWORDS = ['return' => true, 'async' => true, 'await' => true, 'yield' => true, 'default' => true];
+
+    /** Keywords after which `|` opens a block's or closure's parameters: Ruby `do |x|`, Rust `move |x|`. */
+    private const array PIPE_KEYWORDS = ['do' => true, 'move' => true, 'return' => true];
+
     /** Keywords whose `:name` operand is a label. */
     private const array LABEL_JUMPS = ['break', 'continue'];
 
@@ -184,7 +190,8 @@ final class KeywordGrammar implements Grammar
         // Where a declared function's name is expected, and where the last keyword other than `case` ended.
         $functionAt = -1;
         $modifierEnd = -1;
-        $tracksKeywords = $cfg->typeDeclarators !== [] || $cfg->functionDeclarators !== [] || $cfg->colonNames;
+        $tracksKeywords = $cfg->typeDeclarators !== [] || $cfg->colonNames;
+        $keywordRoles = $cfg->keywordRoles;
         // Read once: these are tested for every token.
         $numbers = $cfg->numbers;
         $rawPrefix = $cfg->rawStringPrefix;
@@ -203,6 +210,25 @@ final class KeywordGrammar implements Grammar
         $afterWord = $rawArguments || $interpolatorPrefixes;
         $colonLabels = $cfg->colonLabels;
         $punctuationOnly = $this->punctuationOnly;
+        // Parameter lists are read ahead when they open ({@see ParameterScan}); what remains is
+        // a sorted queue of where parameters start, and its head, which one test per name checks.
+        // $listAt is where a definition's `(` is expected, $receiverAt where one comes before
+        // the name (`func (s *S) Name(`). An arrow function's parameters come before the next
+        // arrow, with no `;` between, so a parenthesis is read only then.
+        $arrow = $cfg->arrowParameters;
+        $arrows = $arrow !== '';
+        $arrowParen = $arrows ? '(' : '';
+        // An arrow function's list starts with a name, a pattern, a spread or its end.
+        $listStarts = $arrows ? $identStart . '{[).' : '';
+        $nextArrow = $arrows ? -1 : PHP_INT_MAX;
+        $nextSemicolon = -1;
+        $pipes = $cfg->pipeParameters;
+        $listAt = -1;
+        $receiverAt = -1;
+        $reader = null;
+        $parameters = [];
+        $parameterIndex = 0;
+        $parameterAt = PHP_INT_MAX;
         $maxOpener = 0;
         foreach ($this->commentOpeners as $opener) {
             $maxOpener = max($maxOpener, strlen($opener));
@@ -224,6 +250,34 @@ final class KeywordGrammar implements Grammar
 
             if (! str_contains($wordOnly, $char)) {
                 if (str_contains($punctuationOnly, $char)) {
+                    if ($pos === $listAt || $char === $arrowParen) {
+                        $reader ??= $this->parameterScan($len);
+                        $found = null;
+                        if ($pos === $listAt) {
+                            $found = $reader->read($code, $pos, '(', $cfg->parameterNames);
+                            if ($found !== null && ($pos === $receiverAt || ($code[$reader->closedAt + 1] ?? '') === '(')) {
+                                $this->afterList($code, $reader->closedAt, $pos === $receiverAt, $functionAt, $listAt);
+                            }
+                        } elseif ($pos === 0 || ! str_contains($ident, $code[$pos - 1])) {
+                            if ($nextArrow < $pos) {
+                                $nextArrow = self::offsetOf($code, $arrow, $pos);
+                            }
+                            if ($nextSemicolon < $pos) {
+                                $nextSemicolon = self::offsetOf($code, ';', $pos);
+                            }
+                            // A list starts with a name, a pattern, a spread or its end: not `(<div>`, `("a")`, `(-1)`, `((`.
+                            if (
+                                $nextArrow < $nextSemicolon
+                                && str_contains($listStarts, $code[$pos + 1 + strspn($code, " \t\n", $pos + 1)] ?? ' ')
+                                && $this->valueMayStart($code, $pos, $lastWordAt, self::ARROW_KEYWORDS)
+                            ) {
+                                $found = $reader->read($code, $pos, '(', 'last', $arrow);
+                            }
+                        }
+                        if ($found !== null && $found !== []) {
+                            $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
+                        }
+                    }
                     $out->write(TokenKind::Punctuation, $char);
                     $pos++;
                     continue;
@@ -303,13 +357,42 @@ final class KeywordGrammar implements Grammar
                 } else {
                     $isDeclared = false;
                 }
-                $kind = match (true) {
-                    $pos === $functionAt => TokenKind::Function,
-                    $isDeclared,
-                    ! $isMember && ($typedefs !== [] && array_key_exists($word, $typedefs) || $typeSuffixes !== [] && self::endsWithAny($word, $typeSuffixes)),
-                        => TokenKind::Type,
-                    default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $pos < $caseUntil),
-                };
+                if ($pos === $functionAt) {
+                    $kind = $this->definition($code, $pos, $pos + $wordLen, $isMember, $functionAt, $listAt);
+                } else {
+                    $kind = match (true) {
+                        $isDeclared,
+                        ! $isMember && ($typedefs !== [] && array_key_exists($word, $typedefs) || $typeSuffixes !== [] && self::endsWithAny($word, $typeSuffixes)),
+                            => TokenKind::Type,
+                        default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $pos < $caseUntil),
+                    };
+                }
+                if ($pos >= $parameterAt) {
+                    if ($pos === $parameterAt) {
+                        $kind = TokenKind::Parameter;
+                    }
+                    // The queue's head moves past this name; a name inside a skipped string moves it too.
+                    do {
+                        $parameterAt = $parameters[++$parameterIndex] ?? PHP_INT_MAX;
+                    } while ($parameterAt <= $pos);
+                }
+                // `x => …`: the name ends where the next arrow starts, or one space before it.
+                // One test for most names: the next arrow is known to start further on.
+                if (($nextArrow - $wordLen) <= ($pos + 1)) {
+                    $after = $pos + $wordLen;
+                    if ($nextArrow < $after) {
+                        $nextArrow = self::offsetOf($code, $arrow, $after);
+                    }
+                    if (
+                        ($nextArrow - $after) <= 1
+                        && ($nextArrow === $after || $code[$after] === ' ')
+                        && ! $isMember
+                        && ($kind === TokenKind::Plain || $kind === TokenKind::Property)
+                        && $this->arrowParameter($code, $pos, $after, $lastWordAt)
+                    ) {
+                        $kind = TokenKind::Parameter;
+                    }
+                }
                 $out->write($kind, $word);
                 $wordAt = $pos;
                 $pos += $wordLen;
@@ -329,7 +412,6 @@ final class KeywordGrammar implements Grammar
                             $declarator = $before < 0 || $code[$before] !== '(';
                         }
                         $declareAt = $declarator ? $next : -1;
-                        $functionAt = in_array($word, $cfg->functionDeclarators, true) ? $next : -1;
                         $modifierEnd = $word === 'case' ? -1 : $next;
                         if ($word === 'case') {
                             // The list ends at its colon, or with the line (`case north, south` in an enum).
@@ -342,6 +424,24 @@ final class KeywordGrammar implements Grammar
                     }
                     if ($regexLiterals && in_array($word, self::REGEX_KEYWORDS, true)) {
                         $keywordEnd = $pos;
+                    }
+                    // A stale position matches no later word, so only a declarator sets it.
+                    $role = $keywordRoles === [] ? null : $keywordRoles[$word] ?? null;
+                    if ($role === true) {
+                        $functionAt = $this->definitionName($code, $pos + strspn($code, " \t", $pos));
+                        if ($cfg->parameterNames !== '' && ($code[$functionAt] ?? '') === '(') {
+                            // `function (a) {…}`, `func (s *Server) Handle(…)`: the list comes first.
+                            $listAt = $functionAt;
+                            $receiverAt = $functionAt;
+                        }
+                    }
+                    // `lambda a, b=1: …`: the parameters run to the colon.
+                    if ($role === false) {
+                        $reader ??= $this->parameterScan($len);
+                        $found = $reader->read($code, $pos, 'L', 'last');
+                        if ($found !== null && $found !== []) {
+                            $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
+                        }
                     }
                 }
                 $lastWordAt = $wordAt;
@@ -430,6 +530,14 @@ final class KeywordGrammar implements Grammar
                         }
                     }
                 }
+                // `{ |a, b| … }`, `.map(|x| x + 1)`: a block's parameters, where a value can start.
+                if ($pipes && $char === '|' && $opLen === 1 && $this->valueMayStart($code, $pos, $lastWordAt, self::PIPE_KEYWORDS, '({,=;:')) {
+                    $reader ??= $this->parameterScan($len);
+                    $found = $reader->read($code, $pos, '|', 'last');
+                    if ($found !== null && $found !== []) {
+                        $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
+                    }
+                }
                 $out->write(TokenKind::Operator, substr($code, $pos, $opLen));
                 $pos += $opLen;
                 if ($char === ':') {
@@ -462,6 +570,240 @@ final class KeywordGrammar implements Grammar
             $out->write(str_contains($punctuation, $char) ? TokenKind::Punctuation : TokenKind::Plain, $char);
             $pos++;
         }
+    }
+
+    /**
+     * Where the name a declarator keyword introduces stands, from the first byte
+     * after the keyword's spaces: past a generator's `*` (`function* gen`) and a
+     * generic list in front of the name (`fun <T> first`).
+     */
+    private function definitionName(string $code, int $at): int
+    {
+        if (($code[$at] ?? '') === '*') {
+            $at++;
+            $at += strspn($code, " \t", $at);
+        }
+        if (($code[$at] ?? '') === '<') {
+            $end = self::genericsEnd($code, $at);
+            if ($end > 0) {
+                $at = $end + strspn($code, " \t", $end);
+            }
+        }
+
+        return $at;
+    }
+
+    /**
+     * The kind of the name after a declarator keyword: a definition, or its usual
+     * kind when it is not one: a keyword (`fun interface`) or the
+     * receiver of a member (`fun String.trimmed`, `fun <T> List<T>.chunk`, `def self.build`,
+     * `function M.load`, `function obj:method`), whose name follows it. A definition with parameter
+     * names sets where its list opens.
+     */
+    private function definition(string $code, int $start, int $after, bool $isMember, int &$functionAt, int &$listAt): TokenKind
+    {
+        $cfg = $this->config;
+        $word = substr($code, $start, $after - $start);
+        if (($cfg->lookup[$cfg->caseSensitive ? $word : strtolower($word)] ?? null) === TokenKind::Keyword) {
+            return $this->classify($word, $code, $start, $after, $isMember);
+        }
+        $separator = $code[$after] ?? '';
+        // A colon joins a method to its table only where a colon does not start a type (Lua).
+        if (($separator === '.' || $separator === ':' && ! $cfg->colonNames && ($code[$after + 1] ?? '') !== ':') && str_contains($this->identStart, $code[$after + 1] ?? ' ')) {
+            $functionAt = $after + 1;
+
+            return $this->classify($word, $code, $start, $after, $isMember);
+        }
+        // `fun <T> List<T>.chunk(…)`: a generic receiver.
+        if ($separator === '<') {
+            $end = self::genericsEnd($code, $after);
+            if ($end > 0 && ($code[$end] ?? '') === '.' && str_contains($this->identStart, $code[$end + 1] ?? ' ')) {
+                $functionAt = $end + 1;
+
+                return $this->classify($word, $code, $start, $after, $isMember);
+            }
+        }
+        if ($cfg->parameterNames !== '') {
+            $listAt = $this->listAfter($code, $after);
+        }
+
+        return TokenKind::FunctionDefinition;
+    }
+
+    /**
+     * Where the parameter list of a definition whose name ends at $after opens: the
+     * `(` after its spaces and generics (`fn parse<T>(`, `func Map[K any](`), or
+     * directly after a `?`, `!` or `=` that ends a Ruby name (`valid?(x)`, `name=(v)`). -1 when none follows.
+     */
+    private function listAfter(string $code, int $after): int
+    {
+        if (str_contains('?!=', $code[$after] ?? ' ') && ($code[$after + 1] ?? '') === '(') {
+            return $after + 1;
+        }
+        $at = $after + strspn($code, " \t", $after);
+        $byte = $code[$at] ?? '';
+        if ($byte === '<' || $byte === '[') {
+            $end = self::genericsEnd($code, $at);
+            if ($end < 0) {
+                return -1;
+            }
+            $at = $end + strspn($code, " \t", $end);
+        }
+
+        return ($code[$at] ?? '') === '(' ? $at : -1;
+    }
+
+    /**
+     * The offset after the `>` or `]` that closes the generic list opening at $at,
+     * looked for on the same line and within a few hundred bytes; -1 when it does
+     * not close there. The `>` of an arrow (`->`, `=>`) closes nothing.
+     */
+    private static function genericsEnd(string $code, int $at): int
+    {
+        $open = $code[$at];
+        $close = $open === '<' ? '>' : ']';
+        $limit = min(strlen($code), $at + 256);
+        $depth = 0;
+        $i = $at;
+        while ($i < $limit) {
+            $i += strcspn($code, $open . $close . ";\n", $i, $limit - $i);
+            if ($i >= $limit) {
+                break;
+            }
+            $byte = $code[$i];
+            if ($byte === $open) {
+                $depth++;
+            } elseif ($byte === $close) {
+                if ($close !== '>' || $code[$i - 1] !== '-' && $code[$i - 1] !== '=') {
+                    $depth--;
+                    if ($depth === 0) {
+                        return $i + 1;
+                    }
+                }
+            } else {
+                break;
+            }
+            $i++;
+        }
+
+        return -1;
+    }
+
+    private function parameterScan(int $length): ParameterScan
+    {
+        $cfg = $this->config;
+        $quotes = $cfg->stringDelimiters;
+        foreach ($cfg->multilineStrings as $delimiter) {
+            $quotes = strlen($delimiter) === 1 ? [...$quotes, $delimiter] : $quotes;
+        }
+        $blockComments = $cfg->blockComments;
+        if ($cfg->docComment !== null) {
+            $blockComments[] = $cfg->docComment;
+        }
+
+        return new ParameterScan(
+            $length,
+            $this->identChars,
+            $this->identStart,
+            $cfg->lookup,
+            $cfg->caseSensitive,
+            $cfg->capitalizedTypes,
+            $quotes,
+            $cfg->lineComments,
+            $blockComments,
+        );
+    }
+
+    /**
+     * After a definition's list closed at $close: the receiver of a Go method is
+     * followed by the method's name (`func (s *Server) Handle(`), and a list directly
+     * followed by another continues the definition (Scala `def f(a: A)(b: B)`).
+     */
+    private function afterList(string $code, int $close, bool $receiver, int &$functionAt, int &$listAt): void
+    {
+        if (! $receiver) {
+            if (($code[$close + 1] ?? '') === '(') {
+                $listAt = $close + 1;
+            }
+
+            return;
+        }
+        $name = $close + 1 + strspn($code, " \t", $close + 1);
+        $length = strspn($code, $this->identChars, $name);
+        if ($length > 0 && str_contains($this->identStart, $code[$name]) && str_contains('([', $code[$name + $length] ?? ' ')) {
+            $functionAt = $name;
+        }
+    }
+
+    /**
+     * Add the parameter offsets a list was read for to the queue of those not yet
+     * reached, from $index on, which stays sorted (a list read inside another's
+     * default lies among the outer one's names), and return the queue's head.
+     *
+     * @param list<int> $queue
+     * @param list<int> $found
+     */
+    private static function enqueue(array &$queue, int &$index, array $found): int
+    {
+        $waiting = array_slice($queue, $index);
+        if ($waiting !== []) {
+            $found = [...$waiting, ...$found];
+            sort($found);
+        }
+        $queue = $found;
+        $index = 0;
+
+        return $found[0];
+    }
+
+    /** The offset of $needle at or after $from, or PHP_INT_MAX when there is none. */
+    private static function offsetOf(string $code, string $needle, int $from): int
+    {
+        $at = strpos($code, $needle, $from);
+
+        return $at === false ? PHP_INT_MAX : $at;
+    }
+
+    /**
+     * Whether a value can start at $pos: at the start, after one of the $after bytes
+     * or `=>`, or after one of $keywords (`return (a) => …`). $lastWordAt is where the
+     * word before $pos began.
+     *
+     * @param array<string, true> $keywords
+     */
+    private function valueMayStart(string $code, int $pos, int $lastWordAt, array $keywords, string $after = '(,=:[!&|?{;'): bool
+    {
+        $before = $this->previousSignificant($code, $pos);
+        if ($before < 0) {
+            return true;
+        }
+        $byte = $code[$before];
+        if (str_contains($this->identChars, $byte)) {
+            $wordLen = strspn($code, $this->identChars, $lastWordAt);
+
+            return ($lastWordAt + $wordLen) === ($before + 1) && array_key_exists(substr($code, $lastWordAt, $wordLen), $keywords);
+        }
+
+        return str_contains($after, $byte) || $byte === '>' && ($code[$before - 1] ?? '') === '=';
+    }
+
+    /**
+     * Whether the name at $start is the one parameter of an arrow function: `x => x * 2`,
+     * `async x => …`, `a => b => …`. Not after another name: C#'s `int Total => …` and Scala's `case x =>`.
+     */
+    private function arrowParameter(string $code, int $start, int $after, int $lastWordAt): bool
+    {
+        $arrow = $this->config->arrowParameters;
+        $next = $after + strspn($code, " \t", $after);
+        if (substr_compare($code, $arrow, $next, 2) !== 0 || ($code[$next + 2] ?? '') === '>') {
+            return false;
+        }
+        $before = $this->previousSignificant($code, $start);
+        if ($before < 0 || ! str_contains($this->identChars, $code[$before])) {
+            return $before < 0 || ! str_contains(')]', $code[$before]);
+        }
+
+        return $this->valueMayStart($code, $start, $lastWordAt, self::ARROW_KEYWORDS);
     }
 
     /**

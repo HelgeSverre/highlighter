@@ -82,7 +82,14 @@ final readonly class GrammarConfig
         'lineDocComments' => [],
         'colonLabels' => false,
         'quotedIdentifiers' => '',
+        'parameterNames' => '',
+        'arrowParameters' => '',
+        'lambdaKeywords' => [],
+        'pipeParameters' => false,
     ];
+
+    /** The shapes {@see $parameterNames} accepts. */
+    private const array PARAMETER_SHAPES = ['', 'last', 'colon', 'first'];
 
     /**
      * word => kind, built once from the keyword/type/constant/builtin lists (a word
@@ -118,6 +125,14 @@ final readonly class GrammarConfig
 
     /** The `$` and `@` among the string prefixes (C# `$"…"`, `@"…"`): unlike the letters, they are not identifier bytes. */
     public string $prefixSymbols;
+
+    /**
+     * The keywords that start a definition ({@see $functionDeclarators}, true) or a
+     * lambda's parameters ({@see $lambdaKeywords}, false), for one lookup per keyword.
+     *
+     * @var array<string, bool>
+     */
+    public array $keywordRoles;
 
     /**
      * @param list<string>               $keywords
@@ -166,7 +181,7 @@ final readonly class GrammarConfig
      * @param list<string>               $typeSuffixes     a name that ends with one of these is a type, e.g. ['_t'] (C `size_t`, `pthread_t`)
      * @param bool                       $nestedComments   block comments nest, so a comment inside a comment does not end the outer one (Rust, Swift, Kotlin, Dart)
      * @param bool                       $qualifierTypes   a name directly before a dot is a type (SQL `o.total`: the table or its alias)
-     * @param list<string>               $functionDeclarators keywords after which the next name is a function even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`)
+     * @param list<string>               $functionDeclarators keywords after which the next name is a function definition, even when no parenthesis follows it (`fn parse<T>(…)`, `func New[K any]()`); a receiver before a dot is passed for the member after it (`fun String.trim`, `def self.build`)
      * @param bool                       $colonNames       a lowercase name directly before a single colon is a property where a field, parameter or key can stand: after `(`, `,`, `{`, `;`, `[` or a keyword, or first on its line (`readonly x: number`, `{ x: 0 }`). Not between `case` and its colon, not before a loop (a label), and with $lifetimes not a capitalized name (a bound, `T: Display`)
      * @param list<string>               $lineDocComments  the $lineComments openers whose comments are doc comments, e.g. ['///', '//!'] (Rust, Zig). An opener that ends in a slash and is followed by another slash is a plain comment: `////` is not a doc comment
      * @param bool                       $colonLabels      with $colonNames: `name:` before `{` or before `while`, `for`, `switch` or `inline` defines a label, and the name directly after `break :` or `continue :` uses one; both are annotations (Zig `blk: { break :blk 1; }`)
@@ -174,6 +189,10 @@ final readonly class GrammarConfig
      * @param bool                       $interpolatorPrefixes a name directly before `"` or `"""` that nothing else classifies makes the string interpolating (Scala `s"…"`, `f"…"`, `sql"""…"""`), with escapes except after `raw`; `$$` is a dollar and `$"` a quote, and an interpolated `"""` closes at the last of a longer run of quotes. A string with no name before it never interpolates. Needs $interpolation
      * @param bool                       $backtickNames    a backticked name is one token up to the closing backtick on its line, spaces included, and is never a keyword (Scala `` `type` ``, `` `weird name` ``). Needs the backtick in $extraIdentifierChars
      * @param bool                       $blockCalls       with $functionCalls: a member name directly before `{` is a call (Scala `xs.map { x => … }`)
+     * @param string                     $parameterNames   how a definition's parameter list names its parameters, so they are told from their types and defaults: 'last' (the name that ends a slot's pattern: `a`, `a = 1`, `a: T`, `T a`), 'colon' (the name before the slot's colon: `x: i32`, `to point: Point`), 'first' (the slot's first name, before its type: Go `a, b int`), or '' for none. The list is the `(` after the name a $functionDeclarators keyword introduces, or directly after the keyword (`function (a)`, Go's receiver `func (s *S) Name(`)
+     * @param string                     $arrowParameters  the arrow of an arrow function, '=>' or '->', whose parameters are parameters: `a => …`, `(a, b) => …`, `(a: T): R => …`; '' for none
+     * @param list<string>               $lambdaKeywords   keywords followed by parameters without brackets, up to a colon (Python `lambda a, b=1: …`)
+     * @param bool                       $pipeParameters   `|a, b|` opens a block's or closure's parameters where a value can start: after `{`, `(`, `,`, `=`, `;`, `:`, `=>`, `do`, `move` or `return` (Ruby `do |x|`, Rust `|a, b| a + b`)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -237,6 +256,10 @@ final readonly class GrammarConfig
         public array $lineDocComments = self::DEFAULTS['lineDocComments'],
         public bool $colonLabels = self::DEFAULTS['colonLabels'],
         public string $quotedIdentifiers = self::DEFAULTS['quotedIdentifiers'],
+        public string $parameterNames = self::DEFAULTS['parameterNames'],
+        public string $arrowParameters = self::DEFAULTS['arrowParameters'],
+        public array $lambdaKeywords = self::DEFAULTS['lambdaKeywords'],
+        public bool $pipeParameters = self::DEFAULTS['pipeParameters'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -274,6 +297,13 @@ final readonly class GrammarConfig
         self::assertTokens('typeDeclarators', $typeDeclarators);
         self::assertTokens('memberKeywords', $memberKeywords);
         self::assertTokens('functionDeclarators', $functionDeclarators);
+        self::assertTokens('lambdaKeywords', $lambdaKeywords);
+        if (! in_array($parameterNames, self::PARAMETER_SHAPES, true)) {
+            throw InvalidGrammarConfigException::wrongType('parameterNames', "'last', 'colon', 'first' or ''");
+        }
+        if (! in_array($arrowParameters, ['', '=>', '->'], true)) {
+            throw InvalidGrammarConfigException::wrongType('arrowParameters', "'=>', '->' or ''");
+        }
         self::assertTokens('attributeOpeners', $attributeOpeners);
         self::assertTokens('typeSuffixes', $typeSuffixes);
         self::assertTokens('interpolatedStrings', $interpolatedStrings, singleByte: true);
@@ -292,6 +322,7 @@ final readonly class GrammarConfig
             $sigilKinds[$byte] = $resolved;
         }
         $this->sigilKinds = $sigilKinds;
+        $this->keywordRoles = [...array_fill_keys($lambdaKeywords, false), ...array_fill_keys($functionDeclarators, true)];
         if (strlen($escape) > 1) {
             throw InvalidGrammarConfigException::wrongType('escape', "a single byte or ''");
         }

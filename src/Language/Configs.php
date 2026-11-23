@@ -41,8 +41,11 @@ final class Configs
             multilineStrings: ['`'],
             regexLiterals: true,
             decorators: true,
+            functionDeclarators: ['function'],
             colonNames: true,
             interpolation: ['${', '}'],
+            parameterNames: 'last',
+            arrowParameters: '=>',
         );
     }
 
@@ -84,6 +87,9 @@ final class Configs
             functionDeclarators: ['function'],
             colonNames: true,
             interpolation: ['${', '}'],
+            // (a: number, b = 1, ...rest), ({ id }: Props) => …
+            parameterNames: 'last',
+            arrowParameters: '=>',
         );
     }
 
@@ -221,6 +227,10 @@ final class Configs
             // f"{total:.2f}", rb'\d+'
             stringPrefixes: 'rRbBuUfF',
             interpolation: ['{', '}'],
+            functionDeclarators: ['def'],
+            // def f(a, b: int = 1, *args, **kwargs), lambda x, y=0: …
+            parameterNames: 'last',
+            lambdaKeywords: ['lambda'],
         );
     }
 
@@ -250,6 +260,8 @@ final class Configs
             // Point{X: 1, Y: 2}
             colonNames: true,
             functionDeclarators: ['func'],
+            // func (s *Server) Handle(w http.ResponseWriter, a, b int)
+            parameterNames: 'first',
         );
     }
 
@@ -289,6 +301,9 @@ final class Configs
             colonNames: true,
             // `///` documents the next item, `//!` the enclosing one; `////` is a plain comment.
             lineDocComments: ['///', '//!'],
+            // fn f(mut x: i32, (a, b): (i32, i32)), |acc, x| acc + x
+            parameterNames: 'colon',
+            pipeParameters: true,
         );
     }
 
@@ -383,6 +398,7 @@ final class Configs
             functionDeclarators: ['fun'],
             // val name: String, fun f(count: Int)
             colonNames: true,
+            parameterNames: 'colon',
             // "total: ${order.total}"
             interpolation: ['${', '}'],
             interpolatedStrings: ['"'],
@@ -421,6 +437,8 @@ final class Configs
             functionDeclarators: ['func'],
             // let count: Int, move(to: point)
             colonNames: true,
+            // func move(to point: Point): the label `to` is not the parameter
+            parameterNames: 'colon',
         );
     }
 
@@ -529,7 +547,9 @@ final class Configs
             longStrings: [['[[', ']]']],
             operatorChars: '+-*/%=<>~#^&|:',
             numberSuffixes: '',
+            // function M.load(path, ...), function obj:method(a)
             functionDeclarators: ['function'],
+            parameterNames: 'last',
         );
     }
 
@@ -563,6 +583,9 @@ final class Configs
             // <<~SQL … SQL, %w[a b], %i[a b]
             heredocs: true,
             percentLiterals: true,
+            // def f(a, b = 1, *rest, key:, **opts, &block), items.each { |item| … }
+            parameterNames: 'last',
+            pipeParameters: true,
         );
     }
 
@@ -604,6 +627,9 @@ final class Configs
             // val name: String, def f(count: Int)
             colonNames: true,
             nestedComments: true,
+            // def f(x: Int)(using ctx: Ctx), xs.map((a, b) => a + b)
+            parameterNames: 'colon',
+            arrowParameters: '=>',
         );
     }
 
@@ -644,6 +670,8 @@ final class Configs
             lineDocComments: ['///', '//!'],
             colonLabels: true,
             quotedIdentifiers: '@',
+            // fn add(comptime T: type, a: T) T
+            parameterNames: 'colon',
         );
     }
 

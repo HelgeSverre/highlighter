@@ -22,7 +22,11 @@ use HelgeSverre\Highlighter\TokenKind;
  *   - `[type]` is a type and `[Name(` opens an attribute — except directly after a
  *     value, where `[` indexes;
  *   - a word after `.` or `::` is a member, but only after something that can have
- *     members, so the dots in `script.ps1` stay plain.
+ *     members, so the dots in `script.ps1` stay plain;
+ *   - the name after `function`, `filter` or `workflow` is a definition, and the
+ *     variables a `param( … )` block or the function's own `( … )` list declares are
+ *     parameters: those directly inside the list, before any `=` default. A class
+ *     method's parameters are not read, since its name looks like any other word.
  *
  * Plain bytes are never written one by one: the bytes between two tokens are written
  * as one plain run when the next token (or the end of the input) is reached. Strings,
@@ -240,7 +244,9 @@ final class PowerShellLexer implements Grammar
         $parens = 0;
         $val = false; // the previous token was a value that ends right at $pos
         $member = false; // the previous token was a `.` or `::` that expects a member name
-        $expect = null; // 'function' or 'type': what the next word is named
+        $expect = null; // 'function', 'type' or 'params': what the next word is named, or that `(` opens a parameter list
+        $params = -1; // the parenthesis depth inside the parameter list being read, or -1
+        $default = false; // inside that list, after an `=` and before the next comma
 
         while ($pos < $len) {
             $c = $code[$pos];
@@ -318,7 +324,7 @@ final class PowerShellLexer implements Grammar
                 if ($next === '{') {
                     $end = $this->bracedEnd($pos);
                     if ($end > 0) {
-                        $this->emit(TokenKind::Variable, $pos, $end);
+                        $this->emit($parens === $params && ! $default ? TokenKind::Parameter : TokenKind::Variable, $pos, $end);
                         $pos = $end;
                         $val = true;
                         continue;
@@ -326,7 +332,8 @@ final class PowerShellLexer implements Grammar
                 }
                 if (preg_match(self::VARIABLE, $code, $m, 0, $pos) === 1) {
                     $end = $pos + strlen($m[0]);
-                    $this->emit($this->variableKind($m[0]), $pos, $end);
+                    $kind = $this->variableKind($m[0]);
+                    $this->emit($kind === TokenKind::Variable && $parens === $params && ! $default ? TokenKind::Parameter : $kind, $pos, $end);
                     $pos = $end;
                     $val = true;
                     continue;
@@ -368,6 +375,10 @@ final class PowerShellLexer implements Grammar
                 $this->emit(TokenKind::Punctuation, $pos, $pos + 1);
                 $parens++;
                 $pos++;
+                if ($want === 'params') {
+                    $params = $parens;
+                    $default = false;
+                }
                 continue;
             }
 
@@ -378,6 +389,9 @@ final class PowerShellLexer implements Grammar
                     return $pos;
                 }
                 $parens = max(0, $parens - 1);
+                if ($parens < $params) {
+                    $params = -1;
+                }
                 $val = true;
                 continue;
             }
@@ -385,6 +399,9 @@ final class PowerShellLexer implements Grammar
             if ($c === '{' || $c === '}' || $c === ';' || $c === ',') {
                 $this->emit(TokenKind::Punctuation, $pos, $pos + 1);
                 $pos++;
+                if ($c === ',' && $parens === $params) {
+                    $default = false;
+                }
                 continue;
             }
 
@@ -442,6 +459,9 @@ final class PowerShellLexer implements Grammar
             }
 
             if (str_contains('+-*/%=!<>|&?', $c)) {
+                if ($c === '=' && $parens === $params) {
+                    $default = true;
+                }
                 $pos = $this->operator($pos, $wasVal);
                 continue;
             }
@@ -457,7 +477,7 @@ final class PowerShellLexer implements Grammar
                     $kind = ($code[$end] ?? '') === '(' ? TokenKind::Function : TokenKind::Property;
                     $val = true;
                 } elseif ($want === 'function') {
-                    $kind = TokenKind::Function;
+                    $kind = TokenKind::FunctionDefinition;
                 } elseif ($want === 'type') {
                     $kind = TokenKind::Type;
                 } elseif (self::KEYWORDS[$lower] ?? false) {
@@ -477,9 +497,13 @@ final class PowerShellLexer implements Grammar
 
                 if ($want === 'type') {
                     $pos = $this->baseTypes($pos);
+                } elseif ($want === 'function') {
+                    $expect = 'params';
                 } elseif ($kind === TokenKind::Keyword) {
-                    if ($lower === 'function' || $lower === 'filter') {
+                    if ($lower === 'function' || $lower === 'filter' || $lower === 'workflow') {
                         $expect = 'function';
+                    } elseif ($lower === 'param') {
+                        $expect = 'params';
                     } elseif ($lower === 'class' || $lower === 'enum') {
                         $expect = 'type';
                     } elseif ($lower === 'using') {

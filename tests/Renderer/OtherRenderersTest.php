@@ -51,6 +51,26 @@ test('ansi renderer: bold is emitted, and kinds styled like plain text are not c
     expect(render(new AnsiRenderer(Themes::classic()), [[K::Keyword, 'if'], [K::Operator, '+'], [K::Punctuation, ';']]))->toBe("\e[38;2;0;0;255;1mif\e[0m+;");
 });
 
+test('every renderer carries a definition and a parameter in their own colours', function () {
+    $runs = [
+        [K::Keyword,            'fn'],
+        [K::Plain,              ' '],
+        [K::FunctionDefinition, 'f'],
+        [K::Punctuation,        '('],
+        [K::Parameter,          'x'],
+        [K::Punctuation,        ')'],
+    ];
+
+    expect(render(new AnsiRenderer(Themes::githubDark()), $runs))
+        ->toBe("\e[38;2;255;123;114mfn\e[0m \e[38;2;210;168;255mf\e[0m(\e[38;2;255;166;87mx\e[0m)")
+        ->and(render(new FontRenderer(Themes::classic()), $runs))
+        ->toContain('<b><font color="#808080">f</font></b>')
+        ->toContain('<font color="#a52a2a">x</font>')
+        ->and(render(new JsonRenderer(0), $runs))
+        ->toContain('{"kind":"function-definition","text":"f"}')
+        ->toContain('{"kind":"parameter","text":"x"}');
+});
+
 test('ansi renderer: color is closed and reopened around newlines', function () {
     expect(render(new AnsiRenderer(Themes::githubDark()), [[K::String, "a\nb"]]))->toBe("\e[38;2;165;214;255ma\e[0m\n\e[38;2;165;214;255mb\e[0m");
 });

@@ -25,7 +25,7 @@ test('markdown tokenizes', function (string $code, string $expected) {
     'a fence without a language is one string' => ["```\nraw text\nmore\n```\nafter", "punctuation:``` | string:raw text\nmore\n | punctuation:```"],
     'a fence delegates to the language it names' => [
         "```php\nfunction f() {}\n```",
-        'punctuation:``` | type:php | keyword:function | function:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:```',
+        'punctuation:``` | type:php | keyword:function | function-definition:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:```',
     ],
     'a fence in an unknown language is a string, not an error' => ["~~~cobol extra\nls -la\n~~~~", "punctuation:~~~ | type:cobol | string:ls -la\n | punctuation:~~~~"],
     'an unterminated fence runs to the end' => ["```mermaid\ngraph TD", 'punctuation:``` | type:mermaid | string:graph TD'],

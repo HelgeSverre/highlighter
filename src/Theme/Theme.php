@@ -188,10 +188,16 @@ final class Theme
         $this->unmatchedBracketColor = Style::hex($unmatchedBracketColor ?? ($dark ? '#f85149' : '#cf222e'));
     }
 
-    /** The style for a kind, falling back to the plain-text style. */
+    /** The style for a kind, falling back to the style of {@see TokenKind::fallback()}, then to the plain-text style. */
     public function style(TokenKind $kind): Style
     {
-        return $this->styles[$kind->value] ?? $this->plain();
+        $style = $this->styles[$kind->value] ?? null;
+        if ($style !== null) {
+            return $style;
+        }
+        $fallback = $kind->fallback();
+
+        return $fallback === null ? $this->plain() : $this->style($fallback);
     }
 
     /** The style of plain text: the Plain entry, or the foreground color. */

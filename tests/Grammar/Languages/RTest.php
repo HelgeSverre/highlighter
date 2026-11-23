@@ -58,7 +58,7 @@ test('r tokenizes', function (string $code, string $expected) {
     ],
     'if and else are keywords, not calls' => [
         'function(x) if (x) y else z',
-        'keyword:function | punctuation:( | punctuation:) | keyword:if | punctuation:( | punctuation:) | keyword:else',
+        'keyword:function | punctuation:( | parameter:x | punctuation:) | keyword:if | punctuation:( | punctuation:) | keyword:else',
     ],
     'while and repeat' => [
         'while (TRUE) repeat NULL',
@@ -158,7 +158,7 @@ test('r tokenizes', function (string $code, string $expected) {
     ],
     'default parameters and lambdas' => [
         'function(a = 1, b) a; \(k = 2) k',
-        'keyword:function | punctuation:( | property:a | operator:= | number:1 | punctuation:, | punctuation:) | punctuation:; | keyword:\ | punctuation:( | property:k | operator:= | number:2 | punctuation:)',
+        'keyword:function | punctuation:( | parameter:a | operator:= | number:1 | punctuation:, | parameter:b | punctuation:) | punctuation:; | keyword:\ | punctuation:( | parameter:k | operator:= | number:2 | punctuation:)',
     ],
     'a comparison is not a named argument' => [
         'f(a == 1)',
@@ -174,7 +174,7 @@ test('r tokenizes', function (string $code, string $expected) {
     ],
     'an immediately invoked function' => [
         '(function(a = 1) a)()',
-        'punctuation:( | keyword:function | punctuation:( | property:a | operator:= | number:1 | punctuation:) | punctuation:) | punctuation:( | punctuation:)',
+        'punctuation:( | keyword:function | punctuation:( | parameter:a | operator:= | number:1 | punctuation:) | punctuation:) | punctuation:( | punctuation:)',
     ],
     'formulas' => [
         'y ~ x + z; ~ w',
@@ -194,13 +194,56 @@ test('r tokenizes', function (string $code, string $expected) {
     ],
 ]);
 
+test('function definitions and their parameters', function (string $code, string $expected) {
+    expect(r_tokens($code))->toBe($expected);
+})->with([
+    'a name bound to a function is a definition, its formals are parameters and a default is not' => [
+        'add <- function(a, b = 1, ...) a + b',
+        'function-definition:add | operator:<- | keyword:function | punctuation:( | parameter:a | punctuation:, | parameter:b | operator:= | number:1 | punctuation:, | parameter:... | punctuation:) | operator:+',
+    ],
+    'a default that is a call or a name binds nothing' => [
+        'f <<- function(x = list(a = 1), y = z) NULL',
+        'function-definition:f | operator:<<- | keyword:function | punctuation:( | parameter:x | operator:= | function:list | punctuation:( | property:a | operator:= | number:1 | punctuation:) | punctuation:, | parameter:y | operator:= | punctuation:) | constant:NULL',
+    ],
+    'an equals sign or a line break after the arrow defines too' => [
+        "sq = \\(x) x^2\ng <-\n  function(z) z",
+        'function-definition:sq | operator:= | keyword:\\ | punctuation:( | parameter:x | punctuation:) | operator:^ | number:2 | function-definition:g | operator:<- | keyword:function | punctuation:( | parameter:z | punctuation:)',
+    ],
+    'a backticked name may be defined' => [
+        '`my fn` <- function(a) a',
+        'function-definition:`my fn` | operator:<- | keyword:function | punctuation:( | parameter:a | punctuation:)',
+    ],
+    'dotted names are parameters too' => [
+        'h <- function(.x, ..1) .x',
+        'function-definition:h | operator:<- | keyword:function | punctuation:( | parameter:.x | punctuation:, | parameter:..1 | punctuation:)',
+    ],
+    'an anonymous function passed to a call has parameters but no definition' => [
+        'lapply(xs, function(x, y) x)',
+        'function:lapply | punctuation:( | punctuation:, | keyword:function | punctuation:( | parameter:x | punctuation:, | parameter:y | punctuation:) | punctuation:)',
+    ],
+    'a call is not a definition and its named arguments are not parameters' => [
+        'add(a, b = 2)',
+        'function:add | punctuation:( | punctuation:, | property:b | operator:= | number:2 | punctuation:)',
+    ],
+    'a member bound to a function stays a member' => [
+        'obj$f <- function(self) 1',
+        'operator:$ | property:f | operator:<- | keyword:function | punctuation:( | parameter:self | punctuation:) | number:1',
+    ],
+    'a value, a comparison and a longer name are not functions' => [
+        'x <- 5; y == function; f <- functional(x)',
+        'operator:<- | number:5 | punctuation:; | operator:== | keyword:function | punctuation:; | operator:<- | function:functional | punctuation:( | punctuation:)',
+    ],
+]);
+
 test('r reads the sample line by line', function () {
     $sample = (string) file_get_contents(__DIR__ . '/../../../examples/sample.R');
     $tokens = r_tokens($sample);
 
     expect($tokens)
         ->toContain('doc-comment:#\' Replace impossible ages with NA.')
-        ->toContain('property:max_age | operator:= | ')
+        ->toContain('function-definition:clean_age | operator:<- | keyword:function | punctuation:( | parameter:x | punctuation:, | parameter:max_age | operator:= | punctuation:)')
+        ->toContain('function-definition:describe | operator:<- | keyword:function | punctuation:( | parameter:df | punctuation:, | parameter:... | punctuation:)')
+        ->toContain('function-definition:square | operator:<- | keyword:\ | punctuation:( | parameter:v | punctuation:)')
         ->toContain('function:data.frame | punctuation:( | property:id | operator:= | number:1 | operator:: | number:6')
         ->toContain('operator:<<- | operator:!')
         ->toContain('operator:%in%')
@@ -333,4 +376,8 @@ test('adversarial input scales linearly', function (string $unit, string $prefix
     'named arguments' => ['f(a = ', ''],
     'comments' => ['#'],
     'long runs of blanks between names' => ['a    ', ''],
+    'unclosed parameter lists' => ['function(a, '],
+    'unclosed lambdas' => ['\\(x, '],
+    'assignments that never reach a function' => ['a <- '],
+    'definitions' => ['f <- function(x) '],
 ]);

@@ -295,7 +295,7 @@ test('with a language, each line is its marker and then the tokens of the file',
 
     expect(diff_rich_tokens($code, diff_lexer('php')))
         ->toBe(
-            'diff-range:@@ -1,2 +1,2 @@ | keyword:function | function:f | punctuation:( | punctuation:) | '
+            'diff-range:@@ -1,2 +1,2 @@ | keyword:function | function-definition:f | punctuation:( | punctuation:) | '
             . 'deleted:- | variable:$a | operator:= | [ | number:1 | ] | punctuation:; | '
             . 'inserted:+ | variable:$a | operator:= | [ | number:2 | ] | punctuation:; | '
             . 'keyword:return | variable:$a | punctuation:;',
