@@ -43,3 +43,10 @@ output "bucket_names" {
   value     = [for bucket in aws_s3_bucket.assets : bucket.bucket]
   sensitive = false
 }
+
+output "summary" {
+  value = <<-EOT
+    Buckets for ${join(", ", var.environments)}
+    managed by Terraform
+  EOT
+}

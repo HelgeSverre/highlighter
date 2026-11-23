@@ -43,3 +43,10 @@ cart = Shop::Cart.new.add("pen", 2.5, 4).add("ink", 12)
 puts cart if cart.total > 10 && cart.count >= 2
 $stdout.puts JSON.generate(cart.items) unless cart.items.empty?
 puts cart.items.select { |i| i[:name] =~ /^p/ }.size, 0xFF, 1_000
+
+COLUMNS = %w[name price quantity].freeze
+report = <<~TEXT
+  #{COLUMNS.join("\t")}
+  #{cart.count} lines, total #{format("%.2f", cart.total)}
+TEXT
+puts report, %i[draft sent paid].inspect

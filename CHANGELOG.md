@@ -12,7 +12,7 @@ First public version.
 - Templates and build files highlight what they embed: PHP in Blade, JavaScript and CSS in HTML, fenced code in Markdown, shell in Dockerfile `RUN` and Makefile recipes.
 - Diffs use two token kinds of their own, `inserted` and `deleted`, coloured by every theme.
 - File names are detected as well as extensions: `Dockerfile`, `Dockerfile.dev`, `Makefile`, `.env.local`.
-- Strings are read, not just delimited: escape sequences are their own token, and JavaScript template literals and Python f-strings highlight the code they interpolate.
+- Strings are read, not just delimited: escape sequences are their own token, and interpolations are highlighted as code in JavaScript template literals, Python f-strings, Kotlin, Dart, Swift, C#, Ruby and HCL strings, and Ruby and HCL heredocs.
 - Beyond keywords: properties (`point.x`, `$order->amount`), field, parameter and key names (`x: number`), named and keyword arguments, decorators, CSS selectors and custom properties, Python soft keywords (`match`, `case`), Go declared types and keyed fields, Rust attributes, PHP constants, SQL tables, aliases and columns, shell `case` patterns.
 - New languages are added with a declarative `GrammarConfig` or a hand-written `Grammar`; both register on `LanguageRegistry`.
 

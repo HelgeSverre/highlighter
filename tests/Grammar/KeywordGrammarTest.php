@@ -440,6 +440,66 @@ test('config-driven languages tokenize', function (string $language, string $cod
         'var s = \'total: ${order.total}\\n\'; var t = "a ${f(x)} b";',
         'keyword:var | operator:= | string:\'total:  | punctuation:${ | punctuation:. | property:total | punctuation:} | string-escape:\\n | string:\' | punctuation:; | keyword:var | operator:= | string:"a  | punctuation:${ | function:f | punctuation:( | punctuation:) | punctuation:} | string: b" | punctuation:;',
     ],
+    'kotlin and dart: a name after the dollar sign is a variable, an escaped dollar is not' => [
+        'kotlin',
+        'val s = "Hi $name, ${user.age} costs \\$5 $"',
+        'keyword:val | operator:= | string:"Hi  | variable:$name | string:,  | punctuation:${ | punctuation:. | property:age | punctuation:} | string: costs  | string-escape:\\$ | string:5 $"',
+    ],
+    'dart: simple interpolation in both quote styles' => [
+        'dart',
+        'var s = \'Hi $name.\'; var t = "$a$b";',
+        'keyword:var | operator:= | string:\'Hi  | variable:$name | string:.\' | punctuation:; | keyword:var | operator:= | string:" | variable:$a | variable:$b | string:" | punctuation:;',
+    ],
+    'swift: interpolation in parentheses, nested parentheses, an escaped backslash' => [
+        'swift',
+        'let s = "Hi \\(name), \\(a + (b * 2)) \\\\(no)"',
+        'keyword:let | operator:= | string:"Hi  | punctuation:\\( | punctuation:) | string:,  | punctuation:\\( | operator:+ | punctuation:( | operator:* | number:2 | punctuation:) | punctuation:) | string:  | string-escape:\\\\ | string:(no)"',
+    ],
+    'csharp: interpolated, verbatim and plain strings' => [
+        'csharp',
+        'var s = $"Total: {total} {{x}}"; var p = @"C:\\temp\\"; var q = $@"{a}\\b"; var n = "plain {x}";',
+        'keyword:var | operator:= | string:$"Total:  | punctuation:{ | punctuation:} | string: {{x}}" | punctuation:; | keyword:var | operator:= | string:@"C:\\temp\\" | punctuation:; | keyword:var | operator:= | string:$@" | punctuation:{ | punctuation:} | string:\\b" | punctuation:; | keyword:var | operator:= | string:"plain {x}" | punctuation:;',
+    ],
+    'csharp: a verbatim string spans lines' => [
+        'csharp',
+        "var s = @\"a\nb\"; var t = 1;",
+        "keyword:var | operator:= | string:@\"a\nb\" | punctuation:; | keyword:var | operator:= | number:1 | punctuation:;",
+    ],
+    'ruby: a heredoc body interpolates and ends at its identifier' => [
+        'ruby',
+        "sql = <<~SQL\n  select #{cols}\nSQL\nputs sql",
+        "operator:= | string:<<~SQL | string:\n  select  | punctuation:#{ | punctuation:} | string:\nSQL | function:puts",
+    ],
+    'ruby: two heredocs on a line, a quoted one is raw; a shift is not a heredoc' => [
+        'ruby',
+        "foo(<<~A, <<-'B', 1)\n  a #{x}\nA\n  b #{y}\n  B\nx << Y\na <<b",
+        "function:foo | punctuation:( | string:<<~A | punctuation:, | string:<<-'B' | punctuation:, | number:1 | punctuation:) | string:\n  a  | punctuation:#{ | punctuation:} | string:\nA | string:\n  b #{y}\n  B | operator:<< | type:Y | operator:<<",
+    ],
+    'ruby: percent literals nest their brackets; a modulo is an operator' => [
+        'ruby',
+        "a = %w[one two] + %i(a b)\nb = x % y\nc = %q{a {b} c}; d = %r{^/a/}i; e = %(str)\nputs %w[a b], count%width",
+        'operator:= | string:%w[one two] | operator:+ | string:%i(a b) | operator:= | operator:% | operator:= | string:%q{a {b} c} | punctuation:; | operator:= | string:%r{^/a/}i | punctuation:; | operator:= | string:%(str) | function:puts | string:%w[a b] | punctuation:, | operator:%',
+    ],
+    'hcl: a heredoc interpolates' => [
+        'hcl',
+        "x = <<-EOT\n  hello \${var.a}\n  EOT\ny = 1",
+        "property:x | operator:= | string:<<-EOT | string:\n  hello  | punctuation:\${ | punctuation:. | property:a | punctuation:} | string:\n  EOT | property:y | operator:= | number:1",
+    ],
+    'c: typedef names are types everywhere, also above; a comment declares nothing; the _t suffix' => [
+        'c',
+        "point origin;\ntypedef struct { int x; } point;\ntypedef unsigned long ulong, *ulongp;\ntypedef int (*handler)(int);\n// typedef int hidden;\nulong u; ulongp v; handler h; hidden z; my_t q; p.point;",
+        'type:point | punctuation:; | keyword:typedef | keyword:struct | punctuation:{ | type:int | punctuation:; | punctuation:} | type:point | punctuation:; | keyword:typedef | type:unsigned | type:long | type:ulong | punctuation:, | operator:* | type:ulongp | punctuation:; | keyword:typedef | type:int | punctuation:( | operator:* | type:handler | punctuation:) | punctuation:( | type:int | punctuation:) | punctuation:; | comment:// typedef int hidden; | type:ulong | punctuation:; | type:ulongp | punctuation:; | type:handler | punctuation:; | punctuation:; | type:my_t | punctuation:; | punctuation:. | property:point | punctuation:;',
+    ],
+    'cpp: a using alias is a type' => [
+        'cpp',
+        "using size_type = std::size_t;\nsize_type n; using namespace std;",
+        'keyword:using | type:size_type | operator:= | type:std | operator::: | type:size_t | punctuation:; | type:size_type | punctuation:; | keyword:using | keyword:namespace | type:std | punctuation:;',
+    ],
+    'rust, swift, kotlin and dart: block comments nest' => [
+        'rust',
+        '/* a /* b */ c */ fn x() {} /** d /* e */ f */ let y; /* open /* closed */',
+        'comment:/* a /* b */ c */ | keyword:fn | function:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | doc-comment:/** d /* e */ f */ | keyword:let | punctuation:; | comment:/* open /* closed */',
+    ],
 ]);
 
 test('a language can be added from plain data, with every option honored', function () {

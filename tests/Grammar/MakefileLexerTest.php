@@ -109,7 +109,31 @@ test('makefile tokenizes', function (string $code, string $expected) {
     ],
     'assignment or rule: whichever operator comes first outside a reference decides' => [
         "a: b = c\nx = y: z\nt: \$(if \$(A),b=c)\nv = \$(a:b=c)\n\$(foreach x,a:b,\$(x)) := 1",
-        'function:a | operator:: | variable:x | operator:= | function:t | operator:: | punctuation:$( | function:if | variable:$(A) | punctuation:) | variable:v | operator:= | variable:$(a:b=c) | variable:$(foreach x,a:b,$(x)) | operator::=',
+        'function:a | operator:: | variable:b | operator:= | variable:x | operator:= | function:t | operator:: | punctuation:$( | function:if | variable:$(A) | punctuation:) | variable:v | operator:= | variable:$(a:b=c) | variable:$(foreach x,a:b,$(x)) | operator::=',
+    ],
+    'a target-specific assignment: after the colon, the line is read as an assignment' => [
+        "a: b = c\nprog: CFLAGS += -g \$(X) # why\n%.o: private override X := y\nlib.a x:: export V ?= 1\nc: Y ::= 2\nd: Z :::= 3\ne: W != date\nf: V=\$(x)\ng: \$(N) = 1",
+        'function:a | operator:: | variable:b | operator:= | function:prog | operator:: | variable:CFLAGS | operator:+= | variable:$(X) | comment:# why | function:%.o | operator:: | keyword:private | keyword:override | variable:X | operator::= | function:lib.a | function:x | operator::: | keyword:export | variable:V | operator:?= | function:c | operator:: | variable:Y | operator:::= | function:d | operator:: | variable:Z | operator::::= | function:e | operator:: | variable:W | operator:!= | function:f | operator:: | variable:V | operator:= | variable:$(x) | function:g | operator:: | variable:$(N) | operator:=',
+    ],
+    'a modifier word that is assigned to after the colon is the name' => [
+        "a: export = 1\nb: private override := 2",
+        'function:a | operator:: | variable:export | operator:= | function:b | operator:: | keyword:private | variable:override | operator::=',
+    ],
+    'prerequisites stay prerequisites: no single name before an operator' => [
+        "a: b\n\$(OBJS): %.o: %.c\na: b c = d\na: = c\na: export\na: export b\na: ; x=1\na: b ; x=1\nt: \$(if \$(A),b=c)",
+        'function:a | operator:: | variable:$(OBJS) | operator:: | operator:: | function:a | operator:: | function:a | operator:: | function:a | operator:: | function:a | operator:: | function:a | operator:: | operator:; | variable:x | operator:= | number:1 | function:a | operator:: | operator:; | variable:x | operator:= | number:1 | function:t | operator:: | punctuation:$( | function:if | variable:$(A) | punctuation:)',
+    ],
+    'an escaped number sign is text; after an escaped backslash it starts a comment' => [
+        "A = a \\# b # c\n\\# not a comment\nx\\#y: p \\# q # r\nB = \\\\# c\nt: V = \\# # d\ninclude a\\#b # e",
+        'variable:A | operator:= | comment:# c | function:x\\#y | operator:: | comment:# r | variable:B | operator:= | comment:# c | function:t | operator:: | variable:V | operator:= | comment:# d | keyword:include | comment:# e',
+    ],
+    'a number sign inside a reference or a function call is not a comment' => [
+        "X = \$(shell echo #hi) \${Y#z} # c\na\$(x #): \$(b #) # c\nifeq (\$(X #),) # c\nexport \$(x #y) # c\nA#B = \$(x)\nY = (#)",
+        'variable:X | operator:= | punctuation:$( | function:shell | punctuation:) | variable:${Y | variable:} | comment:# c | function:a | punctuation:$( | function:x | punctuation:) | operator:: | punctuation:$( | function:b | punctuation:) | comment:# c | keyword:ifeq | punctuation:$( | function:X | punctuation:) | comment:# c | keyword:export | punctuation:$( | function:x | punctuation:) | comment:# c | comment:#B = $(x) | variable:Y | operator:= | comment:#)',
+    ],
+    'the name after define may hold a reference and an escaped number sign' => [
+        "define a\$(x #)b\\#c # d\nendef\ndefine \$(n:a=b) = # e\nendef",
+        'keyword:define | variable:a$(x #)b\\#c | comment:# d | keyword:endef | keyword:define | variable:$(n:a=b) | operator:= | comment:# e | keyword:endef',
     ],
     'a line that is neither is plain' => [
         "just words\n  indented words\n\xff\xfe",
@@ -213,6 +237,15 @@ test('makefile is lossless on hostile input, with and without a registry', funct
             'a :=',
             'a ::=',
             'a != $(',
+            'a: b =',
+            'a: b = $(',
+            'a: export',
+            'a: private override x :=',
+            '\\#',
+            'a = \\\\#',
+            '$(a #',
+            'define $(a #',
+            'define \\#',
             '=',
             ':',
             ':=',
@@ -326,4 +359,12 @@ test('makefile scales linearly on adversarial input', function (string $unit) {
     'define blocks that never end' => ["define a\n"],
     'directive prefixes' => ['export '],
     'comments' => ["# \\\n"],
+    'target-specific assignments' => ["a: b = c\n"],
+    'modifier words after a colon' => ['a: export '],
+    'colons and assignments on one line' => ['a: b = '],
+    'escaped number signs' => ['\\# '],
+    'backslashes before a number sign' => ['\\\\#'],
+    'number signs after backslashes in a value' => ['a = \\\\\\# '],
+    'number signs inside an open reference' => ['$(a # '],
+    'references in the name after define' => ['define $(a #) \\#'],
 ]);

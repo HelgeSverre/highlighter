@@ -179,6 +179,9 @@ final class Configs
             // 'total: ${order.total}'
             interpolation: ['${', '}'],
             interpolatedStrings: ['"', "'"],
+            // 'Hello $name'
+            interpolatedNames: true,
+            nestedComments: true,
         );
     }
 
@@ -276,6 +279,7 @@ final class Configs
             // 1u8, 2.5f64, 10usize
             numberSuffixes: 'iusizef0123456789',
             capitalizedTypes: true,
+            nestedComments: true,
             upperCaseConstants: true,
             memberKeywords: ['await'],
             attributeOpeners: ['#![', '#['],
@@ -380,6 +384,9 @@ final class Configs
             // "total: ${order.total}"
             interpolation: ['${', '}'],
             interpolatedStrings: ['"'],
+            // "Hello $name"
+            interpolatedNames: true,
+            nestedComments: true,
         );
     }
 
@@ -401,6 +408,10 @@ final class Configs
             constants: self::words('true false nil'),
             stringDelimiters: ['"'],
             multilineStrings: ['"""'],
+            // "Hello \(name)"
+            interpolation: ['\\(', ')'],
+            interpolatedStrings: ['"'],
+            nestedComments: true,
             numberSuffixes: '',
             capitalizedTypes: true,
             // @State, @objc
@@ -458,6 +469,9 @@ final class Configs
             pathQualifiers: $cpp,
             // #include, #define, #ifdef
             sigils: ['#' => 'keyword'],
+            // typedef struct { … } point; using size_type = …; and the _t convention
+            typedefs: true,
+            typeSuffixes: ['_t'],
         );
     }
 
@@ -480,6 +494,10 @@ final class Configs
             constants: self::words('true false null'),
             lineComments: ['///', '//'],
             stringDelimiters: ['"', "'"],
+            multilineStrings: ['"""'],
+            // $"Total: {total:N2}", @"C:\\temp", $@"…"
+            interpolation: ['{', '}'],
+            stringPrefixes: '$@',
             numberSuffixes: 'fFdDmMlLuU',
             capitalizedTypes: true,
             // Methods are capitalized too: Console.WriteLine(…) is a call, new List<int>() a type.
@@ -540,6 +558,9 @@ final class Configs
             // name: value in a hash or a call
             colonNames: true,
             functionDeclarators: ['def'],
+            // <<~SQL … SQL, %w[a b], %i[a b]
+            heredocs: true,
+            percentLiterals: true,
         );
     }
 
@@ -583,6 +604,8 @@ final class Configs
             // "${var.region}-bucket"
             interpolation: ['${', '}'],
             interpolatedStrings: ['"'],
+            // <<-EOT … EOT
+            heredocs: true,
             // bucket = "assets"
             equalsNames: true,
         );

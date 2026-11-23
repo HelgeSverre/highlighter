@@ -68,9 +68,6 @@ final class DockerfileLexer implements Grammar
     /** Instructions that may be followed by heredoc bodies (ONBUILD because it can wrap the others). */
     private const array HEREDOCS = ['RUN' => true, 'COPY' => true, 'ADD' => true, 'ONBUILD' => true];
 
-    /** A heredoc opener on one line: `<<EOF`, `<<-EOF`, `<<"EOF"`; not the here-string `<<<`. */
-    private const string HEREDOC = '/(?<!<)<<(-?)[ \t]*(["\']?)([A-Za-z_][A-Za-z0-9_.-]*)\2/';
-
     /** @var array<string, array{int, int}> byte => [searched from, found at]: where the byte next occurs */
     private array $next = [];
 
@@ -197,6 +194,8 @@ final class DockerfileLexer implements Grammar
     {
         $comments = [];
         $tags = [];
+        // The quote left open by the lines so far: an opener inside it is text.
+        $quote = '';
         $start = $pos;
         while (true) {
             $eol = $start + strcspn($code, "\n", $start);
@@ -207,9 +206,10 @@ final class DockerfileLexer implements Grammar
             } else {
                 $line = rtrim(substr($code, $start, $eol - $start), self::BLANK);
                 $continued = str_ends_with($line, '\\');
-                if ($heredocs && str_contains($line, '<<') && preg_match_all(self::HEREDOC, $line, $found, PREG_SET_ORDER) > 0) {
-                    foreach ($found as $match) {
-                        $tags[] = [$match[1] === '-', $match[3]];
+                if ($heredocs) {
+                    [$quote, $found] = $this->openers($line, $quote);
+                    foreach ($found as $tag) {
+                        $tags[] = $tag;
                     }
                 }
             }
@@ -237,6 +237,74 @@ final class DockerfileLexer implements Grammar
         }
 
         return [$lineEnd, $eol, $comments, $terminator];
+    }
+
+    /**
+     * The heredoc openers on one line of an instruction: `<<EOF`, `<<-EOF`, `<<"EOF"`,
+     * but not the here-string `<<<`. An opener inside single or double quotes, or with
+     * a backslash before it, is text; $quote is the quote already open where the line
+     * starts, or '' for none.
+     *
+     * @return array{string, list<array{bool, string}>} the quote open where the line ends, and
+     *                                                  [whether tabs are stripped, the tag] of each opener
+     */
+    private function openers(string $line, string $quote): array
+    {
+        $tags = [];
+        $length = strlen($line);
+        $i = 0;
+        while ($i < $length) {
+            // Single quotes are raw; in double quotes a backslash still escapes.
+            $i += strcspn(
+                $line,
+                match ($quote) {
+                    "'" => "'",
+                    '"' => '"\\',
+                    default => "<\"'\\",
+                },
+                $i,
+            );
+            if ($i >= $length) {
+                break;
+            }
+
+            $char = $line[$i];
+            if ($char === '\\') {
+                $i += 2;
+                continue;
+            }
+            if ($char !== '<') {
+                $quote = $quote === '' ? $char : '';
+                $i++;
+                continue;
+            }
+
+            $run = strspn($line, '<', $i);
+            if ($run !== 2) {
+                $i += $run;
+                continue;
+            }
+
+            $at = $i + 2;
+            $stripTabs = ($line[$at] ?? '') === '-';
+            $at += $stripTabs ? 1 : 0;
+            $at += strspn($line, " \t", $at);
+            $quoted = ($line[$at] ?? '') === '"' || ($line[$at] ?? '') === "'" ? $line[$at] : '';
+            $at += strlen($quoted);
+            $name = strspn($line, self::NAME . '.-', $at);
+            $i += 2;
+            if ($name === 0 || str_contains(self::DIGITS . '.-', $line[$at])) {
+                continue; // not a tag; whatever stands there is read on its own.
+            }
+            if ($quoted !== '' && ($line[$at + $name] ?? '') !== $quoted) {
+                continue;
+            }
+
+            $tags[] = [$stripTabs, substr($line, $at, $name)];
+            $i = $at + $name + strlen($quoted);
+        }
+
+        return [$quote, $tags];
     }
 
     /**

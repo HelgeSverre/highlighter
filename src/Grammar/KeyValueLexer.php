@@ -16,10 +16,12 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  *   - TOML has typed values. Strings come in four forms, two of which span lines;
  *     numbers, dates, booleans, arrays and inline tables are told apart; keys may be
- *     dotted and quoted. An open array or inline table continues on the next line.
+ *     dotted and quoted. An open array or inline table continues on the next line,
+ *     and an array that is never closed ends where the next key or table header starts.
  *   - INI has no value syntax: everything after `=` or `:` up to the end of the line
  *     is the value, and only a value that is a number or a boolean word as a whole
  *     is shown as one. Comments start a line; a `;` further in is part of the value.
+ *     A quoted string that opens the value is a run of its own, whatever is inside it.
  *   - dotenv is shell assignment: `NAME=value`, optionally after `export`, with
  *     `$NAME` and `${NAME}` interpolated everywhere but inside single quotes.
  *
@@ -227,8 +229,9 @@ final class KeyValueLexer implements Grammar
 
     /**
      * A TOML value from just past its `=`, up to the line break that ends it. An array
-     * or inline table left open carries on over line breaks until it closes; one that
-     * never closes reads the rest of the input as its elements.
+     * or inline table left open carries on over line breaks until it closes. An array
+     * that never closes ends at the first line that cannot be one of its elements
+     * ({@see endsArray()}); an inline table that never closes reads the rest of the input.
      */
     private function tomlValue(string $code, int $pos, int $len, Renderer $out): int
     {
@@ -242,6 +245,10 @@ final class KeyValueLexer implements Grammar
             if ($ws !== 0) {
                 $out->write(TokenKind::Plain, substr($code, $pos, $ws));
                 $pos += $ws;
+                // A new line directly inside an array: it may be where an unclosed array stops.
+                if ($stack !== [] && ! array_last($stack) && strcspn($code, "\n", $pos - $ws, $ws) < $ws && $this->endsArray($code, $pos)) {
+                    return $pos;
+                }
                 continue;
             }
 
@@ -307,6 +314,41 @@ final class KeyValueLexer implements Grammar
         return $pos;
     }
 
+    /**
+     * Whether the line whose content starts at $pos cannot be the content of an array,
+     * so that an array still open there was never closed: a key followed by `=`, or a
+     * table header alone on its line. `[1]`, `[true]` and `["a"]` are arrays of one
+     * element; a header is told apart by its name, which is no value. Reads one line.
+     */
+    private function endsArray(string $code, int $pos): bool
+    {
+        if (($code[$pos] ?? '') !== '[') {
+            $keyEnd = $this->keyEnd($code, $pos);
+
+            return $keyEnd >= 0 && ($code[$keyEnd + strspn($code, " \t", $keyEnd)] ?? '') === '=';
+        }
+
+        $brackets = ($code[$pos + 1] ?? '') === '[' ? 2 : 1;
+        $nameStart = $pos + $brackets + strspn($code, " \t", $pos + $brackets);
+        $nameEnd = $this->keyEnd($code, $nameStart);
+        $close = $nameEnd < 0 ? -1 : $nameEnd + strspn($code, " \t", $nameEnd);
+        if ($close < 0 || substr_compare($code, ']]', $close, $brackets) !== 0) {
+            return false;
+        }
+
+        $after = $close + $brackets + strspn($code, " \t\r", $close + $brackets);
+        if (! str_contains("\n#", $code[$after] ?? "\n")) {
+            return false;
+        }
+
+        $quoted = $code[$nameStart] === '"' || $code[$nameStart] === "'";
+        if ($quoted) {
+            return $this->quoteEnd($code, $nameStart) !== $nameEnd; // one string, or a dotted name
+        }
+
+        return $this->tomlWordKind(substr($code, $nameStart, $nameEnd - $nameStart)) === TokenKind::Plain;
+    }
+
     /** What a bare word in a TOML value is: a boolean, a number, a date or time — or nothing. */
     private function tomlWordKind(string $word): TokenKind
     {
@@ -355,9 +397,19 @@ final class KeyValueLexer implements Grammar
 
         // The value is the rest of the line without the blanks around it.
         $start = $this->blank($code, $separator + 1, $out);
+
+        // A quoted string that opens the value and closes on its line is read first,
+        // so that a `;` or `#` inside it is text. What follows it is still value text.
+        $quote = $code[$start] ?? '';
+        $close = $quote === '"' || $quote === "'" ? $this->quoteEnd($code, $start) : -1;
+        if ($close >= 0) {
+            $out->write(TokenKind::String, substr($code, $start, $close - $start));
+            $start = $this->blank($code, $close, $out);
+        }
+
         $value = rtrim(substr($code, $start, strcspn($code, "\n", $start)), " \t\r");
         if ($value !== '') {
-            $out->write($this->iniValueKind($value), $value);
+            $out->write($close >= 0 ? TokenKind::String : $this->iniValueKind($value), $value);
         }
 
         return $this->restOfLine($code, $start + strlen($value), $out, TokenKind::Plain);

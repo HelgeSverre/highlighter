@@ -12,6 +12,9 @@ typedef struct ring {
     size_t count;
 } ring_t;
 
+typedef uint8_t cell;
+typedef int (*ring_visitor)(cell value, void *context);
+
 static int ring_push(struct ring *r, uint8_t byte)
 {
     if (r->count == RING_SIZE) {
@@ -19,6 +22,15 @@ static int ring_push(struct ring *r, uint8_t byte)
     }
     r->data[(r->head + r->count++) % RING_SIZE] = byte;
     return 0;
+}
+
+int ring_each(const ring_t *r, ring_visitor visit, void *context)
+{
+    int visited = 0;
+    for (size_t i = 0; i < r->count; i++) {
+        visited += visit(r->data[(r->head + i) % RING_SIZE], context);
+    }
+    return visited;
 }
 
 static size_t ring_read(ring_t *r, uint8_t *out, size_t max)

@@ -15,7 +15,10 @@ use HelgeSverre\Highlighter\TokenKind;
  * next line), and the kind of line decides everything: a line that starts with a
  * tab is a recipe, a line that starts with a directive is that directive, and any
  * other line is an assignment or a rule depending on whether an assignment
- * operator or a colon comes first.
+ * operator or a colon comes first. A rule whose colon is followed by an
+ * assignment, `prog: CFLAGS += -g`, sets a variable for its targets.
+ *
+ * A `#` starts a comment, except after a backslash and inside a reference.
  *
  * Recipes are shell commands and are handed to the `bash` grammar of the registry,
  * one recipe line at a time. Make expands `$(VAR)`, `$@` and `$$` before the shell
@@ -61,6 +64,9 @@ final class MakefileLexer implements Grammar
 
     /** Directives that another directive, an assignment or a rule may follow on the same line. */
     private const array PREFIXES = ['export' => true, 'override' => true, 'private' => true, 'else' => true];
+
+    /** Words that may stand before the name in a target-specific assignment. */
+    private const array MODIFIERS = ['export' => true, 'override' => true, 'private' => true];
 
     /** What the shell expands after a `$`: a name, `{`, `(` or a special parameter. */
     private const string SHELL_EXPANDABLE = '{(@*?#!-0123456789' . self::NAME_START;
@@ -160,6 +166,10 @@ final class MakefileLexer implements Grammar
         if ($kind === self::RULE) {
             $this->targets($code, $pos, $at, $out);
             $out->write(TokenKind::Operator, substr($code, $at, $length));
+            if ($this->assigns($code, $at + $length, $end)) {
+                // `target: NAME = value` — the rest is an assignment line of its own.
+                return $this->line($code, $at + $length, $end, $out);
+            }
             $pos = $this->text($code, $at + $length, $end, $out, '#:|;');
             if ($pos < $end) {
                 // `target: deps ; command` — the rest of the line is the first recipe line.
@@ -199,6 +209,39 @@ final class MakefileLexer implements Grammar
     }
 
     /**
+     * Whether what follows the colon of a rule is a target-specific assignment and
+     * not a list of prerequisites: after any of `override`, `export` and `private`,
+     * a single name and an assignment operator.
+     */
+    private function assigns(string $code, int $pos, int $end): bool
+    {
+        while (true) {
+            $pos += strspn($code, self::BLANK, $pos, $end - $pos);
+            $length = strcspn($code, " \t\n#", $pos, $end - $pos);
+            if (! array_key_exists(substr($code, $pos, $length), self::MODIFIERS) || $this->operatorFollows($code, $pos + $length, $end)) {
+                break; // `a: export = 1` assigns to a variable named export.
+            }
+            $pos += $length;
+        }
+
+        [$kind, $at] = $this->classify($code, $pos, $end);
+        $name = strcspn($code, " \t\n;", $pos, $at - $pos);
+
+        return $kind === self::ASSIGN && $name !== 0 && ($pos + $name + strspn($code, self::BLANK, $pos + $name, $at - $pos - $name)) === $at;
+    }
+
+    /** Whether the `#` at $pos is escaped: an odd number of backslashes, counted back to $from, stands before it. */
+    private function escaped(string $code, int $pos, int $from): bool
+    {
+        $i = $pos;
+        while ($i > $from && $code[$i - 1] === '\\') {
+            $i--;
+        }
+
+        return (($pos - $i) % 2) === 1;
+    }
+
+    /**
      * Whether the line is an assignment or a rule: whichever of an assignment
      * operator and a colon comes first outside `$(…)` and before a comment.
      *
@@ -226,7 +269,7 @@ final class MakefileLexer implements Grammar
                 $depth += $depth > 0 ? 1 : 0;
             } elseif ($char === ')' || $char === '}') {
                 $depth -= $depth > 0 ? 1 : 0;
-            } elseif ($depth === 0) {
+            } elseif ($depth === 0 && ! ($char === '#' && $this->escaped($code, $i, $pos))) {
                 if ($char === '#') {
                     break;
                 }
@@ -281,11 +324,13 @@ final class MakefileLexer implements Grammar
     /**
      * Text with variable references in it: a value, a prerequisite list, the
      * arguments of a directive. $special lists the bytes that mean something here
-     * besides `$`: `#` starts a comment, `:` and `|` are operators, `;` ends the
-     * text. Returns where it stopped: at $end, or at the `;`.
+     * besides `$`: `#` starts a comment unless a backslash escapes it, `:` and `|`
+     * are operators, `;` ends the text. A `#` inside a reference is not seen here:
+     * the reference is read whole. Returns where it stopped: at $end, or at the `;`.
      */
     private function text(string $code, int $pos, int $end, Renderer $out, string $special): int
     {
+        $start = $pos;
         while ($pos < $end) {
             $run = strcspn($code, '$' . $special, $pos, $end - $pos);
             if ($run !== 0) {
@@ -301,6 +346,11 @@ final class MakefileLexer implements Grammar
             }
             if ($char === ';') {
                 break;
+            }
+            if ($char === '#' && $this->escaped($code, $pos, $start)) {
+                $out->write(TokenKind::Plain, '#');
+                $pos++;
+                continue;
             }
             if ($char === '#') {
                 $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
@@ -320,11 +370,22 @@ final class MakefileLexer implements Grammar
     private function definitionHead(string $code, int $pos, int $end, Renderer $out): void
     {
         $pos = $this->blank($code, $pos, $end, $out);
-        $name = strcspn($code, " \t\n#" . self::ASSIGNMENT, $pos, $end - $pos);
-        if ($name !== 0) {
-            $out->write(TokenKind::Variable, substr($code, $pos, $name));
+        // The name ends at a blank, an operator or a comment; a reference in it is skipped whole.
+        $at = $pos;
+        while ($at < $end) {
+            $at += strcspn($code, " \t\n#\$" . self::ASSIGNMENT, $at, $end - $at);
+            if ($at < $end && $code[$at] === '$') {
+                $at = $this->expansion($code, $at, $end, null);
+            } elseif ($at < $end && $code[$at] === '#' && $this->escaped($code, $at, $pos)) {
+                $at++;
+            } else {
+                break;
+            }
         }
-        $pos = $this->blank($code, $pos + $name, $end, $out);
+        if ($at > $pos) {
+            $out->write(TokenKind::Variable, substr($code, $pos, $at - $pos));
+        }
+        $pos = $this->blank($code, $at, $end, $out);
         $operator = strspn($code, self::ASSIGNMENT, $pos, $end - $pos);
         if ($operator !== 0) {
             $out->write(TokenKind::Operator, substr($code, $pos, $operator));

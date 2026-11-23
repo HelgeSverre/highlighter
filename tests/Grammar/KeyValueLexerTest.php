@@ -130,6 +130,26 @@ test('toml tokenizes', function (string $code, string $expected) {
         "a =\nb = 1",
         'property:a | operator:= | property:b | operator:= | number:1',
     ],
+    'an unclosed array ends at the next line that starts with a key and an equals sign' => [
+        "a = [\n  1, # one\n  # two\nb = 2\nc = [ 1,\n  d.e = 3\nf = [\n\"q k\" = [\ntrue = 4",
+        'property:a | operator:= | punctuation:[ | number:1 | punctuation:, | comment:# one | comment:# two | property:b | operator:= | number:2 | property:c | operator:= | punctuation:[ | number:1 | punctuation:, | property:d | punctuation:. | property:e | operator:= | number:3 | property:f | operator:= | punctuation:[ | property:"q k" | operator:= | punctuation:[ | property:true | operator:= | number:4',
+    ],
+    'an unclosed array ends at a table header alone on its line' => [
+        "a = [\n  1,\n[server]\nb = [\n[[fruit.variety]] # c\nc = [\n  [ x.\"y z\" ]\r\nd = { k = [\n[t]\ne = 5",
+        'property:a | operator:= | punctuation:[ | number:1 | punctuation:, | punctuation:[ | type:server | punctuation:] | property:b | operator:= | punctuation:[ | punctuation:[[ | type:fruit | punctuation:. | type:variety | punctuation:]] | comment:# c | property:c | operator:= | punctuation:[ | punctuation:[ | type:x | punctuation:. | type:"y z" | punctuation:] | property:d | operator:= | punctuation:{ | property:k | operator:= | punctuation:[ | punctuation:[ | type:t | punctuation:] | property:e | operator:= | number:5',
+    ],
+    'a bracketed value alone on its line is an element, not a header' => [
+        "a = [\n[true]\n,\n[false]\n,\n[inf]\n,\n[nan]\n,\n[1]\n,\n[-1.5e3] # c\n,\n[1979-05-27]\n,\n[\"s\"]\n,\n['s']\n,\n[[2]]\n,\n[[\"t\"]]\n,\n[]\n]\nb = 1",
+        'property:a | operator:= | punctuation:[ | punctuation:[ | constant:true | punctuation:] | punctuation:, | punctuation:[ | constant:false | punctuation:] | punctuation:, | punctuation:[ | number:inf | punctuation:] | punctuation:, | punctuation:[ | number:nan | punctuation:] | punctuation:, | punctuation:[ | number:1 | punctuation:] | punctuation:, | punctuation:[ | number:-1.5e3 | punctuation:] | comment:# c | punctuation:, | punctuation:[ | number:1979-05-27 | punctuation:] | punctuation:, | punctuation:[ | string:"s" | punctuation:] | punctuation:, | punctuation:[ | string:\'s\' | punctuation:] | punctuation:, | punctuation:[ | punctuation:[ | number:2 | punctuation:] | punctuation:] | punctuation:, | punctuation:[ | punctuation:[ | string:"t" | punctuation:] | punctuation:] | punctuation:, | punctuation:[ | punctuation:] | punctuation:] | property:b | operator:= | number:1',
+    ],
+    'closed arrays are read as before: nested over lines, inline tables, a header followed by more' => [
+        "a = [[1, 2],\n  [3]]\nb = [\n  { k = 1 },\n  { \"k\" = 2 }\n]\nc = [\n  [x] ,\n  [y], [z]\n]\nd = 1",
+        'property:a | operator:= | punctuation:[ | punctuation:[ | number:1 | punctuation:, | number:2 | punctuation:] | punctuation:, | punctuation:[ | number:3 | punctuation:] | punctuation:] | property:b | operator:= | punctuation:[ | punctuation:{ | property:k | operator:= | number:1 | punctuation:} | punctuation:, | punctuation:{ | property:"k" | operator:= | number:2 | punctuation:} | punctuation:] | property:c | operator:= | punctuation:[ | punctuation:[ | punctuation:] | punctuation:, | punctuation:[ | punctuation:] | punctuation:, | punctuation:[ | punctuation:] | punctuation:] | property:d | operator:= | number:1',
+    ],
+    'an inline table left open inside an array still reads on: its keys may start a line' => [
+        "a = [ {\n  k = 1 }\n]\nb = 2",
+        'property:a | operator:= | punctuation:[ | punctuation:{ | property:k | operator:= | number:1 | punctuation:} | punctuation:] | property:b | operator:= | number:2',
+    ],
 ]);
 
 test('ini tokenizes', function (string $code, string $expected) {
@@ -162,6 +182,14 @@ test('ini tokenizes', function (string $code, string $expected) {
     'a key with no value, and an unterminated quote, which is still a string' => [
         "key =\nk = 'open",
         'property:key | operator:= | property:k | operator:= | string:\'open',
+    ],
+    'a quoted string that opens the value is one string, comment characters and all; the rest is value text' => [
+        "name = \"a ; b\" ; note\npath = 'x # y'\ns = \"say \\\"hi\\\" ; ok\" tail\nn = \"5\" 7\ne = \"\"",
+        'property:name | operator:= | string:"a ; b" | string:; note | property:path | operator:= | string:\'x # y\' | property:s | operator:= | string:"say \"hi\" ; ok" | string:tail | property:n | operator:= | string:"5" | string:7 | property:e | operator:= | string:""',
+    ],
+    'a quote that is not closed on its line, or does not open the value, is read as before' => [
+        "a = \"open ; x\nb = 'open # y\nc = x \"q ; r\" z\nd = \"C:\\dir\\\"",
+        'property:a | operator:= | string:"open ; x | property:b | operator:= | string:\'open # y | property:c | operator:= | string:x "q ; r" z | property:d | operator:= | string:"C:\dir\"',
     ],
 ]);
 
@@ -217,6 +245,18 @@ test('blanks at the end of a value stay outside its token', function () {
     );
 
     expect($texts(KeyValueFlavor::Ini, "a = b c \r\n"))->toBe(['property:a', 'plain: ', 'operator:=', 'plain: ', 'string:b c', "plain: \r", "plain:\n"]);
+    expect($texts(KeyValueFlavor::Ini, "a = \"b ; c\"  ; d \r\n"))->toBe([
+        'property:a',
+        'plain: ',
+        'operator:=',
+        'plain: ',
+        'string:"b ; c"',
+        'plain:  ',
+        'string:; d',
+        "plain: \r",
+        "plain:\n",
+    ]);
+    expect($texts(KeyValueFlavor::Ini, "a = 'b' \r\n"))->toBe(['property:a', 'plain: ', 'operator:=', 'plain: ', "string:'b'", 'plain: ', "plain:\r", "plain:\n"]);
     expect($texts(KeyValueFlavor::Env, "A=b c \r\n"))->toBe(['variable:A', 'operator:=', 'string:b c', "plain: \r", "plain:\n"]);
     expect($texts(KeyValueFlavor::Env, 'A=b  # c'))->toBe(['variable:A', 'operator:=', 'string:b', 'plain:  ', 'comment:# c']);
 });
@@ -247,6 +287,13 @@ test('every byte is emitted exactly once and no run is empty', function (KeyValu
         'a = """',
         "a = '''",
         'a = "\\',
+        "a = [\n[x]",
+        "a = [\n[[x]]",
+        "a = [\nb =",
+        "a = [\n\"b",
+        "a = [\n[\"b\"",
+        'a = "x" ;',
+        "a = 'x' '",
         'A="${',
         'A=$',
         'export ',
@@ -288,7 +335,7 @@ test('every byte is emitted exactly once and no run is empty', function (KeyValu
     }
 })->with(KeyValueFlavor::cases());
 
-test('adversarial input scales linearly', function (KeyValueFlavor $flavor, string $unit) {
+test('adversarial input scales linearly', function (KeyValueFlavor $flavor, string $unit, string $prefix = '') {
     $lexer = new KeyValueLexer($flavor);
     $discard = new class implements Renderer {
         public function open(): void {}
@@ -314,8 +361,8 @@ test('adversarial input scales linearly', function (KeyValueFlavor $flavor, stri
     };
 
     // 4x the input: linear work takes ~4x the time, quadratic ~16x.
-    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
-    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+    $small = $time($prefix . str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time($prefix . str_repeat($unit, (int) (32_768 / strlen($unit))));
 
     expect($large)->toBeLessThan(max(1.0, $small * 10), "{$flavor->value}: {$small} ms at 8 KB, {$large} ms at 32 KB");
 })->with([
@@ -327,6 +374,15 @@ test('adversarial input scales linearly', function (KeyValueFlavor $flavor, stri
     'toml: dotted key parts with no equals sign' => [KeyValueFlavor::Toml, 'a . '],
     'toml: equals signs' => [KeyValueFlavor::Toml, '= '],
     'toml: nested arrays' => [KeyValueFlavor::Toml, 'a = ['],
+    'toml: unclosed arrays, a line each' => [KeyValueFlavor::Toml, "a = [\n"],
+    'toml: unclosed arrays before a header' => [KeyValueFlavor::Toml, "a = [\n[t]\n"],
+    'toml: open brackets, a line each, in one array' => [KeyValueFlavor::Toml, "[\n", 'a = '],
+    'toml: open brackets on one line, in one array' => [KeyValueFlavor::Toml, '[', 'a = '],
+    'toml: elements that look like headers, in one array' => [KeyValueFlavor::Toml, "[1]\n,", 'a = ['],
+    'toml: unclosed headers, a line each, in one array' => [KeyValueFlavor::Toml, "[a.\n", 'a = ['],
+    'toml: dotted key parts, a line each, in one array' => [KeyValueFlavor::Toml, "a . b\n", 'a = ['],
+    'toml: dotted key parts on one line, in one array' => [KeyValueFlavor::Toml, 'a . ', "a = [\n"],
+    'toml: unclosed quoted keys, a line each, in one array' => [KeyValueFlavor::Toml, "\"a\n", 'a = ['],
     'toml: nested inline tables' => [KeyValueFlavor::Toml, 'a = { '],
     'toml: unterminated strings, a line each' => [KeyValueFlavor::Toml, "a = \"x\n"],
     'toml: multi-line basic string openers' => [KeyValueFlavor::Toml, 'a = """ '],
@@ -337,6 +393,8 @@ test('adversarial input scales linearly', function (KeyValueFlavor $flavor, stri
     'ini: open brackets' => [KeyValueFlavor::Ini, '['],
     'ini: separators' => [KeyValueFlavor::Ini, '=:'],
     'ini: quotes in a value' => [KeyValueFlavor::Ini, 'a="'],
+    'ini: quoted values, a line each' => [KeyValueFlavor::Ini, "a=\"x\" ; y\n"],
+    'ini: escaped quotes in a quoted value' => [KeyValueFlavor::Ini, '\\"', 'a="'],
     'env: unclosed variable braces' => [KeyValueFlavor::Env, '${a'],
     'env: unclosed variable braces in a quoted value' => [KeyValueFlavor::Env, 'A="${a'],
     'env: dollar signs' => [KeyValueFlavor::Env, 'A=$'],
