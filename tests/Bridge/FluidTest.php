@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers\CssViewHelper;
+use HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers\HighlightViewHelper;
+use HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers\StylesViewHelper;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
@@ -99,15 +103,54 @@ test('an unknown option or a bad value is an error', function () {
         ->toThrow(UndeclaredArgumentException::class, 'colour')
         ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" options="{colour: 1}" />'))
         ->toThrow(InvalidOptionException::class, "Unknown highlighter option 'colour'")
-        ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" highlight="a" />'))
-        ->toThrow(InvalidOptionException::class, "Highlighter option 'highlight'")
-        ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" theme="solarized" />'))
+        ->and(static fn () => fluid_render('<hl:highlight language="js" code="x" lineNumbers="{0: 1}" />'))
+        ->toThrow(InvalidOptionException::class, "Highlighter option 'lineNumbers'");
+});
+
+test('an option string that cannot be read, as an editor might type it, is dropped', function () {
+    expect(fluid_render('<hl:highlight language="js" code="a" highlight="3-4,6,-8" tabSize="banana" />'))
+        ->toBe(new Highlighter()->block('a', 'js'));
+});
+
+test('the stylesheet helpers print a built-in theme, with or without the style element', function () {
+    expect(fluid_render('<hl:styles theme="classic" />'))
+        ->toBe(Themes::classic()->styleTag())
+        ->and(fluid_render('<hl:styles />'))
+        ->toBe(new Highlighter()->styleTag())
+        ->and(fluid_render('<hl:css theme="auto" />'))
+        ->toBe(Themes::auto()->css)
+        ->and(fluid_render('{hl:css()}'))
+        ->toBe(new Highlighter()->css())
+        ->and(static fn () => fluid_render('<hl:css theme="solarized" />'))
         ->toThrow(InvalidOptionException::class, "Unknown highlighter theme 'solarized'");
 });
 
-test('the theme argument picks the theme of the block and of the stylesheet', function () {
-    expect(fluid_render('<hl:styles theme="classic" /><hl:highlight language="js" code="a" theme="classic" />'))
-        ->toBe(Themes::classic()->styleTag() . new Highlighter(theme: Themes::classic())->block('a', 'js'))
-        ->and(fluid_render('<hl:styles />'))
-        ->toBe(new Highlighter()->styleTag());
+test('a block takes no theme of its own, since a theme stylesheet styles every block on the page', function () {
+    expect(static fn () => fluid_render('<hl:highlight language="js" code="a" theme="classic" />'))->toThrow(UndeclaredArgumentException::class, 'theme');
+});
+
+test('the stylesheet helpers print the theme of an injected CodeBlocks', function () {
+    $blocks = new CodeBlocks(new Highlighter(theme: Themes::classic()));
+    $styles = new StylesViewHelper($blocks);
+    $styles->setArguments([]);
+    $css = new CssViewHelper($blocks);
+    $css->setArguments([]);
+
+    expect($styles->render())->toBe(Themes::classic()->styleTag())->and($css->render())->toBe(Themes::classic()->css);
+});
+
+test('an injected CodeBlocks gives every block its default options', function () {
+    $helper = new HighlightViewHelper(new CodeBlocks(options: ['lineNumbers' => true]));
+    $helper->setArguments(['language' => 'js', 'code' => 'a', 'options' => []]);
+
+    expect($helper->render())->toBe(new Highlighter()->block('a', 'js', new RenderOptions(lineNumbers: true)));
+});
+
+test('a language badge given as 1 or 0, as Fluid passes it, is switched on or off', function () {
+    expect(fluid_render('<hl:highlight language="js" code="a" languageBadge="1" />'))
+        ->toBe(new Highlighter()->block('a', 'js', new RenderOptions(languageBadge: true)))
+        ->and(fluid_render('<hl:highlight language="js" code="a" languageBadge="0" lineNumbers="1" />'))
+        ->toBe(new Highlighter()->block('a', 'js', new RenderOptions(lineNumbers: true)))
+        ->and(fluid_render('<hl:highlight language="js" code="a" languageBadge="JavaScript" />'))
+        ->toBe(new Highlighter()->block('a', 'js', new RenderOptions(languageBadge: 'JavaScript')));
 });

@@ -43,8 +43,8 @@ final class HighlighterBundle extends AbstractBundle
     #[Override]
     public function configure(DefinitionConfigurator $definition): void
     {
-        // The option values are checked by BlockOptions when the container is
-        // built, so the tree only fixes their names.
+        // The tree fixes the option names; each value is checked by BlockOptions
+        // as the tree is finalized, so an error names its path in the config.
         $options = $definition
             ->rootNode()
             ->children()
@@ -57,7 +57,18 @@ final class HighlighterBundle extends AbstractBundle
             ->addDefaultsIfNotSet()
             ->children();
         foreach (BlockOptions::names() as $name) {
-            $options->variableNode($name)->end();
+            $options
+                ->variableNode($name)
+                ->validate()
+                ->always(static function (mixed $value) use ($name): mixed {
+                    if ($value !== null) {
+                        BlockOptions::validate([$name => $value]);
+                    }
+
+                    return $value;
+                })
+                ->end()
+                ->end();
         }
     }
 

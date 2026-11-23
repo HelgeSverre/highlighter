@@ -23,6 +23,12 @@ The extra work needs line mode, that is, any `RenderOptions`:
 
 In flat mode (`block()` without options, or `highlight()`), and with the ANSI, JSON, font, SVG and PNG renderers, a diff renders plain: each changed line is one `inserted` or `deleted` run, with no inline changes and no file language. A renderer that cannot show a line state would otherwise lose the difference between an added and a removed line.
 
+## A change without headers
+
+Documentation often shows a change as bare `+`, `-` and context lines, with no `---`, `+++` or `@@` line. In line mode such a diff is read as one hunk that runs to the end of the input, so it gets inline changes and, with `diff-<lang>`, the file's language, as a diff with headers does. It counts as headerless when no line starts with `@@` or `diff `, and its first line is not a `---` or `+++` file header line (a snippet whose first line removes `-- a SQL comment` is therefore read as a file header).
+
+PHP needs no `<?php` in a `diff-php` snippet or hunk: code without an open tag is read as PHP code, as `block($code, 'php')` reads it.
+
 ## Which language
 
 The language of each file comes from the paths of its `---` and `+++` lines, through `LanguageRegistry::detect()`. The new path wins unless it is `/dev/null` or its language is unknown; quoted paths work, and a `diff ` line starts the next file afresh. A file whose language is unknown keeps the plain diff colours, still with inline changes.

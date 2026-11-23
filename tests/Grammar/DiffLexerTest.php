@@ -341,6 +341,62 @@ test('the language of each file comes from its header paths', function (string $
     ],
 ]);
 
+test('drawing line states, a diff with no file or hunk header is read as one hunk', function (string $code, ?string $language, string $expected) {
+    expect(diff_rich_tokens($code, diff_lexer($language)))->toBe($expected);
+})->with([
+    'inline changes in a plain diff' => [
+        " keep\n-foo(1, 2)\n+foo(1, 3)",
+        null,
+        'deleted:- | deleted:foo(1,  | [ | deleted:2 | ] | deleted:) | inserted:+ | inserted:foo(1,  | [ | inserted:3 | ] | inserted:)',
+    ],
+    'php without an open tag, read as code' => [
+        " function f(): int\n-    return 1;\n+    return 2;",
+        'php',
+        'keyword:function | function-definition:f | punctuation:( | punctuation:) | operator:: | type:int | '
+            . 'deleted:- | keyword:return | [ | number:1 | ] | punctuation:; | '
+            . 'inserted:+ | keyword:return | [ | number:2 | ] | punctuation:;',
+    ],
+    'a blank line between the changes is context' => [
+        "-\$a = 1;\n\n+\$a = 2;",
+        'php',
+        'deleted:- | variable:$a | operator:= | number:1 | punctuation:; | inserted:+ | variable:$a | operator:= | number:2 | punctuation:;',
+    ],
+]);
+
+test('a diff whose first line is a file header is not read as headerless', function () {
+    expect(diff_rich_tokens("--- a/x.php\n+++ b/x.php\n-\$a\n+\$b", diff_lexer()))
+        ->toBe('diff-header:---  | diff-path:a/x.php | diff-header:+++  | diff-path:b/x.php | deleted:-$a | inserted:+$b');
+});
+
+test('a diff with no header keeps the plain diff for a renderer that does not draw line states', function () {
+    expect(diff_tokens("-foo(1)\n+foo(2)"))->toBe('deleted:-foo(1) | inserted:+foo(2)');
+});
+
+test('a diff with no header, drawing line states, scales linearly', function (string $unit) {
+    $lexer = diff_lexer('php');
+    $time = static function (string $input) use ($lexer): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $collector = diff_rich_collector();
+            $start = hrtime(true);
+            $lexer->tokenize($input, $collector);
+            $best = min($best, (hrtime(true) - $start) / 1e6);
+        }
+
+        return $best;
+    };
+
+    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan(max(1.0, $small * 10), "{$small} ms at 8 KB, {$large} ms at 32 KB");
+})->with([
+    'pairs of edited lines' => ["-\$a = f(1, 2, 3);\n+\$a = f(1, 4, 3);\n"],
+    'context lines' => [" \$a = 1;\n"],
+    'comment openers' => ["+/*\n"],
+    'at signs that open no hunk' => ["-@\n"],
+]);
+
 test('a language given to the lexer wins over the header paths', function () {
     expect(diff_rich_tokens("--- a/x.json\n+++ b/x.json\n@@ -1 +1 @@\n-\$a", diff_lexer('php')))
         ->toEndWith('deleted:- | variable:$a')

@@ -90,8 +90,10 @@ test('the tag may only stand in HTML text, and not as an attribute', function ()
 test('an unknown option or a bad value is an error', function () {
     expect(static fn () => latte_render("{\$c|highlight: 'js', colour: 'red'}", ['c' => 'x']))
         ->toThrow(InvalidOptionException::class, "Unknown highlighter option 'colour'")
-        ->and(static fn () => latte_render("{highlight js, highlight: 'a'}x{/highlight}"))
+        ->and(static fn () => latte_render('{highlight js, highlight: -1}x{/highlight}'))
         ->toThrow(InvalidOptionException::class, "Highlighter option 'highlight'")
+        ->and(latte_render("{highlight js, highlight: '3-4,6,-8', tabSize: 'banana'}x{/highlight}"))
+        ->toBe(new Highlighter()->block('x', 'js'))
         ->and(static fn () => latte_render('{$c|highlight: 1}', ['c' => 'x']))
         ->toThrow(InvalidOptionException::class, 'language must be a string');
 });

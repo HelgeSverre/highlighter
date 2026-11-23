@@ -23,7 +23,13 @@ final class InvalidOptionException extends InvalidArgumentException implements H
 
     public static function value(string $name, mixed $value, string $expected): self
     {
-        return new self("Highlighter option '{$name}' takes {$expected}, got " . get_debug_type($value) . (is_scalar($value) ? ' ' . var_export($value, true) : '') . '.');
+        $shown = match (true) {
+            is_scalar($value) => ' ' . var_export($value, true),
+            is_array($value) => ' ' . (json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) ?: ''),
+            default => '',
+        };
+
+        return new self("Highlighter option '{$name}' takes {$expected}, got " . get_debug_type($value) . rtrim($shown) . '.');
     }
 
     /**

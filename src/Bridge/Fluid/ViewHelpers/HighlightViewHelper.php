@@ -8,7 +8,6 @@ use HelgeSverre\Highlighter\Bridge\BlockOptions;
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Bridge\Snippet;
-use HelgeSverre\Highlighter\Highlighter;
 use Override;
 use Stringable;
 use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
@@ -30,8 +29,12 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
  *
  * Every {@see \HelgeSverre\Highlighter\Renderer\RenderOptions} option is an
  * argument of its own (see {@see BlockOptions}), and `options="{…}"` passes several
- * at once; the named arguments win. `theme` picks a built-in theme. A language the
- * highlighter does not know, or none, renders as plain text (see {@see CodeBlocks}).
+ * at once; the named arguments win. A language the highlighter does not know, or
+ * none, renders as plain text (see {@see CodeBlocks}).
+ *
+ * There is no theme per block: every theme renders the same markup, and a theme's
+ * stylesheet styles every block on the page. The theme is the one
+ * {@see StylesViewHelper} or {@see CssViewHelper} prints, once per page.
  *
  * typo3fluid/fluid is not a dependency of this package: require it yourself.
  */
@@ -43,8 +46,8 @@ final class HighlightViewHelper extends AbstractViewHelper
     /** @var bool */
     protected $escapeChildren = false;
 
-    /** @var array<string, CodeBlocks> by theme name */
-    private array $themed = [];
+    /** Built on first use when none was injected. */
+    private ?CodeBlocks $default = null;
 
     /**
      * @param CodeBlocks|null $blocks the highlighter and default options; Fluid itself
@@ -61,7 +64,6 @@ final class HighlightViewHelper extends AbstractViewHelper
         $this->registerArgument('language', 'string', 'The language of the code; plain text when empty or unknown', false, '');
         $this->registerArgument('code', 'string', 'The code; the body when not given');
         $this->registerArgument('options', 'array', 'Block options by name, as the named arguments take them', false, []);
-        $this->registerArgument('theme', 'string', 'A built-in theme: github-dark, github-light, classic or auto');
         foreach (BlockOptions::names() as $name) {
             $this->registerArgument($name, 'mixed', "The block option {$name}");
         }
@@ -85,16 +87,6 @@ final class HighlightViewHelper extends AbstractViewHelper
             $options[$name] = $this->arguments[$name];
         }
 
-        return $this->blocks($this->arguments['theme'] ?? null)->block((string) $code, (string) ($this->arguments['language'] ?? ''), $options);
-    }
-
-    /** @throws InvalidOptionException */
-    private function blocks(?string $theme): CodeBlocks
-    {
-        if ($theme === null || $theme === '') {
-            return $this->blocks ?? ($this->themed[''] ??= new CodeBlocks());
-        }
-
-        return $this->themed[$theme] ??= new CodeBlocks(new Highlighter(theme: CodeBlocks::theme($theme)));
+        return ($this->blocks ?? ($this->default ??= new CodeBlocks()))->block((string) $code, (string) ($this->arguments['language'] ?? ''), $options);
     }
 }

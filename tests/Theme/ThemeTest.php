@@ -146,7 +146,9 @@ test('tokens reset weight and slant they would inherit from bold or italic plain
     ]);
 
     expect($theme->css)
-        ->toContain('.hl-block{margin:var(--hl-block-margin);background:var(--hl-block-background);color:var(--hl-block-color);font-weight:bold;font-style:italic}')
+        ->toContain(
+            ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;background:var(--hl-block-background);color:var(--hl-block-color);font-weight:bold;font-style:italic}',
+        )
         ->toContain('.hl-keyword{color:var(--hl-keyword-color,#f00);font-weight:normal;font-style:normal}')
         ->toContain('.hl-comment{color:var(--hl-comment-color,#999);font-weight:normal;font-style:italic}');
 });
@@ -194,7 +196,7 @@ test('built-in themes resolve by name', function () {
 test('the stylesheet opens with the custom properties, then the block, scroll area, code and one rule per styled kind', function () {
     $css = explode("\n", Themes::classic()->css);
 
-    expect(array_slice($css, 0, 30))->toBe([
+    expect(array_slice($css, 0, 31))->toBe([
         ':where(.hl-block,.hl-inline){'
             . '--hl-block-background:#fffdf7;--hl-block-color:#000000;--hl-keyword-color:#0000ff;--hl-type-color:#800080;--hl-function-color:#808080;'
             . '--hl-function-definition-color:#808080;--hl-parameter-color:#a52a2a;--hl-variable-color:#a52a2a;--hl-string-color:#0000ff;--hl-string-escape-color:#000080;--hl-number-color:#a52a2a;--hl-comment-color:#008000;'
@@ -223,11 +225,13 @@ test('the stylesheet opens with the custom properties, then the block, scroll ar
             . '--hl-collapsible-summary-label:" lines";--hl-hanging-indent:2ch;--hl-line-indent:0ch;--hl-scroll-tab-size:8;'
             . '--hl-bracket-unmatched-decoration:underline wavy;--hl-indent-unit:4;'
             . '--hl-indent-guide-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));--hl-indent-guide-width:1px}',
-        '.hl-block{margin:var(--hl-block-margin);background:var(--hl-block-background);color:var(--hl-block-color)}',
-        '.hl-block .hl-scroll{margin:0}',
+        // Element and class, so a site's `pre`, `code` or `.prose pre` rule cannot restyle the parts of a block.
+        ':is(pre,figure).hl-block{margin:var(--hl-block-margin);padding:0;border:0;background:var(--hl-block-background);color:var(--hl-block-color)}',
+        '.hl-block .hl-scroll{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit}',
         '.hl-scroll{overflow-x:auto;tab-size:var(--hl-scroll-tab-size)}',
-        '.hl-inline{background:var(--hl-block-background);color:var(--hl-block-color);padding:var(--hl-inline-padding);border-radius:var(--hl-inline-border-radius)}',
-        '.hl-code{display:inline-block;box-sizing:border-box;min-width:100%;padding:var(--hl-code-padding-block) var(--hl-code-padding-inline)}',
+        'code.hl-inline{border:0;background:var(--hl-block-background);color:var(--hl-block-color);padding:var(--hl-inline-padding);border-radius:var(--hl-inline-border-radius)}',
+        'code.hl-code{display:inline-block;box-sizing:border-box;min-width:100%;margin:0;padding:var(--hl-code-padding-block) var(--hl-code-padding-inline);border:0;border-radius:0;background:none;color:inherit}',
+        'code.hl-code::before,code.hl-code::after,code.hl-inline::before,code.hl-inline::after{content:none}',
         '.hl-keyword{color:var(--hl-keyword-color,#0000ff);font-weight:bold}',
         '.hl-type{color:var(--hl-type-color,#800080)}',
         '.hl-function{color:var(--hl-function-color,#808080)}',
@@ -284,7 +288,7 @@ test('every theme colours the parts of a diff, each at least 4.5:1 against its b
 
 test('a diff\'s line states and inline changes are tinted through custom properties, and the diff stats take the change colours', function () {
     expect(Themes::classic()->css)
-        ->toContain('.hl-highlighted,.hl-added,.hl-removed,.hl-file-header,.hl-hunk-header,.hl-line:target{display:inline-block;min-width:100%;')
+        ->toContain('.hl-highlighted,.hl-added,.hl-removed,.hl-file-header,.hl-hunk-header,.hl-line:target{display:inline-block;box-sizing:content-box;min-width:100%;')
         ->toContain('.hl-file-header{background:var(--hl-file-header-background)}')
         ->toContain('.hl-hunk-header{background:var(--hl-hunk-header-background)}')
         ->toContain('.hl-added .hl-inline-change{background:var(--hl-added-change-background)}')
@@ -307,7 +311,7 @@ test('every line state, the gutter and the chrome are styled through custom prop
         ->toContain('.hl-collapsible[open]>.hl-collapsible-summary::before{content:"\25BE\A0" attr(data-line-count) var(--hl-collapsible-summary-label)}')
         ->toContain('.hl-wrap{white-space:pre-wrap;overflow-wrap:anywhere}')
         ->toContain(
-            '.hl-header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hl-header-gap);padding:var(--hl-header-padding);font-size:var(--hl-header-font-size);background:var(--hl-header-background);color:var(--hl-header-color);border-bottom:1px solid var(--hl-header-border-color)}',
+            '.hl-block>.hl-header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--hl-header-gap);margin:0;padding:var(--hl-header-padding);font-size:var(--hl-header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--hl-header-background);color:var(--hl-header-color);border-bottom:1px solid var(--hl-header-border-color)}',
         );
 });
 
@@ -333,7 +337,8 @@ test('no rule draws a side border as an accent; the header rule is the only bord
     expect($css)
         ->not
         ->toMatch('/[;{]border-(left|right|inline)[a-z-]*:/')
-        ->and(preg_match_all('/[;{](border[a-z-]*):/', $css, $borders))
+        // Resets to 0, which keep a site's pre and code borders off a block, draw nothing.
+        ->and(preg_match_all('/[;{](border[a-z-]*):(?!0[;}])/', $css, $borders))
         ->toBe(5)
         // The first two round the corners of inline code and of an inline change, which have no border.
         ->and($borders[1])
@@ -372,7 +377,7 @@ test('a dark palette sets weight on the block when its plain text differs from t
     $dark = new Theme('d', [K::Plain->value => new Style('#fff', bold: true), K::Keyword->value => new Style('#f00')], background: '#000');
 
     expect(Themes::dual($light, $dark)->css)
-        ->toContain("\n.hl-block{font-weight:bold}\n")
+        ->toContain("\n:is(pre,figure).hl-block{font-weight:bold}\n")
         ->toContain("\n.hl-keyword{font-weight:normal}\n")
         ->and(Themes::dual($light, $dark, DarkMode::CssClass)->css)
         ->toContain("\n.hl-dark .hl-block,.hl-block.hl-dark{font-weight:bold}\n")

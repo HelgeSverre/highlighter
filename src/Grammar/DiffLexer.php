@@ -30,7 +30,9 @@ use HelgeSverre\Highlighter\TokenKind;
  * `diff -u` is recognized too.
  *
  * Written to a {@see DiffRenderer} that draws line states, a two-way hunk with line
- * counts is read whole before it is written, and gets two things more:
+ * counts is read whole before it is written, and so is a diff with no file or hunk
+ * header at all (only `+`, `-` and context lines, as documentation shows a change),
+ * which is read as one hunk. Such a hunk gets two things more:
  *
  *   - when a run of deleted lines is followed by a run of inserted lines, the first
  *     deleted line is paired with the first inserted one and so on, and the parts of
@@ -88,6 +90,10 @@ final class DiffLexer implements Grammar
 
         $len = strlen($code);
         $pos = 0;
+        if ($rich !== null && $this->isHeaderless($code)) {
+            // A snippet of changed lines, as documentation shows them, is one hunk whose end is the end of the input.
+            $pos = $this->body($code, 0, PHP_INT_MAX, PHP_INT_MAX, $grammar, $rich);
+        }
 
         $inHunk = false; // between a hunk header and the end of its body
         $counted = false; // the hunk header gave line counts, so the end of the body is known
@@ -194,6 +200,17 @@ final class DiffLexer implements Grammar
             $out->write(TokenKind::Plain, substr($code, $sectionStart, $next - $sectionStart));
         }
 
+        return $this->body($code, $next, $old, $new, $grammar, $out);
+    }
+
+    /**
+     * Write a hunk body that starts at $next and shows $old lines of the old file
+     * and $new of the new one, with inline changes and, given a grammar, in its
+     * language. The body also ends at a hunk header or metadata line. Returns the
+     * offset after the body.
+     */
+    private function body(string $code, int $next, int $old, int $new, ?Grammar $grammar, DiffRenderer $out): int
+    {
         // The body, as the same rules as the line loop read it: each line's type
         // (+, -, a space for context, \ for the no-newline marker), its start, where
         // its content starts (after the marker), ends (before the line break) and the next line starts.
@@ -512,6 +529,21 @@ final class DiffLexer implements Grammar
         $close = strpos($line, ' ' . substr($line, 0, $marker), $marker);
 
         return $close === false ? 0 : $close + 1 + $marker;
+    }
+
+    /**
+     * Whether $code is only the lines of a change, with no file or hunk header: no
+     * line opens a hunk or starts a file, and the first line is no `---` or `+++`
+     * file header line.
+     */
+    private function isHeaderless(string $code): bool
+    {
+        if (str_starts_with($code, '@@') || str_contains($code, "\n@@") || str_starts_with($code, 'diff ') || str_contains($code, "\ndiff ")) {
+            return false;
+        }
+        $first = substr($code, 0, strcspn($code, "\r\n"));
+
+        return ! (($first[0] ?? '') === '+' || ($first[0] ?? '') === '-') || ! $this->isFileHeader($first);
     }
 
     private function isMeta(string $line): bool

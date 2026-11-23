@@ -20,13 +20,17 @@ use HelgeSverre\Highlighter\Bridge\Snippet;
  * `{{-- comments --}}` and `@verbatim` blocks are left alone, as is `@@highlight`,
  * which Blade prints as the text `@highlight`. A body cannot contain its own closing
  * `@endhighlight` or `</x-highlight>`.
+ *
+ * A body is never left to Blade: when an opener with a closer after it cannot be
+ * read, compiling fails with an {@see UnreadableHighlightException}.
  */
 final class BladeTemplate
 {
     /**
      * The longest `(…)` argument list after `@highlight`, or attribute list in
-     * `<x-highlight …>`, that is looked for. Neither may contain the next opener of
-     * its kind either: together, the two bound the work a stray opener costs.
+     * `<x-highlight …>`, that is looked for. It bounds the work a stray opener costs:
+     * an opener with no closer after it is not scanned at all, and the first one that
+     * has a closer and cannot be read ends the compile.
      */
     private const int MAX_ARGUMENTS = 2000;
 
@@ -39,7 +43,11 @@ final class BladeTemplate
         private readonly string $template,
     ) {}
 
-    /** $template with every highlight block's body made literal. */
+    /**
+     * $template with every highlight block's body made literal.
+     *
+     * @throws UnreadableHighlightException
+     */
     public static function compile(string $template): string
     {
         if (! str_contains($template, '@highlight') && ! str_contains($template, '<x-highlight')) {
@@ -84,17 +92,26 @@ final class BladeTemplate
     /**
      * `@highlight(<arguments>)<body>@endhighlight`, starting after `@highlight`.
      *
+     * The argument list is read as PHP is: strings and brackets are skipped, so an
+     * argument may hold the text `@highlight`, `@endhighlight` or `)`. An argument
+     * list that cannot be read while an `@endhighlight` follows is an error, since
+     * the body would otherwise be compiled as Blade.
+     *
      * @return array{0: string|null, 1: int|null} the PHP that replaces it, and where it ends
+     * @throws UnreadableHighlightException
      */
     private function directive(int $position): array
     {
         $open = $position + strspn($this->template, " \t", $position);
-        $endTag = $this->find('@endhighlight', $open);
-        if ($endTag === false) {
+        if (($this->template[$open] ?? '') !== '(' || $this->find('@endhighlight', $open) === false) {
             return [null, null];
         }
-        $close = $this->closingParenthesis($open, min($endTag, $this->limit('@highlight', $position)));
+        $close = $this->closingParenthesis($open);
         if ($close === null) {
+            throw UnreadableHighlightException::arguments($this->line($open), self::MAX_ARGUMENTS);
+        }
+        $endTag = $this->find('@endhighlight', $close + 1);
+        if ($endTag === false) {
             return [null, null];
         }
 
@@ -115,13 +132,22 @@ final class BladeTemplate
      * `<x-highlight <attributes>><body></x-highlight>`, starting after `<x-highlight`.
      * A self-closing tag, or one with only whitespace inside, is left to Blade.
      *
+     * Blade's component compiler finds tags in the raw text, attribute values
+     * included, so an attribute that holds `<x-highlight` or `</x-highlight` cannot
+     * work; with a body to protect, that and a tag that does not end are errors.
+     *
      * @return array{0: string|null, 1: int|null}
+     * @throws UnreadableHighlightException
      */
     private function component(int $position): array
     {
-        $tagEnd = $this->tagEnd($position, $this->limit('<x-highlight', $position));
+        $tagEnd = $this->tagEnd($position);
         if ($tagEnd === null) {
-            return [null, null];
+            if ($this->find('</x-highlight>', $position) === false) {
+                return [null, null];
+            }
+
+            throw UnreadableHighlightException::tag($this->line($position), self::MAX_ARGUMENTS);
         }
         $attributes = substr($this->template, $position, $tagEnd - $position);
         if (str_ends_with($attributes, '/')) {
@@ -134,6 +160,9 @@ final class BladeTemplate
 
         $body = substr($this->template, $tagEnd + 1, $closeTag - $tagEnd - 1);
         $end = $closeTag + strlen('</x-highlight>');
+        if (str_contains($attributes, '<x-highlight') || str_contains($attributes, '</x-highlight')) {
+            throw UnreadableHighlightException::nested($this->line($position));
+        }
         if (trim($body) === '') {
             return [null, $end];
         }
@@ -174,27 +203,28 @@ final class BladeTemplate
         return $at;
     }
 
-    /**
-     * Where a scan that starts at $position must stop: MAX_ARGUMENTS on, at the
-     * next $opener, or at the end of the template, whichever comes first.
-     */
-    private function limit(string $opener, int $position): int
+    /** The line of the template $position is on, for error messages. */
+    private function line(int $position): int
     {
-        $next = $this->find($opener, $position);
-
-        return min($next === false ? strlen($this->template) : $next, strlen($this->template), $position + self::MAX_ARGUMENTS);
+        return substr_count($this->template, "\n", 0, $position) + 1;
     }
 
-    /** The `)` that closes the `(` at $open, skipping quoted strings; null when there is none before $limit. */
-    private function closingParenthesis(int $open, int $limit): ?int
+    /** Where a scan that starts at $position gives up: MAX_ARGUMENTS on, or the end of the template. */
+    private function limit(int $position): int
     {
-        if (($this->template[$open] ?? '') !== '(') {
-            return null;
-        }
+        return min(strlen($this->template), $position + self::MAX_ARGUMENTS);
+    }
 
+    /**
+     * The `)` that closes the `(` at $open, skipping quoted strings; null when an
+     * `@endhighlight` outside a string, or the limit, comes first.
+     */
+    private function closingParenthesis(int $open): ?int
+    {
+        $limit = $this->limit($open);
         $depth = 0;
         for ($i = $open; $i < $limit; $i++) {
-            $i += strcspn($this->template, "()'\"", $i, $limit - $i);
+            $i += strcspn($this->template, "()'\"@", $i, $limit - $i);
             if ($i >= $limit) {
                 return null;
             }
@@ -205,6 +235,10 @@ final class BladeTemplate
                 $depth--;
                 if ($depth === 0) {
                     return $i;
+                }
+            } elseif ($char === '@') {
+                if (substr_compare($this->template, '@endhighlight', $i, 13) === 0) {
+                    return null;
                 }
             } else {
                 $i = $this->stringEnd($i, $limit);
@@ -217,16 +251,28 @@ final class BladeTemplate
         return null;
     }
 
-    /** The `>` that ends a tag whose attributes start at $position, skipping quoted values; null when there is none before $limit. */
-    private function tagEnd(int $position, int $limit): ?int
+    /**
+     * The `>` that ends a tag whose attributes start at $position, skipping quoted
+     * values; null when another `<x-highlight` or `</x-highlight` outside a value,
+     * or the limit, comes first.
+     */
+    private function tagEnd(int $position): ?int
     {
+        $limit = $this->limit($position);
         for ($i = $position; $i < $limit; $i++) {
-            $i += strcspn($this->template, ">'\"", $i, $limit - $i);
+            $i += strcspn($this->template, "<>'\"", $i, $limit - $i);
             if ($i >= $limit) {
                 return null;
             }
-            if ($this->template[$i] === '>') {
+            $char = $this->template[$i];
+            if ($char === '>') {
                 return $i;
+            }
+            if ($char === '<') {
+                if (substr_compare($this->template, '<x-highlight', $i, 12) === 0 || substr_compare($this->template, '</x-highlight', $i, 13) === 0) {
+                    return null;
+                }
+                continue;
             }
             $i = $this->stringEnd($i, $limit);
             if ($i === null) {

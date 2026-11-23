@@ -18,7 +18,7 @@ This context-dependency cannot be expressed with the declarative `GrammarConfig`
 | `src/Grammar/JsonLexer.php`         | New file: Custom lexer for JSON        |
 | `src/Language/LanguageRegistry.php` | Added import and registration for JSON |
 | `examples/sample.json`              | New file: Sample JSON for testing      |
-| `tests/Grammar/JsonLexerTest.php`           | New file: Tests for JSON lexer         |
+| `tests/Grammar/JsonLexerTest.php`   | New file: Tests for JSON lexer         |
 
 ## Implementation Details
 
@@ -52,17 +52,17 @@ $stack = [];         // Track nesting: true = object, false = array
 
 The lexer updates its state as it encounters different tokens:
 
-| Token   | Current Context      | Action                                                     |
-| ------- | -------------------- | ---------------------------------------------------------- |
-| `{`     | Any                  | Push `true` to stack, set `$expectKey = true`              |
-| `}`     | In object            | Pop from stack, set `$expectKey = false` (a `,` sets it)   |
-| `[`     | Any                  | Push `false` to stack, set `$expectKey = false`            |
-| `]`     | In array             | Pop from stack, set `$expectKey = false` (a `,` sets it)   |
-| `,`     | In object            | Set `$expectKey = true`                                    |
-| `,`     | In array             | Set `$expectKey = false`                                   |
-| `:`     | Any                  | Set `$expectKey = false` (expecting a value)               |
-| `"..."` | `$expectKey = true`  | Emit as `Property`                                         |
-| `"..."` | `$expectKey = false` | Emit as `String`                                           |
+| Token   | Current Context      | Action                                                   |
+| ------- | -------------------- | -------------------------------------------------------- |
+| `{`     | Any                  | Push `true` to stack, set `$expectKey = true`            |
+| `}`     | In object            | Pop from stack, set `$expectKey = false` (a `,` sets it) |
+| `[`     | Any                  | Push `false` to stack, set `$expectKey = false`          |
+| `]`     | In array             | Pop from stack, set `$expectKey = false` (a `,` sets it) |
+| `,`     | In object            | Set `$expectKey = true`                                  |
+| `,`     | In array             | Set `$expectKey = false`                                 |
+| `:`     | Any                  | Set `$expectKey = false` (expecting a value)             |
+| `"..."` | `$expectKey = true`  | Emit as `Property`                                       |
+| `"..."` | `$expectKey = false` | Emit as `String`                                         |
 
 ### Token Classification
 

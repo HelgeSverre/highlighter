@@ -199,6 +199,8 @@ a plain string). YAML (`---`) and TOML (`+++`) front matter is read as YAML and 
 
 **Components read their framework's syntax.** Vue `{{ }}` and directive values (`v-if`, `:prop`, `@click`), Svelte `{expression}` and `{#if}`/`{:else}`/`{/if}` blocks, and Astro's `---` front matter (as TypeScript) and `{expression}` (as JSX) are highlighted as code; `lang` on `<script>` and `<style>` picks the language.
 
+**Strings that say what they hold are read as it.** A PHP heredoc or nowdoc whose label names a language (`<<<SQL`, `<<<'HTML'`), a Ruby, shell or Dockerfile heredoc named the same way (`<<~SQL`, `<<'PY'`), a JavaScript tagged template (`` sql`…` ``, `` html`…` ``, `` css`…` ``, `` gql`…` ``, `` styled.div`…` ``, `` /* html */ `…` ``), a Scala `sql"…"`, a Kotlin or Java string after `// language=SQL`, and regex literals and the patterns of `preg_*`, Python `re`, Go `regexp` and Rust `Regex::new` calls are highlighted in their language, with their interpolations still highlighted as the host's code. Only explicit signals count; content is never guessed at.
+
 **Shell and YAML are read by position.** In a shell script a word is a command, an argument, an assignment or a keyword depending on where it stands; expansions (`$x`, `${…}`, `$(…)`) are highlighted inside double quotes and unquoted heredocs. In YAML a scalar is a key when a separating colon follows it, and a number or constant only when the whole scalar is one.
 
 **Every grammar is lossless and lenient.** Each input byte is emitted exactly once,
@@ -264,26 +266,26 @@ echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override
 
 ## Framework bridges
 
-| Bridge     | Use                                                                                                                                                        |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CommonMark | `$environment->addExtension(new HighlighterExtension())`: fenced, indented and `` `inline{:php}` `` code                                                   |
-| Laravel    | auto-discovered: `@highlight('php') … @endhighlight`, `<x-highlight language="php">`, `@highlightStyles`                                                   |
-| Twig       | `$twig->addExtension(new HighlighterExtension())`: `\|highlight('php')`, `{% highlight %}`, `highlight_css()`                                              |
-| Symfony    | `HighlighterBundle`, configured under `highlighter:` with `theme` and default `options`                                                                    |
-| Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                                                               |
-| Statamic   | auto-discovered: `{{ highlight:php }}…{{ /highlight:php }}`, `{{ code \| highlight:php }}`, `{{ highlight:styles }}`, Markdown fields and Bard code blocks |
-| Latte      | `$latte->addExtension(new HighlighterExtension())`: `\|highlight: php`, `{highlight php}…{/highlight}`, `{highlightStyles()}`                              |
-| Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`; also for Kirby and Pico                                                     |
-| Fluid      | `{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}`: `<hl:highlight language="php">`, `<hl:styles />`                                        |
+| Bridge     | Use                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CommonMark | `$environment->addExtension(new HighlighterExtension())`: fenced, indented and `` `inline{:php}` `` code                                                           |
+| Laravel    | auto-discovered: `@highlight('php') … @endhighlight`, `<x-highlight language="php">`, `@highlightStyles`                                                           |
+| Twig       | `$twig->addExtension(new HighlighterExtension())`: `\|highlight('php')`, `{% highlight %}`, `highlight_css()`                                                      |
+| Symfony    | `HighlighterBundle`, configured under `highlighter:` with `theme` and default `options`                                                                            |
+| Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                                                                       |
+| Statamic   | auto-discovered: `{{ highlight:php }}…{{ /highlight:php }}`, `{{ code \| highlight:php }}`, `{{ highlight:styles }}`, Markdown fields and Bard code blocks         |
+| Latte      | `$latte->addExtension(new HighlighterExtension())`: `\|highlight: php`, `{highlight php}…{/highlight}`, `{highlightStyles()}`                                      |
+| Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`; also for Kirby and Pico                                                             |
+| Fluid      | `{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}`: `<hl:highlight language="php">`, `<hl:styles />`, `<hl:css />` (no `<style>`, for TYPO3 assets) |
 
-Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has install steps for each bridge, the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, spatie/laravel-markdown, Sulu and more). The framework packages are not dependencies: require the one you use.
+Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options; a value typed as a string is read as content, so a typo drops that part instead of failing the page. [Framework bridges](docs/bridges.md) has install steps for each bridge, the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, Winter, Filament, spatie/laravel-markdown, Sulu and more), and says which applications each was run in. The framework packages are not dependencies: require the one you use.
 
 ## Errors
 
 Everything the library throws implements `HelgeSverre\Highlighter\Exception\HighlighterException`, so one `catch` traps it all.
 
 - `UnknownLanguageException`, `InvalidGrammarConfigException`, `InvalidThemeException`, `InvalidRenderOptionsException` and `InvalidImageOptionsException` extend `InvalidArgumentException`. They are configuration errors — an unknown language id, a malformed grammar config, an unsafe color, a line number below 1, overlapping collapsible ranges — raised where the mistake is made; the content being highlighted never causes one.
-- `HelgeSverre\Highlighter\Bridge\InvalidOptionException` (also an `InvalidArgumentException`) is an unknown option or a bad value given to a framework bridge.
+- `HelgeSverre\Highlighter\Bridge\InvalidOptionException` (also an `InvalidArgumentException`) is an unknown option name or a value of the wrong type given to a framework bridge; a string it cannot read is dropped instead, since strings usually come from content. `Bridge\Laravel\UnreadableHighlightException` is a `@highlight` or `<x-highlight>` whose arguments cannot be read, raised when the view is compiled.
 - `ImageRenderException` extends `RuntimeException`: the PNG renderer found no GD with FreeType, could not read its font, would exceed its pixel limit, or failed to encode the image.
 
 ## CLI
@@ -376,24 +378,24 @@ Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the
 
 | Language | This library | tempest/highlight | Spans (this / tempest) | Characters colored (this / tempest) |
 | -------- | ------------ | ----------------- | ---------------------- | ----------------------------------- |
-| php      | 4.1 ms       | 16.6 ms           | 3,431 / 2,538          | 89% / 86%                           |
-| blade    | 5.1 ms       | 21.7 ms           | 3,341 / 2,526          | 76% / 65%                           |
+| php      | 3.6 ms       | 17.0 ms           | 3,431 / 2,538          | 89% / 86%                           |
+| blade    | 5.2 ms       | 23.0 ms           | 3,341 / 2,526          | 76% / 65%                           |
 | twig     | 7.5 ms       | 31.0 ms           | 3,672 / 3,599          | n/a (tempest alters the text)       |
-| html     | 2.6 ms       | 3.7 ms            | 3,619 / 2,079          | 70% / 35%                           |
-| xml      | 1.6 ms       | 2.8 ms            | 2,025 / 1,500          | 84% / 56%                           |
-| css      | 4.4 ms       | 4.3 ms            | 3,225 / 1,650          | 84% / 63%                           |
-| js       | 4.7 ms       | 6.3 ms            | 3,120 / 2,028          | 70% / 59%                           |
-| ts       | 5.9 ms       | 9.0 ms            | 4,944 / 3,408          | 79% / 70%                           |
-| jsx      | 4.0 ms       | 7.3 ms            | 2,808 / 1,944          | 60% / 55%                           |
-| json     | 3.5 ms       | 5.2 ms            | 4,368 / 2,821          | 91% / 75%                           |
-| yaml     | 2.5 ms       | 4.6 ms            | 2,331 / 2,730          | 91% / 53%                           |
+| html     | 2.7 ms       | 3.8 ms            | 3,619 / 2,079          | 70% / 35%                           |
+| xml      | 1.7 ms       | 2.9 ms            | 2,025 / 1,500          | 84% / 56%                           |
+| css      | 4.6 ms       | 4.4 ms            | 3,225 / 1,650          | 84% / 63%                           |
+| js       | 5.5 ms       | 6.6 ms            | 3,276 / 2,028          | 72% / 59%                           |
+| ts       | 6.6 ms       | 9.5 ms            | 4,944 / 3,408          | 79% / 70%                           |
+| jsx      | 5.1 ms       | 7.4 ms            | 3,024 / 1,944          | 65% / 55%                           |
+| json     | 3.5 ms       | 5.4 ms            | 4,368 / 2,821          | 91% / 75%                           |
+| yaml     | 2.5 ms       | 4.7 ms            | 2,331 / 2,730          | 91% / 53%                           |
 | markdown | 2.2 ms       | 2.1 ms            | 1,556 / 1,034          | 51% / 32%                           |
-| python   | 5.0 ms       | 9.4 ms            | 3,654 / 2,358          | 70% / 55%                           |
-| go       | 5.5 ms       | 12.5 ms           | 2,835 / 5,586          | 66% / 68%                           |
-| rust     | 4.9 ms       | 13.3 ms           | 3,380 / 6,175          | 72% / 81%                           |
-| sql      | 4.8 ms       | 7.5 ms            | 3,906 / 2,358          | 92% / 61%                           |
-| bash     | 6.2 ms       | 6.9 ms            | 5,301 / 2,812          | 89% / 69%                           |
-| sema     | 4.6 ms       | 13.6 ms           | 2,495 / 2,292          | 74% / 76%                           |
+| python   | 6.0 ms       | 9.6 ms            | 3,978 / 2,358          | 70% / 55%                           |
+| go       | 6.5 ms       | 11.8 ms           | 2,982 / 5,586          | 67% / 68%                           |
+| rust     | 5.5 ms       | 13.9 ms           | 3,406 / 6,175          | 72% / 81%                           |
+| sql      | 5.1 ms       | 7.5 ms            | 3,906 / 2,358          | 92% / 61%                           |
+| bash     | 6.4 ms       | 7.0 ms            | 5,301 / 2,812          | 89% / 69%                           |
+| sema     | 4.8 ms       | 13.7 ms           | 2,495 / 2,292          | 74% / 76%                           |
 
 The other 39 languages are not compared; on the same ~30 KB they take:
 

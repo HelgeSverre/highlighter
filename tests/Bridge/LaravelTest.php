@@ -6,6 +6,7 @@ use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
 use HelgeSverre\Highlighter\Bridge\Laravel\BladeTemplate;
 use HelgeSverre\Highlighter\Bridge\Laravel\HighlighterServiceProvider;
+use HelgeSverre\Highlighter\Bridge\Laravel\UnreadableHighlightException;
 use HelgeSverre\Highlighter\Highlighter;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\Tests\Bridge\Fixtures\TemporaryDirectory;
@@ -222,6 +223,31 @@ test('a directive without arguments or without @endhighlight is left to Blade', 
         ->toBe('user@highlight(x)@endhighlight');
 });
 
+test('directive arguments may hold @highlight, @endhighlight and brackets in strings, and the body still never runs', function () {
+    $template = "@highlight('php', ['title' => 'about @highlight and @endhighlight (or )'])\n<?php define('HIGHLIGHTER_BODY_RAN_1', true); ?>\nHi {{ 1 + 1 }}\n@endhighlight";
+
+    $html = blade_render($template);
+
+    expect(defined('HIGHLIGHTER_BODY_RAN_1'))
+        ->toBeFalse()
+        ->and($html)
+        ->toBe(new Highlighter()->block(
+            "<?php define('HIGHLIGHTER_BODY_RAN_1', true); ?>\nHi {{ 1 + 1 }}",
+            'php',
+            new RenderOptions(title: 'about @highlight and @endhighlight (or )'),
+        ));
+});
+
+test('a directive whose arguments cannot be read before its @endhighlight fails instead of compiling its body', function (string $template) {
+    expect(static fn () => blade_render($template))
+        ->toThrow(UnreadableHighlightException::class, 'The arguments of @highlight on line 2 of the template are not closed')
+        ->and(defined('HIGHLIGHTER_BODY_RAN_2'))
+        ->toBeFalse();
+})->with([
+    'unclosed list' => ["x\n@highlight('php'\n<?php define('HIGHLIGHTER_BODY_RAN_2', true); ?>\n@endhighlight"],
+    'unclosed string' => ["x\n@highlight('php)\n<?php define('HIGHLIGHTER_BODY_RAN_2', true); ?>\n@endhighlight"],
+    'too long' => ["x\n@highlight('php', [" . str_repeat('1, ', 1000) . "])\n<?php define('HIGHLIGHTER_BODY_RAN_2', true); ?>\n@endhighlight"],
+]);
 test('the component highlights its body as literal code with kebab-case options', function () {
     $template = <<<'BLADE'
         <x-highlight language="php" :line-numbers="true" first-line="5" highlight="6">
@@ -249,6 +275,13 @@ test('the component attributes may hold quotes and angle brackets', function () 
     expect($html)->toBe(new Highlighter()->block('x', 'js', new RenderOptions(highlight: [1], title: 'a "b" > c')));
 });
 
+test('a component tag with a body that cannot be read fails instead of compiling its body', function (string $template, string $message) {
+    expect(static fn () => blade_render($template))->toThrow(UnreadableHighlightException::class, $message);
+})->with([
+    'closing tag in an attribute' => ['<x-highlight language="js" title="about </x-highlight>"><?php exit; ?></x-highlight>', 'An attribute of the <x-highlight> tag on line 1'],
+    'opening tag in an attribute' => ['<x-highlight language="js" title="<x-highlight">{{ 1 }}</x-highlight>', 'An attribute of the <x-highlight> tag on line 1'],
+    'tag that does not end' => ["\n<x-highlight language=\"js\" <x-highlight>{{ 1 }}</x-highlight>", 'The <x-highlight> tag on line 2'],
+]);
 test('a component attribute that is not an option is an error', function () {
     expect(static fn () => blade_render('<x-highlight language="js" class="big">x</x-highlight>'))
         ->toThrow(ViewException::class, "Unknown highlighter option 'class'");
@@ -300,7 +333,6 @@ test('stray openers scale linearly', function (string $unit) {
     'unclosed comments' => ['{{-- @highlight'],
     'unclosed verbatim' => ['@verbatim @highlight'],
     'directives closed once at the end' => ["@highlight('js') "],
-    'unbalanced arguments, each with a closing tag' => ['@highlight(( @endhighlight'],
     'component tags, each closed' => ['<x-highlight a="b">c</x-highlight>'],
 ]);
 
@@ -341,7 +373,12 @@ test('any template compiles without warnings, and every carried body is a piece 
             for ($j = mt_rand(1, 24); $j > 0; $j--) {
                 $template .= $atoms[mt_rand(0, count($atoms) - 1)];
             }
-            preg_match_all("/base64_decode\\('([^']*)'\\)/", BladeTemplate::compile($template), $bodies);
+            try {
+                $compiled = BladeTemplate::compile($template);
+            } catch (UnreadableHighlightException) {
+                continue;
+            }
+            preg_match_all("/base64_decode\\('([^']*)'\\)/", $compiled, $bodies);
             foreach ($bodies[1] as $encoded) {
                 $body = base64_decode($encoded, true);
 

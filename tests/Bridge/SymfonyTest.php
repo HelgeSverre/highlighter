@@ -72,9 +72,19 @@ test('an unknown option is rejected while the container is built', function () {
     expect(static fn () => symfony_kernel(['options' => ['line_numbers' => true]]))->toThrow(InvalidConfigurationException::class, 'line_numbers');
 });
 
-test('an option value the highlighter cannot take is rejected while the container is built', function () {
-    expect(static fn () => symfony_kernel(['options' => ['firstLine' => 0]]))->toThrow(InvalidArgumentException::class, 'firstLine');
-});
+test('an option value the highlighter cannot take is rejected while the container is built, naming its config path', function (array $options, string $message) {
+    expect(static fn () => symfony_kernel(['options' => $options]))->toThrow(InvalidConfigurationException::class, $message);
+})->with([
+    'a first line of 0' => [
+        ['firstLine' => 0],
+        'Invalid configuration for path "highlighter.options.firstLine": Highlighter option \'firstLine\' takes a whole number of 1 or more, got int 0.',
+    ],
+    'a flag as a word nobody knows' => [['lineNumbers' => 'maybe'], 'Invalid configuration for path "highlighter.options.lineNumbers"'],
+    'a range of words' => [
+        ['highlight' => 'a-b'],
+        "path \"highlighter.options.highlight\": Highlighter option 'highlight' takes a range of two whole numbers of 1 or more, such as '3-5', got string 'a-b'.",
+    ],
+]);
 
 test('the services are built on first use, not when the container boots', function () {
     $container = symfony_kernel()->getContainer();

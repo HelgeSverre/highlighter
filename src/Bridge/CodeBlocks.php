@@ -45,6 +45,13 @@ final class CodeBlocks
         $this->defaults = $options;
     }
 
+    /** The same blocks, default options included, in another theme. */
+    #[NoDiscard]
+    public function withTheme(Theme $theme): self
+    {
+        return new self(new Highlighter($this->highlighter->languages(), $theme), $this->defaults);
+    }
+
     /**
      * A built-in theme by the name configuration files use: one of {@see Themes::names()}.
      *

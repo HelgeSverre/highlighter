@@ -54,19 +54,26 @@ final class Theme
 
             $rules = [
                 ":where(.{$p}block,.{$p}inline){" . $this->palette($this, $skip) . self::chromeProperties($p) . '}',
-                ".{$p}block{margin:var(--{$p}block-margin);background:var(--{$p}block-background);color:var(--{$p}block-color)" . self::font($this->plain(), []) . '}',
-                ".{$p}block .{$p}scroll{margin:0}",
+                // Sites style pre, code, figure, figcaption and button, often as
+                // `.prose pre`: the block's own elements take every box property such
+                // rules set, by element and class, so neither wins on order alone.
+                ":is(pre,figure).{$p}block{margin:var(--{$p}block-margin);padding:0;border:0;background:var(--{$p}block-background);color:var(--{$p}block-color)"
+                    . self::font($this->plain(), [])
+                    . '}',
+                ".{$p}block .{$p}scroll{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit}",
                 ".{$p}scroll{overflow-x:auto;tab-size:var(--{$p}scroll-tab-size)}",
                 // Inline code in prose shares the palette but none of the block's layout.
-                ".{$p}inline{background:var(--{$p}block-background);color:var(--{$p}block-color);padding:var(--{$p}inline-padding);border-radius:var(--{$p}inline-border-radius)}",
-                ".{$p}code{display:inline-block;box-sizing:border-box;min-width:100%;padding:var(--{$p}code-padding-block) var(--{$p}code-padding-inline)}",
+                "code.{$p}inline{border:0;background:var(--{$p}block-background);color:var(--{$p}block-color);padding:var(--{$p}inline-padding);border-radius:var(--{$p}inline-border-radius)}",
+                "code.{$p}code{display:inline-block;box-sizing:border-box;min-width:100%;margin:0;padding:var(--{$p}code-padding-block) var(--{$p}code-padding-inline);border:0;border-radius:0;background:none;color:inherit}",
+                // Typography styles quote inline code with generated backticks.
+                "code.{$p}code::before,code.{$p}code::after,code.{$p}inline::before,code.{$p}inline::after{content:none}",
                 ...$this->tokenRules($skip),
                 // After the token rules, so a bracket wins over a styled punctuation class.
                 ...$this->bracketRules(),
                 // An empty line still needs a box, or its tint has no height.
                 ".{$p}line:empty::after{content:\"\\200b\"}",
                 ".{$p}line[data-line]::before{content:attr(data-line);display:inline-block;min-width:var(--{$p}gutter-width);margin-inline-end:var(--{$p}gutter-gap);text-align:right;color:var(--{$p}line-number-color);user-select:none;-webkit-user-select:none}",
-                ".{$p}highlighted,.{$p}added,.{$p}removed,.{$p}file-header,.{$p}hunk-header,.{$p}line:target{display:inline-block;min-width:100%;{$bleed}}",
+                ".{$p}highlighted,.{$p}added,.{$p}removed,.{$p}file-header,.{$p}hunk-header,.{$p}line:target{display:inline-block;box-sizing:content-box;min-width:100%;{$bleed}}",
                 ".{$p}highlighted{background:var(--{$p}highlighted-background)}",
                 ".{$p}added{background:var(--{$p}added-background)}",
                 ".{$p}removed{background:var(--{$p}removed-background)}",
@@ -95,7 +102,7 @@ final class Theme
                 // background spans the full line height and adjacent lines' guides meet;
                 // its own text-indent is reset, since wrap mode's would shift it.
                 ".{$p}indent{display:inline-block;white-space:pre;text-indent:0;background:linear-gradient(to right,var(--{$p}indent-guide-color) var(--{$p}indent-guide-width),transparent 0) 0 0/calc(var(--{$p}indent-unit)*1ch) 100% repeat-x}",
-                ".{$p}header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--{$p}header-gap);padding:var(--{$p}header-padding);font-size:var(--{$p}header-font-size);background:var(--{$p}header-background);color:var(--{$p}header-color);border-bottom:1px solid var(--{$p}header-border-color)}",
+                ".{$p}block>.{$p}header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--{$p}header-gap);margin:0;padding:var(--{$p}header-padding);font-size:var(--{$p}header-font-size);font-family:inherit;font-style:normal;font-weight:400;text-align:start;background:var(--{$p}header-background);color:var(--{$p}header-color);border-bottom:1px solid var(--{$p}header-border-color)}",
                 ".{$p}language-badge,.{$p}toolbar{margin-inline-start:auto}",
                 ".{$p}language-badge+.{$p}toolbar{margin-inline-start:0}",
                 ".{$p}language-badge{color:var(--{$p}language-badge-color)}",
@@ -103,7 +110,7 @@ final class Theme
                 ".{$p}diff-stats-added{color:var(--{$p}inserted-color,{$this->style(TokenKind::Inserted)->color})}",
                 ".{$p}diff-stats-removed{color:var(--{$p}deleted-color,{$this->style(TokenKind::Deleted)->color})}",
                 ".{$p}toolbar{display:flex;gap:var(--{$p}toolbar-gap)}",
-                ".{$p}copy-button{font:inherit;cursor:pointer;padding:var(--{$p}copy-button-padding);background:var(--{$p}copy-button-background);color:var(--{$p}copy-button-color);border:1px solid var(--{$p}copy-button-border-color);border-radius:var(--{$p}copy-button-border-radius)}",
+                ".{$p}block .{$p}copy-button{font:inherit;cursor:pointer;margin:0;padding:var(--{$p}copy-button-padding);background:var(--{$p}copy-button-background);color:var(--{$p}copy-button-color);border:1px solid var(--{$p}copy-button-border-color);border-radius:var(--{$p}copy-button-border-radius)}",
             ];
 
             $dark = $this->dark;
@@ -116,7 +123,7 @@ final class Theme
             if ($this->darkMode === DarkMode::Media) {
                 $block = [":where(.{$p}block,.{$p}inline){{$palette}}"];
                 if ($font !== '') {
-                    $block[] = ".{$p}block{{$font}}";
+                    $block[] = ":is(pre,figure).{$p}block{{$font}}";
                 }
                 $rules[] = "@media (prefers-color-scheme:dark){\n" . implode("\n", [...$block, ...$this->darkFontRules($dark, $skip, '')]) . "\n}";
             } else {

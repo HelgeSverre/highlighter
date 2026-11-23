@@ -54,6 +54,25 @@ test('template-style values become the types RenderOptions takes', function () {
     ));
 });
 
+test('a flag that also takes a label reads 1 and 0 as on and off, and other words as the label', function (mixed $value, bool|string $badge) {
+    $options = BlockOptions::resolve(['languageBadge' => $value, 'lineNumbers' => true], 1);
+
+    expect($options?->languageBadge)->toBe($badge);
+})->with([
+    'int 1' => [1, true],
+    'int 0' => [0, false],
+    'string 1' => ['1', true],
+    'string 0' => ['0', false],
+    'true' => ['true', true],
+    'false' => ['false', false],
+    'a label' => ['PHP 8.5', 'PHP 8.5'],
+    'a word other flags read as on' => ['on', 'on'],
+]);
+
+test('a flag that also takes a label still rejects other numbers', function () {
+    expect(static fn () => BlockOptions::resolve(['languageBadge' => 2], 1))->toThrow(InvalidOptionException::class, "'languageBadge' takes a string, got int 2");
+});
+
 test('line-list ranges count gutter numbers and are clamped to the lines the block has', function () {
     // Lines 10 to 14 exist; the range runs past both ends and is written backwards.
     $options = BlockOptions::resolve(['firstLine' => 10, 'highlight' => '20-1'], 5);
@@ -84,19 +103,52 @@ test('an unknown option is an error naming the valid ones', function () {
 test('a value an option cannot take is an error of the bridges\' own kind, also when RenderOptions finds it', function (string $name, mixed $value) {
     expect(static fn () => BlockOptions::resolve([$name => $value], 3))->toThrow(InvalidOptionException::class, $name);
 })->with([
-    'lineNumbers as a word' => ['lineNumbers', 'yes'],
+    'lineNumbers as an array' => ['lineNumbers', ['yes']],
+    'lineNumbers as a number that is not 0 or 1' => ['lineNumbers', 2],
     'firstLine zero' => ['firstLine', 0],
-    'firstLine negative string' => ['firstLine', '-3'],
+    'firstLine negative' => ['firstLine', -3],
     'firstLine as a float' => ['firstLine', 1.5],
-    'a line list of words' => ['highlight', 'one,two'],
-    'a half-open range' => ['highlight', '3-'],
+    'a negative line' => ['highlight', -8],
+    'a list with a negative line' => ['highlight', [3, -8]],
     'a line list as an object' => ['add', new stdClass()],
     'title as an array' => ['title', ['a']],
-    'an id prefix RenderOptions rejects' => ['lineAnchors', '1L'],
-    'an overlapping collapse' => ['collapse', '1-3,2-4'],
+    'overlapping collapse pairs' => ['collapse', [[1, 3], [2, 4]]],
     'a collapse of one line number' => ['collapse', [3, 5]],
     'too many bracket levels' => ['bracketLevels', 7],
-    'a tab size out of range' => ['tabSize', '17'],
+    'a tab size out of range' => ['tabSize', 17],
+]);
+
+test('a string is content: what cannot be read in it is dropped, and the page still renders', function (array $options, ?RenderOptions $expected) {
+    expect(BlockOptions::resolve($options, 9))->toEqual($expected);
+})->with([
+    'a stray negative in a line list' => [['highlight' => '3-4,6,-8'], new RenderOptions(highlight: [3, 4, 6])],
+    'a line list of words' => [['highlight' => 'one,two'], null],
+    'words between numbers' => [['highlight' => '2, banana, 5-6, 7-, -, 1.5, 0'], new RenderOptions(highlight: [2, 5, 6])],
+    'a huge number' => [['highlight' => '99999999999999999999,3'], new RenderOptions(highlight: [3])],
+    'an empty string' => [['highlight' => '', 'firstLine' => '', 'tabSize' => ' ', 'lineNumbers' => ''], null],
+    'a flag as a word' => [['lineNumbers' => 'Yes', 'wrap' => 'off', 'copyButton' => 'maybe'], new RenderOptions(lineNumbers: true)],
+    'firstLine that is not a number' => [['firstLine' => '-3', 'highlight' => '2'], new RenderOptions(highlight: [2])],
+    'a tab size out of range' => [['tabSize' => '17', 'lineNumbers' => true], new RenderOptions(lineNumbers: true)],
+    'too many bracket levels' => [['bracketLevels' => '7', 'bracketPairs' => true], new RenderOptions(bracketPairs: true)],
+    'an id prefix RenderOptions rejects' => [['lineAnchors' => '1L', 'lineNumbers' => true], new RenderOptions(lineNumbers: true)],
+    'overlapping collapse ranges are merged' => [['collapse' => '1-3,2-4,x,7-8'], new RenderOptions(collapse: [[1, 4], [7, 8]])],
+    'strings inside a list' => [['highlight' => ['3', 'x', '5-6']], new RenderOptions(highlight: [3, 5, 6])],
+]);
+
+test('options set in configuration are checked strictly, strings included', function (array $options) {
+    expect(static fn () => BlockOptions::validate($options))->toThrow(InvalidOptionException::class);
+})->with([
+    'a stray negative in a line list' => [['highlight' => '3-4,6,-8']],
+    'a flag as a word nobody knows' => [['lineNumbers' => 'maybe']],
+    'a tab size out of range' => [['tabSize' => '17']],
+    'an id prefix RenderOptions rejects' => [['lineAnchors' => '1L']],
+]);
+
+test('a range that cannot be read is named whole in the error', function (array $options, string $message) {
+    expect(static fn () => BlockOptions::validate($options))->toThrow(InvalidOptionException::class, $message);
+})->with([
+    'a line list' => [['highlight' => '2,a-b'], "Highlighter option 'highlight' takes a range of two whole numbers of 1 or more, such as '3-5', got string 'a-b'."],
+    'a collapse pair' => [['collapse' => [[1, 'x']]], 'got array [1,"x"].'],
 ]);
 
 test('collapse ranges count gutter numbers, read backwards ranges forwards and are clamped to the block', function () {
@@ -112,7 +164,7 @@ test('overlapping collapse ranges are an error that names both, even in options 
 });
 
 test('a value RenderOptions rejects keeps its own message', function () {
-    expect(static fn () => BlockOptions::resolve(['lineAnchors' => '1L'], 1))->toThrow(InvalidOptionException::class, 'Invalid highlighter option: lineAnchors takes an id prefix');
+    expect(static fn () => BlockOptions::validate(['lineAnchors' => '1L']))->toThrow(InvalidOptionException::class, 'Invalid highlighter option: lineAnchors takes an id prefix');
 });
 
 test('many overlapping line ranges cost one pass over the block', function () {
