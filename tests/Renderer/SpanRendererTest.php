@@ -348,8 +348,8 @@ test('a definition and a parameter get their own classes, which the stylesheet s
     expect($html)
         ->toBe('<span class="hl-keyword">def</span> <span class="hl-function-definition">f</span>(<span class="hl-parameter">x</span>)')
         ->and($theme->css)
-        ->toContain('.hl-function-definition{color:var(--hl-function-definition-color,#d2a8ff)}')
-        ->toContain('.hl-parameter{color:var(--hl-parameter-color,#ffa657)}');
+        ->toContain('.hl-function-definition{color:var(--hl-function-definition-color,#d2a8ff);font-weight:bold}')
+        ->toContain('.hl-parameter{color:var(--hl-parameter-color,#79c0ff);font-style:italic}');
 });
 
 test('a doc tag and a comment marker get their own classes, which the stylesheet styles', function () {
@@ -369,5 +369,5 @@ test('a doc tag and a comment marker get their own classes, which the stylesheet
         )
         ->and($theme->css)
         ->toContain('.hl-doc-tag{color:var(--hl-doc-tag-color,#ff7b72);font-style:italic}')
-        ->toContain('.hl-comment-marker{color:var(--hl-comment-marker-color,#8b949e);font-weight:bold;font-style:italic}');
+        ->toContain('.hl-comment-marker{color:var(--hl-comment-marker-color,#9198a1);font-weight:bold;font-style:italic}');
 });

@@ -165,12 +165,15 @@ final class AnsiRenderer implements Renderer
         $max = max($r, $g, $b);
         $min = min($r, $g, $b);
 
-        // Little saturation: one of the four grays, by brightness.
+        // Little saturation: one of the four grays, by brightness. The brightness is
+        // the middle of the channels, not the brightest one, so a bluish comment grey
+        // such as GitHub's #9198a1 stays grey instead of turning into the text colour.
+        $gray = intdiv($max + $min, 2);
         if (($max - $min) < 40) {
             return match (true) {
-                $max < 64 => 30,
-                $max < 160 => 90,
-                $max < 240 => 37,
+                $gray < 64 => 30,
+                $gray < 160 => 90,
+                $gray < 240 => 37,
                 default => 97,
             };
         }

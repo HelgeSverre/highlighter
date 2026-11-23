@@ -24,16 +24,16 @@ final readonly class ImagePalette
     public const float DIM = 0.45;
 
     /** Opacity of a gutter number, as `[data-line]::before`. */
-    public const float GUTTER = 0.4;
+    public const float GUTTER = 0.6;
 
     /** Opacity of the window title. */
     public const float TITLE = 0.6;
 
     /** @var array{highlight: Rgba, add: Rgba, del: Rgba} the band colors, as in the stylesheet */
     public const array BANDS = [
-        'highlight' => [127, 127, 127, 0.18],
-        'add' => [46, 160, 67, 0.18],
-        'del' => [248, 81, 73, 0.18],
+        'highlight' => [127, 127, 127, 0.14],
+        'add' => [46, 160, 67, 0.15],
+        'del' => [248, 81, 73, 0.13],
     ];
 
     /** @var list<Rgba> the close, minimize and zoom dots */

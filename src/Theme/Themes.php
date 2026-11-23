@@ -17,87 +17,61 @@ final class Themes
         return self::githubDark();
     }
 
+    /**
+     * GitHub's dark syntax palette, the Primer `prettylights` colours of
+     * `@primer/primitives` 10, on GitHub's dark canvas. Where GitHub's web view and
+     * its VS Code theme disagree, or give two kinds this library tells apart one
+     * colour, the roles follow the VS Code theme; see {@see self::github()}.
+     */
     public static function githubDark(): Theme
     {
-        return self::build(
+        return self::github(
             'github-dark',
             '#0d1117',
-            '#c9d1d9',
+            '#f0f6fc',
             [
-                TokenKind::Keyword->value => ['#ff7b72'],
-                TokenKind::Type->value => ['#ffa657'],
-                TokenKind::Function->value => ['#d2a8ff'],
-                TokenKind::FunctionDefinition->value => ['#d2a8ff'],
-                TokenKind::Parameter->value => ['#ffa657'],
-                TokenKind::Variable->value => ['#79c0ff'],
-                TokenKind::String->value => ['#a5d6ff'],
-                TokenKind::StringEscape->value => ['#79c0ff'],
-                TokenKind::Number->value => ['#79c0ff'],
-                TokenKind::Comment->value => ['#8b949e', false, true],
-                TokenKind::DocComment->value => ['#8b949e', false, true],
-                TokenKind::DocTag->value => ['#ff7b72', false, true],
-                TokenKind::CommentMarker->value => ['#8b949e', true, true],
-                TokenKind::Operator->value => ['#ff7b72'],
-                TokenKind::Punctuation->value => ['#c9d1d9'],
-                TokenKind::Tag->value => ['#7ee787'],
-                TokenKind::AttributeName->value => ['#79c0ff'],
-                TokenKind::AttributeValue->value => ['#a5d6ff'],
-                TokenKind::Property->value => ['#79c0ff'],
-                TokenKind::Constant->value => ['#79c0ff'],
-                TokenKind::Annotation->value => ['#d2a8ff'],
-                TokenKind::Inserted->value => ['#7ee787'],
-                TokenKind::Deleted->value => ['#ffa198'],
-                TokenKind::DiffHeader->value => ['#8b949e'],
-                TokenKind::DiffPath->value => ['#e6edf3', true],
-                TokenKind::DiffRange->value => ['#d2a8ff'],
+                'keyword' => '#ff7b72',
+                'entity' => '#d2a8ff',
+                'type' => '#ffa657',
+                'constant' => '#79c0ff',
+                'string' => '#a5d6ff',
+                'green' => '#7ee787',
+                'comment' => '#9198a1',
+                'deleted' => '#ffa198',
             ],
-            ['#79c0ff', '#56d364', '#e3b341', '#ffa198', '#ff9bce', '#d2a8ff'],
+            ['#e3b341', '#ff9bce', '#1cb0ab', '#79c0ff', '#56d364', '#d2a8ff'],
             '#f85149',
         );
     }
 
+    /** GitHub's light syntax palette, the light counterpart of {@see self::githubDark()}. */
     public static function githubLight(): Theme
     {
-        return self::build(
+        return self::github(
             'github-light',
             '#ffffff',
-            '#24292e',
+            '#1f2328',
             [
-                TokenKind::Keyword->value => ['#d73a49'],
-                TokenKind::Type->value => ['#6f42c1'],
-                TokenKind::Function->value => ['#6f42c1'],
-                TokenKind::FunctionDefinition->value => ['#6f42c1'],
-                TokenKind::Parameter->value => ['#e36209'],
-                TokenKind::Variable->value => ['#e36209'],
-                TokenKind::String->value => ['#032f62'],
-                TokenKind::StringEscape->value => ['#22863a'],
-                TokenKind::Number->value => ['#005cc5'],
-                TokenKind::Comment->value => ['#6a737d', false, true],
-                TokenKind::DocComment->value => ['#6a737d', false, true],
-                TokenKind::DocTag->value => ['#d73a49', false, true],
-                TokenKind::CommentMarker->value => ['#6a737d', true, true],
-                TokenKind::Operator->value => ['#d73a49'],
-                TokenKind::Punctuation->value => ['#24292e'],
-                TokenKind::Tag->value => ['#22863a'],
-                TokenKind::AttributeName->value => ['#6f42c1'],
-                TokenKind::AttributeValue->value => ['#032f62'],
-                TokenKind::Property->value => ['#005cc5'],
-                TokenKind::Constant->value => ['#005cc5'],
-                TokenKind::Annotation->value => ['#6f42c1'],
-                TokenKind::Inserted->value => ['#22863a'],
-                TokenKind::Deleted->value => ['#b31d28'],
-                TokenKind::DiffHeader->value => ['#57606a'],
-                TokenKind::DiffPath->value => ['#24292f', true],
-                TokenKind::DiffRange->value => ['#6f42c1'],
+                'keyword' => '#cf222e',
+                'entity' => '#6639ba',
+                'type' => '#953800',
+                'constant' => '#0550ae',
+                'string' => '#0a3069',
+                'green' => '#116329',
+                'comment' => '#59636e',
+                'deleted' => '#82071e',
             ],
-            ['#0969da', '#1a7f37', '#9a6700', '#cf222e', '#bf3989', '#8250df'],
+            ['#805900', '#bf3989', '#106e75', '#0969da', '#1a7f37', '#8250df'],
             '#82071e',
         );
     }
 
     /**
-     * A retro palette: blue/purple/gray/brown keyword levels, green comments and
-     * blue strings, on parchment.
+     * The repo's own light theme, on parchment, after the editors of the 2000s: a
+     * blue keyword, a dark red string, a green comment, and one hue for each other
+     * role, each at least 4.5:1 against the background. Bold marks where a name is
+     * made (a function definition) and what must not be missed (a comment marker, a
+     * diff's path); italic marks comments and parameters.
      */
     public static function classic(): Theme
     {
@@ -106,35 +80,36 @@ final class Themes
             '#fffdf7',
             '#000000',
             [
-                TokenKind::Keyword->value => ['#0000ff', true],
-                TokenKind::Type->value => ['#800080'],
-                TokenKind::Function->value => ['#808080'],
-                TokenKind::FunctionDefinition->value => ['#808080', true],
-                TokenKind::Parameter->value => ['#a52a2a'],
-                TokenKind::Variable->value => ['#a52a2a'],
-                TokenKind::String->value => ['#0000ff'],
-                TokenKind::StringEscape->value => ['#000080'],
-                TokenKind::Number->value => ['#a52a2a'],
+                TokenKind::Keyword->value => ['#0000ff'],
+                TokenKind::Type->value => ['#1e6f86'],
+                TokenKind::Function->value => ['#795e26'],
+                TokenKind::FunctionDefinition->value => ['#795e26', true],
+                TokenKind::Parameter->value => ['#001080', false, true],
+                TokenKind::Variable->value => ['#001080'],
+                TokenKind::String->value => ['#a31515'],
+                // Code inside a string, so it takes the colour of code: an escape, and the escapes and classes of a regex.
+                TokenKind::StringEscape->value => ['#0000ff'],
+                TokenKind::Number->value => ['#6f008a'],
                 TokenKind::Comment->value => ['#008000', false, true],
                 TokenKind::DocComment->value => ['#008000', false, true],
-                TokenKind::DocTag->value => ['#808080', false, true],
+                TokenKind::DocTag->value => ['#5c5c5c', false, true],
                 TokenKind::CommentMarker->value => ['#008000', true, true],
                 TokenKind::Operator->value => ['#000000'],
                 TokenKind::Punctuation->value => ['#000000'],
-                TokenKind::Tag->value => ['#800080'],
-                TokenKind::AttributeName->value => ['#0000ff'],
-                TokenKind::AttributeValue->value => ['#0000ff'],
-                TokenKind::Property->value => ['#808080'],
-                TokenKind::Constant->value => ['#a52a2a'],
-                TokenKind::Annotation->value => ['#800080'],
-                TokenKind::Inserted->value => ['#008000'],
-                TokenKind::Deleted->value => ['#d00000'],
-                TokenKind::DiffHeader->value => ['#666666'],
+                TokenKind::Tag->value => ['#800000'],
+                TokenKind::AttributeName->value => ['#0451a5'],
+                TokenKind::AttributeValue->value => ['#a31515'],
+                TokenKind::Property->value => ['#0451a5'],
+                TokenKind::Constant->value => ['#6f008a'],
+                TokenKind::Annotation->value => ['#6f008a'],
+                TokenKind::Inserted->value => ['#006400'],
+                TokenKind::Deleted->value => ['#c00000'],
+                TokenKind::DiffHeader->value => ['#5c5c5c'],
                 TokenKind::DiffPath->value => ['#000000', true],
-                TokenKind::DiffRange->value => ['#800080'],
+                TokenKind::DiffRange->value => ['#6f008a'],
             ],
-            ['#0431fa', '#267f26', '#7b3814', '#a0007a', '#00707a', '#6a1b9a'],
-            '#d00000',
+            ['#a0007a', '#a85400', '#5f6300', '#0431fa', '#1d6f1d', '#6a1b9a'],
+            '#c00000',
         );
     }
 
@@ -191,6 +166,73 @@ final class Themes
     public static function auto(): Theme
     {
         return self::dual(self::githubLight(), self::githubDark(), name: 'auto');
+    }
+
+    /**
+     * Both GitHub themes share one mapping from token kind to palette role.
+     *
+     *  - Keywords and operators are red, as GitHub colours `keyword.operator`.
+     *  - Functions, decorators and attributes are the purple of a Primer `entity`; a
+     *    definition is that purple in bold, so it stands out from its calls.
+     *  - Types and class names are orange, as in GitHub's VS Code theme.
+     *  - Constants, numbers, variables, properties and attribute names are the blue of
+     *    a Primer `constant`; a parameter is that blue in italic, so it stands out from
+     *    the type next to it and from a variable.
+     *  - Strings and attribute values are the string blue; escapes, and the escapes
+     *    and classes of a regex, are the green of a Primer `string-regexp`, which is
+     *    also the colour of markup tags and of inserted lines. Primer's light
+     *    `entity-tag` is the constant blue, which would draw a tag like its attribute
+     *    names; both themes use the green, as GitHub's VS Code theme does.
+     *  - Comments are the grey of a Primer `comment`, in italic; a doc tag is a
+     *    keyword in italic, as GitHub colours a JSDoc tag, and a marker is bold.
+     *  - Punctuation is plain text, so it gets no element.
+     *  - A hunk's range is the entity purple, as Primer's dark `meta-diff-range` is.
+     *  - Inserted text is the tag green and deleted text a red that reads on the plain
+     *    background: Primer's dark `markup-inserted` and `markup-deleted` text is
+     *    near white, made for a tinted line, and a flat diff has none.
+     *  - The first three bracket colours, the default levels, are yellow, pink and
+     *    teal, which no token uses; the other three are GitHub's blue, green and purple.
+     *
+     * @param array{keyword: string, entity: string, type: string, constant: string, string: string, green: string, comment: string, deleted: string} $c
+     * @param list<string> $brackets
+     */
+    private static function github(string $name, string $background, string $foreground, array $c, array $brackets, string $unmatchedBracket): Theme
+    {
+        return self::build(
+            $name,
+            $background,
+            $foreground,
+            [
+                TokenKind::Keyword->value => [$c['keyword']],
+                TokenKind::Type->value => [$c['type']],
+                TokenKind::Function->value => [$c['entity']],
+                TokenKind::FunctionDefinition->value => [$c['entity'], true],
+                TokenKind::Parameter->value => [$c['constant'], false, true],
+                TokenKind::Variable->value => [$c['constant']],
+                TokenKind::String->value => [$c['string']],
+                TokenKind::StringEscape->value => [$c['green']],
+                TokenKind::Number->value => [$c['constant']],
+                TokenKind::Comment->value => [$c['comment'], false, true],
+                TokenKind::DocComment->value => [$c['comment'], false, true],
+                TokenKind::DocTag->value => [$c['keyword'], false, true],
+                TokenKind::CommentMarker->value => [$c['comment'], true, true],
+                TokenKind::Operator->value => [$c['keyword']],
+                TokenKind::Punctuation->value => [$foreground],
+                TokenKind::Tag->value => [$c['green']],
+                TokenKind::AttributeName->value => [$c['constant']],
+                TokenKind::AttributeValue->value => [$c['string']],
+                TokenKind::Property->value => [$c['constant']],
+                TokenKind::Constant->value => [$c['constant']],
+                TokenKind::Annotation->value => [$c['entity']],
+                TokenKind::Inserted->value => [$c['green']],
+                TokenKind::Deleted->value => [$c['deleted']],
+                TokenKind::DiffHeader->value => [$c['comment']],
+                TokenKind::DiffPath->value => [$foreground, true],
+                TokenKind::DiffRange->value => [$c['entity']],
+            ],
+            $brackets,
+            $unmatchedBracket,
+        );
     }
 
     /**

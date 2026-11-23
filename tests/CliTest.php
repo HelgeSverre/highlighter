@@ -35,7 +35,7 @@ test('cli: each renderer', function (string $renderer, string $expected) {
         'span',
         Themes::classic()->styleTag() . "\n" . '<pre class="hl-block hl-scroll" data-lang="json"><code class="hl-code">[<span class="hl-constant">true</span>]</code></pre>' . "\n",
     ],
-    'font' => ['font', '<pre><font color="#000000">[</font><font color="#a52a2a">true</font><font color="#000000">]</font></pre>' . "\n"],
+    'font' => ['font', '<pre><font color="#000000">[</font><font color="#6f008a">true</font><font color="#000000">]</font></pre>' . "\n"],
     'json' => [
         'json',
         "[\n    {\n        \"kind\": \"punctuation\",\n        \"text\": \"[\"\n    },\n    {\n        \"kind\": \"constant\",\n        \"text\": \"true\"\n    },\n    {\n        \"kind\": \"punctuation\",\n        \"text\": \"]\"\n    }\n]\n",
@@ -267,9 +267,9 @@ test('cli: --html-page titles the page after the file, and follows the system th
     $dark = cli(['examples/sample.json', '--html-page', '--renderer=span'])[1];
 
     expect($out)
-        ->toContain('<title>examples/sample.json</title>', ':root{color-scheme:light dark}', '@media (prefers-color-scheme:dark){body{background:#0d1117;color:#c9d1d9}}')
+        ->toContain('<title>examples/sample.json</title>', ':root{color-scheme:light dark}', '@media (prefers-color-scheme:dark){body{background:#0d1117;color:#f0f6fc}}')
         ->and($dark)
-        ->toContain(':root{color-scheme:dark}', 'body{margin:0;background:#0d1117;color:#c9d1d9}', Themes::githubDark()->css)
+        ->toContain(':root{color-scheme:dark}', 'body{margin:0;background:#0d1117;color:#f0f6fc}', Themes::githubDark()->css)
         ->not->toContain('@media (prefers-color-scheme:dark){body');
 });
 
@@ -355,7 +355,7 @@ test('cli: --renderer=svg draws an image with the line options, the tab size and
         ->toContain(
             'text-anchor="middle">a.json</text>',
             // the highlighted band of line 1, and line 2 dimmed outside the focus
-            'fill="#7f7f7f" fill-opacity="0.18"/>',
+            'fill="#7f7f7f" fill-opacity="0.14"/>',
             '<text x="24.4" y="71.7" opacity="0.45">2</text>',
             // a tab two cells wide: the code starts at 41.2, one cell is 8.4
             '<tspan x="58" fill="#79c0ff">2</tspan>',
@@ -455,7 +455,7 @@ test('cli: several files print one document, each under its name', function () {
                 implode("\n", array_fill(
                     0,
                     2,
-                    "<figure><figcaption>{$root}/a.json</figcaption><pre><font color=\"#000000\">[</font><font color=\"#a52a2a\">1</font><font color=\"#000000\">]</font></pre></figure>",
+                    "<figure><figcaption>{$root}/a.json</figcaption><pre><font color=\"#000000\">[</font><font color=\"#6f008a\">1</font><font color=\"#000000\">]</font></pre></figure>",
                 ))
                     . "\n",
             )

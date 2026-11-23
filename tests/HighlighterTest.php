@@ -107,8 +107,8 @@ test('forTerminal() renders ANSI in the given theme at the detected depth', func
         putenv('FORCE_COLOR=1'); // the test's stdout may or may not be a terminal
         putenv('COLORTERM=truecolor');
         putenv('TERM=xterm');
-        // classic keywords are bold #0000ff.
-        expect(Highlighter::forTerminal(Themes::classic())->highlight('<?php echo 1;', 'php'))->toContain("\e[38;2;0;0;255;1mecho\e[0m");
+        // classic keywords are #0000ff.
+        expect(Highlighter::forTerminal(Themes::classic())->highlight('<?php echo 1;', 'php'))->toContain("\e[38;2;0;0;255mecho\e[0m");
 
         putenv('NO_COLOR=1');
         expect(Highlighter::forTerminal()->highlight('<?php echo 1;', 'php'))->toBe('<?php echo 1;');

@@ -121,7 +121,7 @@ test('the stylesheet draws one guide per indent unit from custom properties', fu
         ->toContain(
             "\n.hl-indent{display:inline-block;white-space:pre;text-indent:0;background:linear-gradient(to right,var(--hl-indent-guide-color) var(--hl-indent-guide-width),transparent 0) 0 0/calc(var(--hl-indent-unit)*1ch) 100% repeat-x}\n",
         )
-        ->toContain(';--hl-indent-unit:4;--hl-indent-guide-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));--hl-indent-guide-width:1px}');
+        ->toContain(';--hl-indent-unit:4;--hl-indent-guide-color:color-mix(in srgb,var(--hl-block-color) 15%,var(--hl-block-background));--hl-indent-guide-width:1px;');
 });
 
 test('a deeply indented flood stays linear', function () {

@@ -251,6 +251,8 @@ echo $highlighter->theme()->css; // the same stylesheet, straight from the theme
 
 Themes are immutable; `withStyle()` returns a modified copy. Colors and the class prefix are validated (`InvalidThemeException`), since they end up inside HTML, CSS and ANSI escapes. Each built-in theme also brings six bracket-pair colors and an unmatched-bracket color; a custom `Theme` takes `bracketColors` and `unmatchedBracketColor`.
 
+The GitHub themes use GitHub's current Primer syntax palette; `classic` is this library's own, on parchment. All three style every token kind on purpose: a function definition is its call colour in bold and a parameter its variable colour in italic, escapes and regex classes stand out from their string, doc tags from their doc comment and task markers from their comment, and the default bracket-pair levels use hues no token uses. Every token color is at least 4.5:1 against the block and stays readable on highlighted, added and removed lines, which a test enforces. [Block anatomy](docs/block-anatomy.md#the-built-in-themes) lists every colour.
+
 ### Dual light/dark themes
 
 Combine two themes into one whose stylesheet carries both palettes — token colors and the block background alike. The dark palette activates by OS preference (`@media (prefers-color-scheme: dark)`) or under a `.hl-dark` class (on any ancestor, or on the block itself) — no second render, no JavaScript. (The light palette is the active one for the ANSI, font and image renderers.)

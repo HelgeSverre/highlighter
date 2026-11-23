@@ -50,9 +50,9 @@ These kinds exist in every mode. The built-in themes colour the three header kin
 
 | Theme        | `diff-header` | `diff-path` (bold) | `diff-range` |
 | ------------ | ------------- | ------------------ | ------------ |
-| github-dark  | `#8b949e`     | `#e6edf3`          | `#d2a8ff`    |
-| github-light | `#57606a`     | `#24292f`          | `#6f42c1`    |
-| classic      | `#666666`     | `#000000`          | `#800080`    |
+| github-dark  | `#9198a1`     | `#f0f6fc`          | `#d2a8ff`    |
+| github-light | `#59636e`     | `#1f2328`          | `#6639ba`    |
+| classic      | `#5c5c5c`     | `#000000`          | `#6f008a`    |
 
 ## In your own renderer
 

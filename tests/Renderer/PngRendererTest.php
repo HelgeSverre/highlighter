@@ -105,7 +105,7 @@ test('background, token colors, bands, dimming and the title bar land on the can
         ->and(png_has_color($image, 20, $bar, 20 + 116, $bar + 96, 0xff, 0x7b, 0x72))
         ->toBeTrue('a keyword glyph in the first line')
         ->and(png_pixel($image, 145, $bar + 96 + 48))
-        ->toBe([0x21, 0x24, 0x29, 0], 'the highlight band over the background')
+        ->toBe([0x1d, 0x20, 0x25, 0], 'the highlight band over the background')
         ->and(png_has_color($image, 20, $bar + 192, 20 + 116, $bar + 288, 0xff, 0x7b, 0x72))
         ->toBeFalse('the unfocused third line is not drawn at full strength')
         ->and(png_has_color($image, 20, $bar + 192, 20 + 116, $bar + 288, 0x7a, 0x41, 0x40))
@@ -180,10 +180,10 @@ test('a definition and a parameter are drawn in their own colours', function () 
     $width = imagesx($image);
     $half = intdiv(imagesy($image), 2);
 
-    // github-dark: a definition is #d2a8ff, a parameter #ffa657.
+    // github-dark: a definition is #d2a8ff, a parameter #79c0ff.
     expect(png_has_color($image, 0, 0, $width, $half, 0xd2, 0xa8, 0xff))
         ->toBeTrue()
-        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0xff, 0xa6, 0x57))
+        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0x79, 0xc0, 0xff))
         ->toBeTrue();
 });
 
@@ -198,9 +198,9 @@ test('a doc tag and a comment marker are drawn in their own colours', function (
     $width = imagesx($image);
     $half = intdiv(imagesy($image), 2);
 
-    // github-light: a doc tag is #d73a49, a marker #6a737d.
-    expect(png_has_color($image, 0, 0, $width, $half, 0xd7, 0x3a, 0x49))
+    // github-light: a doc tag is #cf222e, a marker #59636e.
+    expect(png_has_color($image, 0, 0, $width, $half, 0xcf, 0x22, 0x2e))
         ->toBeTrue()
-        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0x6a, 0x73, 0x7d))
+        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0x59, 0x63, 0x6e))
         ->toBeTrue();
 });

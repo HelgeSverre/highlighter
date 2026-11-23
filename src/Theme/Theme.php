@@ -21,10 +21,10 @@ use NoDiscard;
  */
 final class Theme
 {
-    /** Bracket pair colours for a theme that brings none: GitHub's, for dark and light backgrounds. */
-    private const array DARK_BRACKETS = ['#79c0ff', '#56d364', '#e3b341', '#ffa198', '#ff9bce', '#d2a8ff'];
+    /** Bracket pair colours for a theme that brings none: those of the GitHub themes, for dark and light backgrounds. */
+    private const array DARK_BRACKETS = ['#e3b341', '#ff9bce', '#1cb0ab', '#79c0ff', '#56d364', '#d2a8ff'];
 
-    private const array LIGHT_BRACKETS = ['#0969da', '#1a7f37', '#9a6700', '#cf222e', '#bf3989', '#8250df'];
+    private const array LIGHT_BRACKETS = ['#805900', '#bf3989', '#106e75', '#0969da', '#1a7f37', '#8250df'];
 
     /**
      * The complete stylesheet for this theme, recomputed on read. Every colour and
@@ -117,7 +117,12 @@ final class Theme
                 ".{$p}diff-stats-added{color:var(--{$p}inserted-color,{$this->style(TokenKind::Inserted)->color})}",
                 ".{$p}diff-stats-removed{color:var(--{$p}deleted-color,{$this->style(TokenKind::Deleted)->color})}",
                 ".{$p}toolbar{display:flex;gap:var(--{$p}toolbar-gap)}",
-                ".{$p}block .{$p}copy-button{font:inherit;cursor:pointer;margin:0;padding:var(--{$p}copy-button-padding);background:var(--{$p}copy-button-background);color:var(--{$p}copy-button-color);border:1px solid var(--{$p}copy-button-border-color);border-radius:var(--{$p}copy-button-border-radius)}",
+                ".{$p}block .{$p}copy-button{font:inherit;cursor:pointer;margin:0;padding:var(--{$p}copy-button-padding);background:var(--{$p}copy-button-background);color:var(--{$p}copy-button-color);border:1px solid var(--{$p}copy-button-border-color);border-radius:var(--{$p}copy-button-border-radius);max-width:var(--{$p}copy-button-max-width);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+                ".{$p}block .{$p}copy-button:hover{background:var(--{$p}copy-button-hover-background)}",
+                // The script that copies sets data-copied for a moment; the button says so in the inserted colour.
+                ".{$p}block .{$p}copy-button[data-copied]{color:var(--{$p}copy-button-copied-color);border-color:currentColor}",
+                // The browser's own selection colour can sit too close to a token colour to read.
+                ".{$p}block ::selection,.{$p}inline::selection,.{$p}inline ::selection{background:var(--{$p}selection-background)}",
             ];
 
             $dark = $this->dark;
@@ -316,24 +321,27 @@ final class Theme
             ";--{$p}header-gap:.75em",
             ";--{$p}header-font-size:.875em",
             ";--{$p}header-text-lines:3",
-            ";--{$p}language-badge-color:" . $mix(60),
+            ";--{$p}language-badge-color:" . $mix(70),
             ";--{$p}toolbar-gap:.5em",
             ";--{$p}copy-button-background:transparent",
             ";--{$p}copy-button-color:currentColor",
             ";--{$p}copy-button-border-color:" . $mix(30),
             ";--{$p}copy-button-padding:.125em .625em",
             ";--{$p}copy-button-border-radius:.375em",
+            ";--{$p}copy-button-max-width:16em",
+            ";--{$p}copy-button-hover-background:" . $mix(10),
+            ";--{$p}copy-button-copied-color:var(--{$p}inserted-color,currentColor)",
             ";--{$p}gutter-width:3ch",
             ";--{$p}gutter-gap:1em",
-            ";--{$p}line-number-color:" . $mix(40),
-            ";--{$p}highlighted-background:rgba(127,127,127,.18)",
-            ";--{$p}added-background:rgba(46,160,67,.18)",
-            ";--{$p}removed-background:rgba(248,81,73,.18)",
-            ";--{$p}added-change-background:rgba(46,160,67,.4)",
-            ";--{$p}removed-change-background:rgba(248,81,73,.4)",
+            ";--{$p}line-number-color:" . $mix(60),
+            ";--{$p}highlighted-background:rgba(127,127,127,.14)",
+            ";--{$p}added-background:rgba(46,160,67,.15)",
+            ";--{$p}removed-background:rgba(248,81,73,.13)",
+            ";--{$p}added-change-background:rgba(46,160,67,.35)",
+            ";--{$p}removed-change-background:rgba(248,81,73,.3)",
             ";--{$p}file-header-background:color-mix(in srgb,var(--{$p}block-color) 8%,transparent)",
-            ";--{$p}hunk-header-background:rgba(56,139,253,.15)",
-            ";--{$p}targeted-background:rgba(212,167,44,.25)",
+            ";--{$p}hunk-header-background:rgba(56,139,253,.12)",
+            ";--{$p}targeted-background:rgba(212,167,44,.2)",
             ";--{$p}dimmed-opacity:.45",
             ";--{$p}collapsible-summary-background:color-mix(in srgb,var(--{$p}block-color) 8%,transparent)",
             ";--{$p}collapsible-summary-color:" . $mix(70),
@@ -346,6 +354,7 @@ final class Theme
             ";--{$p}indent-unit:4",
             ";--{$p}indent-guide-color:" . $mix(15),
             ";--{$p}indent-guide-width:1px",
+            ";--{$p}selection-background:rgba(56,139,253,.3)",
         ]);
     }
 

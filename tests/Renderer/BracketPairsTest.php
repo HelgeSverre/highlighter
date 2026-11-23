@@ -211,13 +211,13 @@ test('the stylesheet declares six bracket colours and the dark palette redefines
     $css = Themes::auto()->css;
 
     expect($css)
-        ->toContain('--hl-bracket-1-color:#0969da;')
+        ->toContain('--hl-bracket-1-color:#805900;')
         ->toContain('--hl-bracket-6-color:#8250df;--hl-bracket-unmatched-color:#82071e')
-        ->toContain("\n.hl-bracket-1{color:var(--hl-bracket-1-color,#0969da)}\n")
+        ->toContain("\n.hl-bracket-1{color:var(--hl-bracket-1-color,#805900)}\n")
         ->toContain("\n.hl-bracket-6{color:var(--hl-bracket-6-color,#8250df)}\n")
         ->toContain("\n.hl-bracket-unmatched{color:var(--hl-bracket-unmatched-color,#82071e);text-decoration:var(--hl-bracket-unmatched-decoration)}\n")
         ->and(substr($css, (int) strpos($css, '@media')))
-        ->toContain('--hl-bracket-1-color:#79c0ff;')
+        ->toContain('--hl-bracket-1-color:#e3b341;')
         ->toContain('--hl-bracket-unmatched-color:#f85149}');
 });
 
@@ -226,10 +226,10 @@ test('a theme given fewer bracket colours repeats them, and one given none gets 
 
     expect($three->bracketColors)
         ->toBe(['#111', '#222', '#333', '#111', '#222', '#333'])
-        ->and(new Theme('light', [], background: '#fafafa')->bracketColors[0])
-        ->toBe('#0969da')
-        ->and(new Theme('dark', [], background: '#101010')->bracketColors[0])
-        ->toBe('#79c0ff')
+        ->and(new Theme('light', [], background: '#fafafa')->bracketColors)
+        ->toBe(Themes::githubLight()->bracketColors)
+        ->and(new Theme('dark', [], background: '#101010')->bracketColors)
+        ->toBe(Themes::githubDark()->bracketColors)
         ->and(new Theme('dark', [], background: '#101010')->unmatchedBracketColor)
         ->toBe('#f85149')
         ->and(Themes::classic()->withClassPrefix('x-')->bracketColors)

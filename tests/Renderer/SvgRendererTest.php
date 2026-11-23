@@ -46,7 +46,7 @@ test('a small snippet renders to exactly this document', function () {
         <svg xmlns="http://www.w3.org/2000/svg" width="108" height="95" viewBox="0 0 108 95">
         <rect width="108" height="95" fill="#fffdf7"/>
         <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="14" fill="#000000" xml:space="preserve" style="font-variant-ligatures:none">
-        <text y="30.7"><tspan x="16" fill="#0000ff" font-weight="bold">if</tspan><tspan x="41.2">(</tspan><tspan x="49.6" fill="#a52a2a">$a</tspan><tspan x="66.4">) {</tspan></text>
+        <text y="30.7"><tspan x="16" fill="#0000ff">if</tspan><tspan x="41.2">(</tspan><tspan x="49.6" fill="#001080">$a</tspan><tspan x="66.4">) {</tspan></text>
         <text y="51.7"><tspan x="49.6" fill="#008000" font-style="italic">// ok</tspan></text>
         <text y="72.7"><tspan x="16">}</tspan></text>
         </g>
@@ -152,7 +152,7 @@ test('line numbers are right-aligned in a gutter sized for the last number, coun
     // Two digits plus two cells of gap: the code starts at column 4.
     expect($svg)
         ->toContain('<g font-family="')
-        ->toContain('fill="#999894" text-anchor="end">' . "\n" . '<text x="20" y="13">9</text>' . "\n" . '<text x="20" y="33">10</text>')
+        ->toContain('fill="#666563" text-anchor="end">' . "\n" . '<text x="20" y="13">9</text>' . "\n" . '<text x="20" y="33">10</text>')
         ->and(svg_spans($svg))
         ->toBe('40:a | 40:b');
 });
@@ -161,9 +161,9 @@ test('highlighted, added and removed lines get full-width bands; a removal wins 
     $svg = render(svg_grid(new RenderOptions(highlight: [1], add: [2, 3], remove: [3])), [[K::Plain, "a\nb\nc\nd"]]);
 
     expect($svg)
-        ->toContain('<rect y="0" width="10" height="20" fill="#7f7f7f" fill-opacity="0.18"/>')
-        ->toContain('<rect y="20" width="10" height="20" fill="#2ea043" fill-opacity="0.18"/>')
-        ->toContain('<rect y="40" width="10" height="20" fill="#f85149" fill-opacity="0.18"/>')
+        ->toContain('<rect y="0" width="10" height="20" fill="#7f7f7f" fill-opacity="0.14"/>')
+        ->toContain('<rect y="20" width="10" height="20" fill="#2ea043" fill-opacity="0.15"/>')
+        ->toContain('<rect y="40" width="10" height="20" fill="#f85149" fill-opacity="0.13"/>')
         ->and(substr_count($svg, '<rect '))
         ->toBe(4);
 });
@@ -293,8 +293,8 @@ test('a definition and a parameter are filled with their own colours', function 
     ]);
 
     expect($svg)
-        ->toMatch('/<tspan[^>]*fill="#d2a8ff"[^>]*>f<\/tspan>/')
-        ->toMatch('/<tspan[^>]*fill="#ffa657"[^>]*>x<\/tspan>/');
+        ->toMatch('/<tspan[^>]*fill="#d2a8ff" font-weight="bold"[^>]*>f<\/tspan>/')
+        ->toMatch('/<tspan[^>]*fill="#79c0ff" font-style="italic"[^>]*>x<\/tspan>/');
 });
 
 test('a doc tag and a comment marker are filled and set in their own styles', function () {
@@ -307,5 +307,5 @@ test('a doc tag and a comment marker are filled and set in their own styles', fu
 
     expect($svg)
         ->toMatch('/<tspan[^>]*fill="#ff7b72" font-style="italic"[^>]*>@param<\/tspan>/')
-        ->toMatch('/<tspan[^>]*fill="#8b949e" font-weight="bold" font-style="italic"[^>]*>TODO:<\/tspan>/');
+        ->toMatch('/<tspan[^>]*fill="#9198a1" font-weight="bold" font-style="italic"[^>]*>TODO:<\/tspan>/');
 });

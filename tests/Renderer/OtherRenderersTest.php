@@ -10,7 +10,7 @@ use HelgeSverre\Highlighter\Theme\Themes;
 use HelgeSverre\Highlighter\TokenKind as K;
 
 test('font renderer: colors, bold and italic come from the theme; text is escaped; plain is bare', function () {
-    // classic: keywords are bold blue, comments italic green.
+    // classic: keywords are blue, comments italic green.
     expect(render(new FontRenderer(Themes::classic()), [
         [K::Keyword, 'if'],
         [K::Plain,   ' a<b '],
@@ -18,7 +18,7 @@ test('font renderer: colors, bold and italic come from the theme; text is escape
         [K::Number,  '1'],
     ]))
         ->toBe(
-            '<b><font color="#0000ff">if</font></b> a&lt;b <i><font color="#008000">// &quot;c&quot;</font></i><font color="#a52a2a">1</font>',
+            '<font color="#0000ff">if</font> a&lt;b <i><font color="#008000">// &quot;c&quot;</font></i><font color="#6f008a">1</font>',
         );
 });
 
@@ -37,18 +37,22 @@ test('json renderer: a decodable stream that survives invalid UTF-8 and resets b
 });
 
 test('ansi renderer: each depth emits its own escape form', function (ColorDepth $depth, string $expected) {
-    // github-dark keyword is #ff7b72; comments are #8b949e italic.
+    // github-dark keyword is #ff7b72; comments are #9198a1 italic.
     expect(render(new AnsiRenderer(Themes::githubDark(), $depth), [[K::Keyword, 'fn'], [K::Plain, ' x '], [K::Comment, '#']]))->toBe($expected);
 })->with([
-    'truecolor' => [ColorDepth::TrueColor, "\e[38;2;255;123;114mfn\e[0m x \e[38;2;139;148;158;3m#\e[0m"],
+    'truecolor' => [ColorDepth::TrueColor, "\e[38;2;255;123;114mfn\e[0m x \e[38;2;145;152;161;3m#\e[0m"],
     '256: nearest cube color' => [ColorDepth::Color256, "\e[38;5;209mfn\e[0m x \e[38;5;103;3m#\e[0m"],
     '16: the basic color of the same hue' => [ColorDepth::Color16, "\e[91mfn\e[0m x \e[90;3m#\e[0m"],
     'none' => [ColorDepth::NoColor, 'fn x #'],
 ]);
 
 test('ansi renderer: bold is emitted, and kinds styled like plain text are not colored', function () {
-    // classic: keywords bold blue; operators and punctuation are the foreground color.
-    expect(render(new AnsiRenderer(Themes::classic()), [[K::Keyword, 'if'], [K::Operator, '+'], [K::Punctuation, ';']]))->toBe("\e[38;2;0;0;255;1mif\e[0m+;");
+    // classic: definitions bold brown; operators and punctuation are the foreground color.
+    expect(render(new AnsiRenderer(Themes::classic()), [
+        [K::FunctionDefinition, 'f'],
+        [K::Operator,           '+'],
+        [K::Punctuation,        ';'],
+    ]))->toBe("\e[38;2;121;94;38;1mf\e[0m+;");
 });
 
 test('every renderer carries a definition and a parameter in their own colours', function () {
@@ -62,10 +66,10 @@ test('every renderer carries a definition and a parameter in their own colours',
     ];
 
     expect(render(new AnsiRenderer(Themes::githubDark()), $runs))
-        ->toBe("\e[38;2;255;123;114mfn\e[0m \e[38;2;210;168;255mf\e[0m(\e[38;2;255;166;87mx\e[0m)")
+        ->toBe("\e[38;2;255;123;114mfn\e[0m \e[38;2;210;168;255;1mf\e[0m(\e[38;2;121;192;255;3mx\e[0m)")
         ->and(render(new FontRenderer(Themes::classic()), $runs))
-        ->toContain('<b><font color="#808080">f</font></b>')
-        ->toContain('<font color="#a52a2a">x</font>')
+        ->toContain('<b><font color="#795e26">f</font></b>')
+        ->toContain('<i><font color="#001080">x</font></i>')
         ->and(render(new JsonRenderer(0), $runs))
         ->toContain('{"kind":"function-definition","text":"f"}')
         ->toContain('{"kind":"parameter","text":"x"}');
@@ -83,9 +87,9 @@ test('every renderer carries a doc tag and a comment marker in their own styles'
 
     // github-dark: a doc tag is the red of keywords, a marker the grey of comments in bold; both italic.
     expect(render(new AnsiRenderer(Themes::githubDark()), $runs))
-        ->toBe("\e[38;2;139;148;158;3m/** \e[0m\e[38;2;255;123;114;3m@param\e[0m\e[38;2;139;148;158;3m */\e[0m \e[38;2;139;148;158;3m// \e[0m\e[38;2;139;148;158;1;3mTODO:\e[0m")
+        ->toBe("\e[38;2;145;152;161;3m/** \e[0m\e[38;2;255;123;114;3m@param\e[0m\e[38;2;145;152;161;3m */\e[0m \e[38;2;145;152;161;3m// \e[0m\e[38;2;145;152;161;1;3mTODO:\e[0m")
         ->and(render(new FontRenderer(Themes::classic()), $runs))
-        ->toContain('<i><font color="#808080">@param</font></i>')
+        ->toContain('<i><font color="#5c5c5c">@param</font></i>')
         ->toContain('<i><b><font color="#008000">TODO:</font></b></i>')
         ->and(render(new JsonRenderer(0), $runs))
         ->toContain('{"kind":"doc-tag","text":"@param"}')
@@ -223,6 +227,8 @@ test('16-color mapping keeps the hue: pastel theme colors do not collapse to gra
     ['#79c0ff', 96],
     ['#7ee787', 92],
     ['#8b949e', 90],
+    ['#9198a1', 90],
+    ['#59636e', 90],
     ['#a52a2a', 31],
     ['#808080', 90],
     ['#333333', 30],
