@@ -339,7 +339,12 @@ final class HttpLexer implements Grammar
 
     private function put(Renderer $out, TokenKind $kind, string $text): void
     {
-        if ($text !== '') {
+        if ($text === '') {
+            return;
+        }
+        if ($kind === TokenKind::Comment) {
+            CommentScan::write($out, $text);
+        } else {
             $out->write($kind, $text);
         }
     }

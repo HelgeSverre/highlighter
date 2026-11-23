@@ -70,10 +70,11 @@ final class FSharpLexer implements Grammar
                 continue;
             }
 
-            // Line comment // … (before the '/' operator).
+            // Line comment // … (before the '/' operator); `///` is a doc comment, `////` is not.
             if ($char === '/' && $next === '/') {
                 $end = $pos + strcspn($code, "\r\n", $pos);
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                $doc = ($code[$pos + 2] ?? '') === '/' && ($code[$pos + 3] ?? '') !== '/';
+                CommentScan::write($out, substr($code, $pos, $end - $pos), $doc ? TokenKind::DocComment : TokenKind::Comment, DocDialect::XmlDoc);
                 $pos = $end;
                 continue;
             }
@@ -88,7 +89,7 @@ final class FSharpLexer implements Grammar
             // A script's shebang line.
             if ($pos === 0 && $char === '#' && $next === '!') {
                 $end = strcspn($code, "\n");
-                $out->write(TokenKind::Comment, substr($code, 0, $end));
+                CommentScan::write($out, substr($code, 0, $end));
                 $pos = $end;
                 continue;
             }
@@ -301,7 +302,7 @@ final class FSharpLexer implements Grammar
             }
         }
         $i = min($i, $len);
-        $out->write(TokenKind::Comment, substr($code, $pos, $i - $pos));
+        CommentScan::write($out, substr($code, $pos, $i - $pos));
 
         return $i;
     }

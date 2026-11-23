@@ -46,6 +46,8 @@ final class Configs
             interpolation: ['${', '}'],
             parameterNames: 'last',
             arrowParameters: '=>',
+            // @param {string} name
+            docTags: 'jsdoc',
         );
     }
 
@@ -90,6 +92,8 @@ final class Configs
             // (a: number, b = 1, ...rest), ({ id }: Props) => …
             parameterNames: 'last',
             arrowParameters: '=>',
+            // TSDoc: @param name, @returns {Type}
+            docTags: 'jsdoc',
         );
     }
 
@@ -370,6 +374,8 @@ final class Configs
             upperCaseConstants: true,
             // @Override, @Test
             decorators: true,
+            // @param name, @throws IOException, {@link Foo}
+            docTags: 'javadoc',
         );
     }
 
@@ -405,6 +411,8 @@ final class Configs
             // "Hello $name"
             interpolatedNames: true,
             nestedComments: true,
+            // KDoc: @param name, @throws IllegalStateException
+            docTags: 'javadoc',
         );
     }
 
@@ -439,6 +447,10 @@ final class Configs
             colonNames: true,
             // func move(to point: Point): the label `to` is not the parameter
             parameterNames: 'colon',
+            lineComments: ['///', '//'],
+            lineDocComments: ['///'],
+            // - Parameter name:, - Returns:
+            docTags: 'swift',
         );
     }
 
@@ -492,6 +504,10 @@ final class Configs
             // typedef struct { … } point; using size_type = …; and the _t convention
             typedefs: true,
             typeSuffixes: ['_t'],
+            lineComments: ['///', '//!', '//'],
+            lineDocComments: ['///', '//!'],
+            // \param[in] name, @return
+            docTags: 'doxygen',
         );
     }
 
@@ -524,6 +540,9 @@ final class Configs
             capitalizedCalls: true,
             // record Invoice(string Number), class Cart
             typeDeclarators: ['class', 'struct', 'record', 'interface', 'enum', 'namespace'],
+            lineDocComments: ['///'],
+            // /// <param name="x">
+            docTags: 'xmldoc',
         );
     }
 
@@ -586,6 +605,8 @@ final class Configs
             // def f(a, b = 1, *rest, key:, **opts, &block), items.each { |item| … }
             parameterNames: 'last',
             pipeParameters: true,
+            // # @param name [String]
+            docTags: 'yard',
         );
     }
 
@@ -630,6 +651,8 @@ final class Configs
             // def f(x: Int)(using ctx: Ctx), xs.map((a, b) => a + b)
             parameterNames: 'colon',
             arrowParameters: '=>',
+            // Scaladoc: @param name, @tparam A
+            docTags: 'javadoc',
         );
     }
 

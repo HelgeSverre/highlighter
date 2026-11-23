@@ -325,7 +325,11 @@ final class MarkupLexer implements Grammar
     {
         $at = strpos($code, $terminator, $pos);
         $end = $at === false ? $len : $at + strlen($terminator);
-        $out->write($kind, substr($code, $pos, $end - $pos));
+        if ($kind === TokenKind::Comment) {
+            CommentScan::write($out, substr($code, $pos, $end - $pos));
+        } else {
+            $out->write($kind, substr($code, $pos, $end - $pos));
+        }
 
         return $end;
     }

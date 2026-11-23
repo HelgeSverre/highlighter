@@ -277,7 +277,7 @@ final class NixLexer implements Grammar
 
             if ($byte === '#') {
                 $run = strcspn($code, "\n", $pos);
-                $this->emit(TokenKind::Comment, substr($code, $pos, $run));
+                $this->comment(substr($code, $pos, $run));
                 $pos += $run;
                 continue;
             }
@@ -308,7 +308,7 @@ final class NixLexer implements Grammar
                 if ($next === '*') {
                     $end = strpos($code, '*/', $pos + 2);
                     $stop = $end === false ? $len : $end + 2;
-                    $this->emit(TokenKind::Comment, substr($code, $pos, $stop - $pos));
+                    $this->comment(substr($code, $pos, $stop - $pos));
                     $pos = $stop;
                     continue;
                 }
@@ -623,7 +623,7 @@ final class NixLexer implements Grammar
             return;
         }
 
-        if ($kind === $this->pendingKind && ($kind === TokenKind::Plain || $kind === TokenKind::String || $kind === TokenKind::Comment)) {
+        if ($kind === $this->pendingKind && ($kind === TokenKind::Plain || $kind === TokenKind::String)) {
             $this->pending .= $text;
 
             return;
@@ -632,6 +632,14 @@ final class NixLexer implements Grammar
         $this->flushPending();
         $this->pendingKind = $kind;
         $this->pending = $text;
+    }
+
+    private function comment(string $text): void
+    {
+        $this->flushPending();
+        if ($this->out !== null && $text !== '') {
+            CommentScan::write($this->out, $text);
+        }
     }
 
     private function flushPending(): void

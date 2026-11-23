@@ -116,7 +116,7 @@ final class YamlLexer implements Grammar
                     // A comment only at the start of a line or after white space: "a#b" is a scalar.
                     if ($pos === 0 || str_contains(" \t\n", $code[$pos - 1])) {
                         $run = strcspn($code, "\n", $pos);
-                        $out->write(TokenKind::Comment, substr($code, $pos, $run));
+                        CommentScan::write($out, substr($code, $pos, $run));
                         $pos += $run;
                         continue 2;
                     }
@@ -207,7 +207,7 @@ final class YamlLexer implements Grammar
                     }
                     if ($after === '#') {
                         $run = strcspn($code, "\n", $j);
-                        $out->write(TokenKind::Comment, substr($code, $j, $run));
+                        CommentScan::write($out, substr($code, $j, $run));
                         $j += $run;
                     }
                     $pos = $this->consumeBlockBody($code, $j, $len, $indent, $out);

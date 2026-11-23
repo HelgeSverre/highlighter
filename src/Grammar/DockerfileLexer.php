@@ -92,7 +92,7 @@ final class DockerfileLexer implements Grammar
             if ($code[$pos] === '#') {
                 // A comment or a parser directive (`# syntax=…`): the whole line.
                 $run = strcspn($code, "\n", $pos);
-                $out->write(TokenKind::Comment, substr($code, $pos, $run));
+                CommentScan::write($out, substr($code, $pos, $run));
                 $pos += $run;
                 continue;
             }
@@ -320,7 +320,7 @@ final class DockerfileLexer implements Grammar
                 $pos += $blank;
                 if ($pos < $end && $code[$pos] === '#' && strcspn($code, "\n", $pos - $blank, $blank) < $blank) {
                     $run = strcspn($code, "\n", $pos, $end - $pos);
-                    $out->write(TokenKind::Comment, substr($code, $pos, $run));
+                    CommentScan::write($out, substr($code, $pos, $run));
                     $pos += $run;
                 }
                 continue;
@@ -442,7 +442,7 @@ final class DockerfileLexer implements Grammar
                 $out->write(TokenKind::Plain, substr($command, $start, $indent));
             }
             $text = strcspn($command, "\n", $start + $indent, $stop - $start - $indent);
-            $out->write(TokenKind::Comment, substr($command, $start + $indent, $text));
+            CommentScan::write($out, substr($command, $start + $indent, $text));
             if (($start + $indent + $text) < $stop) {
                 $out->write(TokenKind::Plain, "\n");
             }

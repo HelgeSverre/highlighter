@@ -353,7 +353,7 @@ final class MakefileLexer implements Grammar
                 continue;
             }
             if ($char === '#') {
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                CommentScan::write($out, substr($code, $pos, $end - $pos));
 
                 return $end;
             }

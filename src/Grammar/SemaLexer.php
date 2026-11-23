@@ -143,7 +143,7 @@ final class SemaLexer implements Grammar
             // Comments: `;` to the end of the line, and a shebang on the first line.
             if ($char === ';' || $pos === 0 && $char === '#' && $next === '!') {
                 $end = $pos + strcspn($code, "\n", $pos);
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                CommentScan::write($out, substr($code, $pos, $end - $pos));
                 $pos = $end;
                 continue;
             }
@@ -151,7 +151,7 @@ final class SemaLexer implements Grammar
             // Block comment `#| … |#`, which nests.
             if ($char === '#' && $next === '|') {
                 $end = self::blockCommentEnd($code, $pos, $len);
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                CommentScan::write($out, substr($code, $pos, $end - $pos));
                 $pos = $end;
                 continue;
             }

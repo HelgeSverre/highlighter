@@ -140,7 +140,7 @@ final class HaskellLexer implements Grammar
 
                 $end = $this->blockCommentEnd($code, $pos, $len);
                 $doc = ($code[$pos + 2] ?? '') === '|' || ($code[$pos + 2] ?? '') === ' ' && in_array($code[$pos + 3] ?? '', ['|', '^'], true);
-                $out->write($doc ? TokenKind::DocComment : TokenKind::Comment, substr($code, $pos, $end - $pos));
+                CommentScan::write($out, substr($code, $pos, $end - $pos), $doc ? TokenKind::DocComment : TokenKind::Comment);
                 $pos = $end;
 
                 continue;
@@ -215,7 +215,7 @@ final class HaskellLexer implements Grammar
                     $mark = $after + strspn($code, " \t", $after);
                     $doc = $mark > $after && ($code[$mark] ?? '') !== '' && ($code[$mark] === '|' || $code[$mark] === '^');
                     $end = $after + strcspn($code, "\r\n", $after);
-                    $out->write($doc ? TokenKind::DocComment : TokenKind::Comment, substr($code, $pos, $end - $pos));
+                    CommentScan::write($out, substr($code, $pos, $end - $pos), $doc ? TokenKind::DocComment : TokenKind::Comment);
                     $pos = $end;
 
                     continue;

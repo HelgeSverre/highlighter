@@ -92,7 +92,7 @@ final class NginxLexer implements Grammar
 
             if ($byte === '#') {
                 $end = $pos + strcspn($code, "\n", $pos);
-                $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                CommentScan::write($out, substr($code, $pos, $end - $pos));
                 $pos = $end;
                 continue;
             }

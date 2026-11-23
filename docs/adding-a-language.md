@@ -222,6 +222,8 @@ A lexer that embeds another language (a shell command, a script body, an HTTP bo
 
 4. **Error Handling**: Be lenient — partial or invalid code should still highlight. Don't throw on syntax errors.
 
+5. **Comments**: Write each whole comment with `CommentScan::write($out, $text, $kind, $dialect)` instead of `$out->write()`, so its markers and doc tags are marked the way every other grammar marks them; see [Comments](#comments-markers-and-doc-tags).
+
 ### Example: JSON Lexer
 
 The JSON lexer tracks whether we're expecting a property key (after `{` or `,` in an object) or a value:
@@ -324,6 +326,7 @@ The `GrammarConfig` constructor accepts these parameters:
 | `arrowParameters`        | `string`                     | The arrow of an arrow function, `=>` or `->`: `x => …`, `(a, b) => …` and `(a: T): R => …` name parameters                                                                                                                               | `''`                |
 | `lambdaKeywords`         | `list<string>`               | Keywords followed by parameters without brackets, up to a colon (Python `lambda a, b=1: …`)                                                                                                                                              | `[]`                |
 | `pipeParameters`         | `bool`                       | `\|a, b\|` names a block's or closure's parameters where a value can start (Ruby `do \|x\|`, Rust `\|acc, x\| acc + x`)?                                                                                                                 | `false`             |
+| `docTags`                | `string`                     | The tag convention of the doc comments, a `DocDialect` value: `phpdoc`, `jsdoc`, `javadoc`, `doxygen`, `yard`, `xmldoc`, `swift`, or `''` for none. See [Comments](#comments-markers-and-doc-tags)                                       | `''`                |
 
 ## TokenKind Reference
 
@@ -343,6 +346,8 @@ These are the semantic token types the highlighter recognizes:
 | `Number`             | Numeric literals                      | `hl-number`              |
 | `Comment`            | Comments                              | `hl-comment`             |
 | `DocComment`         | Documentation comments                | `hl-doc-comment`         |
+| `DocTag`             | A tag in a doc comment                | `hl-doc-tag`             |
+| `CommentMarker`      | A task marker in a comment            | `hl-comment-marker`      |
 | `Operator`           | Operators                             | `hl-operator`            |
 | `Punctuation`        | Punctuation                           | `hl-punctuation`         |
 | `Tag`                | HTML/XML tags                         | `hl-tag`                 |
@@ -394,6 +399,41 @@ Known limits, as inputs that read wrong:
 - An arrow function's list must start with a name, a pattern, a spread or its end, and close within 2 KB: `(/* id */ a) => a` is not read. A parenthesised branch of a conditional before an arrow on the same line reads as one: in `ok ? (a) : b => c`, `a` is a parameter.
 - A string or comment that holds a lone bracket confuses a list read with another grammar's quotes (a JavaScript regex `/[)]/` as a default value).
 - In Go, a function type's list of bare type names separated by commas is read as types only when no slot names its type: `func(T, U)` names none, `func(a, b int)` names `a` and `b`.
+
+## Comments: markers and doc tags
+
+Every grammar writes its comments through `CommentScan::write($out, $text, $kind, $dialect)` rather than as one run, once it has found where a comment ends. `$kind` is `TokenKind::Comment` or `TokenKind::DocComment`, and `$dialect` the language's `DocDialect`, or null. The scanner marks:
+
+- task markers in any comment: `TODO`, `FIXME`, `HACK`, `XXX`, `NOTE` and `BUG`, as a whole word in capitals, with a `(name)` and a colon when they follow it (`FIXME(alice):`), as `comment-marker`;
+- in a doc comment, the tags of the dialect as `doc-tag`, and where the dialect is regular enough the type after a tag as `type` and the name as `parameter` (or `variable` after PHPDoc `@var`, `property` after `@property`).
+
+A comment without a byte that could begin a marker or tag costs one `strcspn` and is written as one run; one with such bytes but nothing to mark is still one run. A hand-written lexer calls it wherever it would write a comment, and a lexer that embeds another language gets the embedded comments marked for free, since they go through that language's grammar: PHP in Blade, JavaScript in HTML and Vue, code in Markdown fences, PHP in a diff in line mode. In `KeywordGrammar` a language sets `docTags`; its doc comments are the `docComment` pair and the `lineDocComments`.
+
+| Dialect   | Languages                                    | Marks                                                                                                                                                                        |
+| --------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phpdoc`  | PHP                                          | `@param int\|null $id`, `@var`, `@property`, `@return static`, `@throws \RuntimeException`, `@template T`, `{@see Foo::bar()}`; `@psalm-` and `@phpstan-` tags read the same |
+| `jsdoc`   | JavaScript, TypeScript, JSX/TSX              | `@param {string} name`, `[name]`, `options.timeout`, `@returns {Promise<void>}`, `@typedef {Object} Point`, `@template T`, `{@link Foo}`; TSDoc's untyped `@param name` too  |
+| `javadoc` | Java, Kotlin, Scala, R (roxygen2 `#'` lines) | `@param name`, `@param <T>`, `@tparam A`, `@property name`, `@throws IOException`, `@see Files`, `{@link java.util.List#get}`                                                |
+| `doxygen` | C, C++ (`/** */`, `///`, `//!`)              | `\brief`, `@param`, `\param[in] a`, `\tparam T`, `\throws std::bad_alloc`                                                                                                    |
+| `yard`    | Ruby, in every comment                       | the YARD tags (`@param name [String]`, `@param [Integer] count`, `@return [Array<String>, nil]`, `@raise`, `@!attribute`); other `@words` stay text                          |
+| `xmldoc`  | C#, F# (`///`)                               | `<summary>`, `<param name="a">` with `a` a parameter, `<typeparam name="T">`, `<see cref="Foo"/>` with `Foo` a type                                                          |
+| `swift`   | Swift (`/** */`, `///`)                      | Swift Markup callouts in a list item: `- Parameter count:`, `- Returns:`, `- Throws:`, `- Note:`                                                                             |
+
+Markers apply in every language, comments embedded in other languages included. No language marks tags in a comment that is not a doc comment, except Ruby, where YARD reads any comment. Languages left without tags, and why:
+
+- Python, Elixir and GraphQL document with strings (docstrings, `@doc """…"""`, descriptions), which are not comments: neither markers nor tags are marked in them.
+- Go has no tag convention. Rust, Zig and Dart doc comments are Markdown; a code span or an intra-doc link `[Foo]` has no token kind, so they mark nothing. Neither do KDoc's `[Foo]` links.
+- Lua's LDoc and EmmyLua annotations (`---@param name type`) and SCSS's SassDoc (`/// @param {Number} $x`) are written in comments those grammars do not treat as doc comments; PowerShell's comment-based help (`.PARAMETER Name`) and Haskell's Haddock markup are not read.
+
+Known limits, as inputs that read wrong:
+
+- A block tag counts only first on its line, after indentation, the opener and the stars that lead its lines; an inline tag only right after `{`. In `/** see @param below */` and `/** Adds \p a to \p b */` nothing is a tag.
+- What follows a tag is read on its line and within 256 bytes. A PHPDoc type ends at a space outside brackets: `@param callable(int): void $cb` marks `callable(int)` as the type and no name. A JSDoc type in braces that closes on the next line is not read, nor is `employees[].name` past `employees`. `@method` signatures are not read.
+- Javadoc's `@return` takes no type, so `@return the value` marks the tag only; `@see "text"` and `@see <a href="…">` mark no type.
+- YARD's `@option opts [Type] :key` marks the tag only. Doxygen's Qt-style `/*! … */` is a plain block comment.
+- An XML documentation tag must be one of C#'s documentation tags and close on its line within 200 bytes: `List<T>` and a `<para>` split over two lines stay text.
+- Swift's `- Parameters:` list marks the callout, not the `- name:` items nested under it.
+- A marker's `(name)` must close on its line within 64 bytes: in `TODO(alice` only `TODO` is the marker. `todo:`, `Todo` and `TODOS` are not markers; PHPDoc's `@todo` is a tag.
 
 ## Testing Tips
 

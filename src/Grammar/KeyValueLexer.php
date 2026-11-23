@@ -874,7 +874,11 @@ final class KeyValueLexer implements Grammar
     {
         $run = strcspn($code, "\n", $pos);
         if ($run !== 0) {
-            $out->write($kind, substr($code, $pos, $run));
+            if ($kind === TokenKind::Comment) {
+                CommentScan::write($out, substr($code, $pos, $run));
+            } else {
+                $out->write($kind, substr($code, $pos, $run));
+            }
         }
 
         return $pos + $run;

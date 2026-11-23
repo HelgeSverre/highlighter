@@ -200,7 +200,7 @@ final class LatexLexer implements Grammar
             switch ($c) {
                 case '%':
                     $run = strcspn($code, "\r\n", $pos);
-                    $out->write(TokenKind::Comment, substr($code, $pos, $run));
+                    CommentScan::write($out, substr($code, $pos, $run));
                     $pos += $run;
                     break;
                 case '{':
@@ -455,7 +455,11 @@ final class LatexLexer implements Grammar
         $stop = strpos($code, '\\end{' . $name . '}', $pos);
         $stop = $stop === false ? strlen($code) : $stop;
         if ($stop > $pos) {
-            $out->write($name === 'comment' ? TokenKind::Comment : TokenKind::String, substr($code, $pos, $stop - $pos));
+            if ($name === 'comment') {
+                CommentScan::write($out, substr($code, $pos, $stop - $pos));
+            } else {
+                $out->write(TokenKind::String, substr($code, $pos, $stop - $pos));
+            }
         }
 
         return $stop;

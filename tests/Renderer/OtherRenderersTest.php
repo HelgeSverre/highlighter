@@ -71,6 +71,27 @@ test('every renderer carries a definition and a parameter in their own colours',
         ->toContain('{"kind":"parameter","text":"x"}');
 });
 
+test('every renderer carries a doc tag and a comment marker in their own styles', function () {
+    $runs = [
+        [K::DocComment,    '/** '],
+        [K::DocTag,        '@param'],
+        [K::DocComment,    ' */'],
+        [K::Plain,         ' '],
+        [K::Comment,       '// '],
+        [K::CommentMarker, 'TODO:'],
+    ];
+
+    // github-dark: a doc tag is the red of keywords, a marker the grey of comments in bold; both italic.
+    expect(render(new AnsiRenderer(Themes::githubDark()), $runs))
+        ->toBe("\e[38;2;139;148;158;3m/** \e[0m\e[38;2;255;123;114;3m@param\e[0m\e[38;2;139;148;158;3m */\e[0m \e[38;2;139;148;158;3m// \e[0m\e[38;2;139;148;158;1;3mTODO:\e[0m")
+        ->and(render(new FontRenderer(Themes::classic()), $runs))
+        ->toContain('<i><font color="#808080">@param</font></i>')
+        ->toContain('<i><b><font color="#008000">TODO:</font></b></i>')
+        ->and(render(new JsonRenderer(0), $runs))
+        ->toContain('{"kind":"doc-tag","text":"@param"}')
+        ->toContain('{"kind":"comment-marker","text":"TODO:"}');
+});
+
 test('ansi renderer: color is closed and reopened around newlines', function () {
     expect(render(new AnsiRenderer(Themes::githubDark()), [[K::String, "a\nb"]]))->toBe("\e[38;2;165;214;255ma\e[0m\n\e[38;2;165;214;255mb\e[0m");
 });

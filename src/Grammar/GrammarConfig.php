@@ -86,6 +86,7 @@ final readonly class GrammarConfig
         'arrowParameters' => '',
         'lambdaKeywords' => [],
         'pipeParameters' => false,
+        'docTags' => '',
     ];
 
     /** The shapes {@see $parameterNames} accepts. */
@@ -115,6 +116,9 @@ final readonly class GrammarConfig
      * @var array<string, true>
      */
     public array $softKeywordNames;
+
+    /** The dialect $docTags names, or null for none. */
+    public ?DocDialect $docDialect;
 
     /**
      * The sigils with their kinds resolved.
@@ -192,6 +196,7 @@ final readonly class GrammarConfig
      * @param string                     $parameterNames   how a definition's parameter list names its parameters, so they are told from their types and defaults: 'last' (the name that ends a slot's pattern: `a`, `a = 1`, `a: T`, `T a`), 'colon' (the name before the slot's colon: `x: i32`, `to point: Point`), 'first' (the slot's first name, before its type: Go `a, b int`), or '' for none. The list is the `(` after the name a $functionDeclarators keyword introduces, or directly after the keyword (`function (a)`, Go's receiver `func (s *S) Name(`)
      * @param string                     $arrowParameters  the arrow of an arrow function, '=>' or '->', whose parameters are parameters: `a => …`, `(a, b) => …`, `(a: T): R => …`; '' for none
      * @param list<string>               $lambdaKeywords   keywords followed by parameters without brackets, up to a colon (Python `lambda a, b=1: …`)
+     * @param string                     $docTags          the tag convention of the doc comments, a {@see DocDialect} value ('phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift'), or '' for none: its tags are doc tags, and the types and names after them types and parameters (`@param {string} name`)
      * @param bool                       $pipeParameters   `|a, b|` opens a block's or closure's parameters where a value can start: after `{`, `(`, `,`, `=`, `;`, `:`, `=>`, `do`, `move` or `return` (Ruby `do |x|`, Rust `|a, b| a + b`)
      */
     public function __construct(
@@ -260,6 +265,7 @@ final readonly class GrammarConfig
         public string $arrowParameters = self::DEFAULTS['arrowParameters'],
         public array $lambdaKeywords = self::DEFAULTS['lambdaKeywords'],
         public bool $pipeParameters = self::DEFAULTS['pipeParameters'],
+        public string $docTags = self::DEFAULTS['docTags'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -300,6 +306,10 @@ final readonly class GrammarConfig
         self::assertTokens('lambdaKeywords', $lambdaKeywords);
         if (! in_array($parameterNames, self::PARAMETER_SHAPES, true)) {
             throw InvalidGrammarConfigException::wrongType('parameterNames', "'last', 'colon', 'first' or ''");
+        }
+        $this->docDialect = $docTags === '' ? null : DocDialect::tryFrom($docTags);
+        if ($docTags !== '' && $this->docDialect === null) {
+            throw InvalidGrammarConfigException::wrongType('docTags', "'phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift' or ''");
         }
         if (! in_array($arrowParameters, ['', '=>', '->'], true)) {
             throw InvalidGrammarConfigException::wrongType('arrowParameters', "'=>', '->' or ''");

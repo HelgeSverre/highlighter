@@ -447,7 +447,7 @@ final class RegexLexer implements Grammar
         if ($c === '#') {
             $end = $k + strcspn($code, ')', $k, $to - $k);
             $end = min($end + 1, $to);
-            $out->write(TokenKind::Comment, substr($code, $j, $end - $j));
+            CommentScan::write($out, substr($code, $j, $end - $j));
 
             return $end;
         }

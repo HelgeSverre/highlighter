@@ -30,6 +30,12 @@ enum TokenKind: string
     case Number = 'number';
     case Comment = 'comment';
     case DocComment = 'doc-comment';
+
+    /** A tag in a doc comment: `@param`, `@return`, `{@link`, Doxygen `\brief`, C# `<summary>`. The type and name after it are {@see self::Type} and {@see self::Parameter}. */
+    case DocTag = 'doc-tag';
+
+    /** A task marker in a comment: `TODO`, `FIXME(alice):`, `HACK`, `XXX`, `NOTE`, `BUG`. */
+    case CommentMarker = 'comment-marker';
     case Operator = 'operator';
     case Punctuation = 'punctuation';
     case Tag = 'tag';
@@ -52,14 +58,17 @@ enum TokenKind: string
 
     /**
      * The kind whose style a theme without a style for this one uses: a definition
-     * looks like a call, a parameter like a variable. Null for the kinds that fall
-     * back to plain text.
+     * looks like a call, a parameter like a variable, a doc tag like the doc comment
+     * around it and a marker like a comment. Null for the kinds that fall back to
+     * plain text.
      */
     public function fallback(): ?self
     {
         return match ($this) {
             self::FunctionDefinition => self::Function,
             self::Parameter => self::Variable,
+            self::DocTag => self::DocComment,
+            self::CommentMarker => self::Comment,
             default => null,
         };
     }

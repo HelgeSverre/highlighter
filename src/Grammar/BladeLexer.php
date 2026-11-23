@@ -334,7 +334,7 @@ final class BladeLexer implements Grammar
         [$start, $end, $type] = $region;
 
         if ($type === self::COMMENT) {
-            $out->write(TokenKind::Comment, substr($code, $start, $end - $start));
+            CommentScan::write($out, substr($code, $start, $end - $start));
 
             return;
         }

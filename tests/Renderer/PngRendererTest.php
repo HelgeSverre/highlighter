@@ -186,3 +186,21 @@ test('a definition and a parameter are drawn in their own colours', function () 
         ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0xff, 0xa6, 0x57))
         ->toBeTrue();
 });
+
+test('a doc tag and a comment marker are drawn in their own colours', function () {
+    $png = render(new PngRenderer(Themes::githubLight(), (string) png_font(), null, new ImageOptions(fontSize: 20, padding: 0)), [
+        [K::DocTag,        'MM'],
+        [K::Plain,         "\n"],
+        [K::CommentMarker, 'MM'],
+    ]);
+    $image = imagecreatefromstring($png);
+    assert($image instanceof GdImage, 'the PNG decodes');
+    $width = imagesx($image);
+    $half = intdiv(imagesy($image), 2);
+
+    // github-light: a doc tag is #d73a49, a marker #6a737d.
+    expect(png_has_color($image, 0, 0, $width, $half, 0xd7, 0x3a, 0x49))
+        ->toBeTrue()
+        ->and(png_has_color($image, 0, $half, $width, imagesy($image), 0x6a, 0x73, 0x7d))
+        ->toBeTrue();
+});

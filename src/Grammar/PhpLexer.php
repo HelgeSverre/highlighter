@@ -7,6 +7,61 @@ namespace HelgeSverre\Highlighter\Grammar;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
+use function array_key_exists;
+use function array_shift;
+use function count;
+use function in_array;
+use function is_array;
+use function preg_match;
+use function preg_match_all;
+use function restore_error_handler;
+use function set_error_handler;
+use function str_contains;
+use function strcspn;
+use function strlen;
+use function strrchr;
+use function strspn;
+use function strtolower;
+use function substr;
+use function token_get_all;
+use function trim;
+
+use const T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG;
+use const T_ATTRIBUTE;
+use const T_CLOSE_TAG;
+use const T_COMMENT;
+use const T_CONSTANT_ENCAPSED_STRING;
+use const T_CURLY_OPEN;
+use const T_DNUMBER;
+use const T_DOC_COMMENT;
+use const T_DOLLAR_OPEN_CURLY_BRACES;
+use const T_DOUBLE_COLON;
+use const T_ENCAPSED_AND_WHITESPACE;
+use const T_END_HEREDOC;
+use const T_EXTENDS;
+use const T_FN;
+use const T_FUNCTION;
+use const T_IMPLEMENTS;
+use const T_INLINE_HTML;
+use const T_INSTANCEOF;
+use const T_LNUMBER;
+use const T_NAME_FULLY_QUALIFIED;
+use const T_NAME_QUALIFIED;
+use const T_NAME_RELATIVE;
+use const T_NEW;
+use const T_NS_SEPARATOR;
+use const T_NULLSAFE_OBJECT_OPERATOR;
+use const T_NUM_STRING;
+use const T_OBJECT_OPERATOR;
+use const T_OPEN_TAG;
+use const T_OPEN_TAG_WITH_ECHO;
+use const T_START_HEREDOC;
+use const T_STRING;
+use const T_STRING_VARNAME;
+use const T_USE;
+use const T_VARIABLE;
+use const T_WHITESPACE;
+
 /**
  * Highlights PHP using PHP's own lexer ({@see token_get_all()}) — where a correct
  * tokenizer already ships with the runtime, the modern move is to use it rather
@@ -27,6 +82,9 @@ final class PhpLexer implements Grammar
     private const int DEFINITION = -1;
 
     private const int PARAMETER = -2;
+
+    /** The tokens the loop writes itself, or not at all. */
+    private const array RARE = [T_COMMENT => true, T_DOC_COMMENT => true, T_ENCAPSED_AND_WHITESPACE => true];
 
     /** How many more tokens the reads of parameter lists may look at in this input. */
     private int $budget = 0;
@@ -66,8 +124,15 @@ final class PhpLexer implements Grammar
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
-                if ($token[1] === '') {
-                    continue; // the engine emits an empty string token inside "$a[ 1]"
+                // One test for the rare tokens: comments, and the empty string the engine emits inside "$a[ 1]".
+                if (array_key_exists($token[0], self::RARE)) {
+                    if ($token[0] !== T_ENCAPSED_AND_WHITESPACE) {
+                        CommentScan::write($out, $token[1], $token[0] === T_DOC_COMMENT ? TokenKind::DocComment : TokenKind::Comment, DocDialect::PhpDoc);
+                        continue;
+                    }
+                    if ($token[1] === '') {
+                        continue;
+                    }
                 }
                 // At `function`, the tokens of its name and list are marked ahead, in place.
                 $out->write($this->classifyToken($token[0], $token[1], $tokens, $i), $token[1]);
@@ -249,10 +314,10 @@ final class PhpLexer implements Grammar
      */
     private function classifyToken(int $id, string $text, array &$tokens, int $index): TokenKind
     {
+        // Imported, the token constants are resolved when this file is compiled,
+        // so the match is one table lookup rather than a comparison per arm.
         return match ($id) {
             T_WHITESPACE, T_INLINE_HTML => TokenKind::Plain,
-            T_COMMENT => TokenKind::Comment,
-            T_DOC_COMMENT => TokenKind::DocComment,
             T_VARIABLE, T_STRING_VARNAME => TokenKind::Variable, // incl. the name in "${name}"
             self::PARAMETER => TokenKind::Parameter,
             self::DEFINITION => TokenKind::FunctionDefinition,

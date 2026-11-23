@@ -105,6 +105,32 @@ test('the built-in themes colour definitions like calls and parameters apart fro
     'classic' => [Themes::classic(), '#808080', '#a52a2a'],
 ]);
 
+test('a doc tag falls back to the doc comment style and a marker to the comment style, before plain text', function () {
+    $theme = new Theme('tiny', [K::Comment->value => new Style('#0a0', italic: true), K::DocComment->value => new Style('#00a')], foreground: '#222');
+
+    expect($theme->style(K::DocTag))
+        ->toEqual(new Style('#00a'))
+        ->and($theme->style(K::CommentMarker))
+        ->toEqual(new Style('#0a0', italic: true))
+        ->and(new Theme('bare', [], foreground: '#222')->style(K::CommentMarker)->color)
+        ->toBe('#222');
+});
+
+test('the built-in themes colour doc tags like keywords and set markers in bold in the comment colour', function (Theme $theme, string $tag, string $marker) {
+    expect($theme->style(K::DocTag))
+        ->toEqual(new Style($tag, italic: true))
+        ->and($theme->style(K::CommentMarker))
+        ->toEqual(new Style($marker, bold: true, italic: true))
+        ->and($theme->style(K::CommentMarker)->color)
+        ->toBe($theme->style(K::Comment)->color);
+})->with([
+    // GitHub colours a doc tag the red of its keywords.
+    'github-dark' => [Themes::githubDark(), '#ff7b72', '#8b949e'],
+    'github-light' => [Themes::githubLight(), '#d73a49', '#6a737d'],
+    // classic, like Visual Studio, sets the tags of its green doc comments in grey.
+    'classic' => [Themes::classic(), '#808080', '#008000'],
+]);
+
 test('the plain style is the Plain entry when there is one, else the foreground', function () {
     expect(new Theme('t', [], foreground: '#123')->plain()->color)
         ->toBe('#123')
@@ -168,11 +194,11 @@ test('built-in themes resolve by name', function () {
 test('the stylesheet opens with the custom properties, then the block, scroll area, code and one rule per styled kind', function () {
     $css = explode("\n", Themes::classic()->css);
 
-    expect(array_slice($css, 0, 28))->toBe([
+    expect(array_slice($css, 0, 30))->toBe([
         ':where(.hl-block,.hl-inline){'
             . '--hl-block-background:#fffdf7;--hl-block-color:#000000;--hl-keyword-color:#0000ff;--hl-type-color:#800080;--hl-function-color:#808080;'
             . '--hl-function-definition-color:#808080;--hl-parameter-color:#a52a2a;--hl-variable-color:#a52a2a;--hl-string-color:#0000ff;--hl-string-escape-color:#000080;--hl-number-color:#a52a2a;--hl-comment-color:#008000;'
-            . '--hl-doc-comment-color:#008000;--hl-tag-color:#800080;--hl-attr-name-color:#0000ff;--hl-attr-value-color:#0000ff;'
+            . '--hl-doc-comment-color:#008000;--hl-doc-tag-color:#808080;--hl-comment-marker-color:#008000;--hl-tag-color:#800080;--hl-attr-name-color:#0000ff;--hl-attr-value-color:#0000ff;'
             . '--hl-property-color:#808080;--hl-constant-color:#a52a2a;--hl-annotation-color:#800080;--hl-inserted-color:#008000;--hl-deleted-color:#d00000;'
             . '--hl-diff-header-color:#666666;--hl-diff-path-color:#000000;--hl-diff-range-color:#800080;'
             . '--hl-bracket-1-color:#0431fa;--hl-bracket-2-color:#267f26;--hl-bracket-3-color:#7b3814;--hl-bracket-4-color:#a0007a;--hl-bracket-5-color:#00707a;'
@@ -213,6 +239,8 @@ test('the stylesheet opens with the custom properties, then the block, scroll ar
         '.hl-number{color:var(--hl-number-color,#a52a2a)}',
         '.hl-comment{color:var(--hl-comment-color,#008000);font-style:italic}',
         '.hl-doc-comment{color:var(--hl-doc-comment-color,#008000);font-style:italic}',
+        '.hl-doc-tag{color:var(--hl-doc-tag-color,#808080);font-style:italic}',
+        '.hl-comment-marker{color:var(--hl-comment-marker-color,#008000);font-weight:bold;font-style:italic}',
         '.hl-tag{color:var(--hl-tag-color,#800080)}',
         '.hl-attr-name{color:var(--hl-attr-name-color,#0000ff)}',
         '.hl-attr-value{color:var(--hl-attr-value-color,#0000ff)}',
@@ -328,12 +356,12 @@ test('a dual theme adds the dark palette in a media block, resetting weight and 
             "@media (prefers-color-scheme:dark){\n"
             . ':where(.hl-block,.hl-inline){--hl-block-background:#0d1117;--hl-block-color:#c9d1d9;--hl-keyword-color:#ff7b72;--hl-type-color:#ffa657;'
             . '--hl-function-color:#d2a8ff;--hl-function-definition-color:#d2a8ff;--hl-parameter-color:#ffa657;--hl-variable-color:#79c0ff;--hl-string-color:#a5d6ff;--hl-string-escape-color:#79c0ff;--hl-number-color:#79c0ff;'
-            . '--hl-comment-color:#8b949e;--hl-doc-comment-color:#8b949e;--hl-operator-color:#ff7b72;--hl-tag-color:#7ee787;--hl-attr-name-color:#79c0ff;'
+            . '--hl-comment-color:#8b949e;--hl-doc-comment-color:#8b949e;--hl-doc-tag-color:#ff7b72;--hl-comment-marker-color:#8b949e;--hl-operator-color:#ff7b72;--hl-tag-color:#7ee787;--hl-attr-name-color:#79c0ff;'
             . '--hl-attr-value-color:#a5d6ff;--hl-property-color:#79c0ff;--hl-constant-color:#79c0ff;--hl-annotation-color:#d2a8ff;'
             . '--hl-inserted-color:#7ee787;--hl-deleted-color:#ffa198;--hl-diff-header-color:#8b949e;--hl-diff-path-color:#e6edf3;--hl-diff-range-color:#d2a8ff;'
             . '--hl-bracket-1-color:#79c0ff;--hl-bracket-2-color:#56d364;--hl-bracket-3-color:#e3b341;--hl-bracket-4-color:#ffa198;--hl-bracket-5-color:#ff9bce;'
             . "--hl-bracket-6-color:#d2a8ff;--hl-bracket-unmatched-color:#f85149}\n"
-            // Comments are italic on both sides, so only the bold of keywords and definitions needs a reset.
+            // Comments are italic on both sides and markers bold, so only the bold of keywords and definitions needs a reset.
             . ".hl-keyword,.hl-function-definition{font-weight:normal}\n"
             . '}',
         );

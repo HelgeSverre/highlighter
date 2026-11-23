@@ -104,7 +104,7 @@ final class TwigLexer implements Grammar
             $this->scan($code),
             function (array $region, Renderer $out) use ($code): void {
                 if ($region[2] === self::COMMENT) {
-                    $out->write(TokenKind::Comment, substr($code, $region[0], $region[1] - $region[0]));
+                    CommentScan::write($out, substr($code, $region[0], $region[1] - $region[0]));
 
                     return;
                 }

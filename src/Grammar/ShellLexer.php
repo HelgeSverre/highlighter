@@ -192,6 +192,19 @@ final class ShellLexer implements Grammar
         $this->pos = $end;
     }
 
+    private function comment(int $end): void
+    {
+        $end = min($end, strlen($this->code));
+        if ($end <= $this->pos) {
+            return;
+        }
+
+        if ($this->out !== null) {
+            CommentScan::write($this->out, substr($this->code, $this->pos, $end - $this->pos));
+        }
+        $this->pos = $end;
+    }
+
     /** Open a construct. False when the nesting limit is reached: the caller carries on in the current one. */
     private function push(int $mode): bool
     {
@@ -260,7 +273,7 @@ final class ShellLexer implements Grammar
                     break; // `a#b`, `x=#`: an ordinary character inside a word
                 }
                 // Inside backticks the closing backtick ends the comment too.
-                $this->emit(TokenKind::Comment, $pos + strcspn($code, $this->mode === self::BACKTICK ? "\n`" : "\n", $pos));
+                $this->comment($pos + strcspn($code, $this->mode === self::BACKTICK ? "\n`" : "\n", $pos));
 
                 return;
 

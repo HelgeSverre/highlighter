@@ -296,3 +296,16 @@ test('a definition and a parameter are filled with their own colours', function 
         ->toMatch('/<tspan[^>]*fill="#d2a8ff"[^>]*>f<\/tspan>/')
         ->toMatch('/<tspan[^>]*fill="#ffa657"[^>]*>x<\/tspan>/');
 });
+
+test('a doc tag and a comment marker are filled and set in their own styles', function () {
+    $svg = render(new SvgRenderer(Themes::githubDark()), [
+        [K::DocComment,    '/** '],
+        [K::DocTag,        '@param'],
+        [K::DocComment,    ' */ // '],
+        [K::CommentMarker, 'TODO:'],
+    ]);
+
+    expect($svg)
+        ->toMatch('/<tspan[^>]*fill="#ff7b72" font-style="italic"[^>]*>@param<\/tspan>/')
+        ->toMatch('/<tspan[^>]*fill="#8b949e" font-weight="bold" font-style="italic"[^>]*>TODO:<\/tspan>/');
+});

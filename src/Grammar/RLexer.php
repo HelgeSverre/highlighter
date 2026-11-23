@@ -133,7 +133,12 @@ final class RLexer implements Grammar
 
             if ($b === '#') {
                 $end = $i + strcspn($code, "\n", $i);
-                $emit(($code[$i + 1] ?? '') === "'" ? TokenKind::DocComment : TokenKind::Comment, $i, $end);
+                if ($i > $plain) {
+                    $out->write(TokenKind::Plain, substr($code, $plain, $i - $plain));
+                }
+                // roxygen2: `#' @param x`.
+                CommentScan::write($out, substr($code, $i, $end - $i), ($code[$i + 1] ?? '') === "'" ? TokenKind::DocComment : TokenKind::Comment, DocDialect::Javadoc);
+                $plain = $end;
                 $i = $end;
 
                 continue;

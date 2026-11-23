@@ -326,7 +326,7 @@ final class ElixirLexer implements Grammar
 
         if ($byte === '#') {
             $end = $pos + strcspn($code, "\n", $pos);
-            $this->out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+            CommentScan::write($this->out, substr($code, $pos, $end - $pos));
             $this->pos = $end;
 
             return;

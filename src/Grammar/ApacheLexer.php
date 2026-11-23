@@ -318,7 +318,7 @@ final class ApacheLexer implements Grammar
     private function restOfLine(string $code, int $pos, Renderer $out): int
     {
         $run = strcspn($code, "\n", $pos);
-        $out->write(TokenKind::Comment, substr($code, $pos, $run));
+        CommentScan::write($out, substr($code, $pos, $run));
 
         return $pos + $run;
     }

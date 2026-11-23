@@ -92,34 +92,38 @@ Two modes decide which parts exist:
 
 Every token carries one kind. Its class is `hl-` and the kind, and its colour is the custom property `--hl-` and the kind and `-color`.
 
-| Kind                  | Marks                                                                                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `keyword`             | reserved words: `if`, `return`, `class`                                                                               |
-| `type`                | type names: `int`, `String`, a declared class                                                                         |
-| `function`            | a function or method where it is called: `add(1, 2)`, `items.map(…)`, and built-in functions                          |
-| `function-definition` | the name a function or method is given where it is defined: `add` in `function add(`, `def add`, `fn add`, `func add` |
-| `parameter`           | a name a definition's parameter list introduces, not its type or default: `a` in `fn add(a: i32 = 1)`                 |
-| `variable`            | variables: `$total`, `@items`; named and keyword arguments in a call                                                  |
-| `string`              | string literals                                                                                                       |
-| `string-escape`       | escape sequences inside strings: `\n`                                                                                 |
-| `number`              | numbers                                                                                                               |
-| `comment`             | comments                                                                                                              |
-| `doc-comment`         | documentation comments: `/** … */`, `///`                                                                             |
-| `operator`            | operators                                                                                                             |
-| `punctuation`         | brackets, commas, semicolons                                                                                          |
-| `tag`                 | markup tag names, CSS selectors                                                                                       |
-| `attr-name`           | markup attribute names                                                                                                |
-| `attr-value`          | markup attribute values                                                                                               |
-| `property`            | members, fields and keys: `point.x`, `{ x: 0 }`                                                                       |
-| `constant`            | constants: `true`, `null`, `MAX_SIZE`                                                                                 |
-| `annotation`          | decorators, attributes, labels: `@Override`, `#[derive]`                                                              |
-| `inserted`            | added lines of a diff                                                                                                 |
-| `deleted`             | removed lines of a diff                                                                                               |
-| `diff-header`         | a diff's file header text other than the path                                                                         |
-| `diff-path`           | the path in a diff's file header                                                                                      |
-| `diff-range`          | the line ranges of a hunk header                                                                                      |
+| Kind                  | Marks                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `keyword`             | reserved words: `if`, `return`, `class`                                                                                  |
+| `type`                | type names: `int`, `String`, a declared class                                                                            |
+| `function`            | a function or method where it is called: `add(1, 2)`, `items.map(…)`, and built-in functions                             |
+| `function-definition` | the name a function or method is given where it is defined: `add` in `function add(`, `def add`, `fn add`, `func add`    |
+| `parameter`           | a name a definition's parameter list introduces, not its type or default: `a` in `fn add(a: i32 = 1)`                    |
+| `variable`            | variables: `$total`, `@items`; named and keyword arguments in a call                                                     |
+| `string`              | string literals                                                                                                          |
+| `string-escape`       | escape sequences inside strings: `\n`                                                                                    |
+| `number`              | numbers                                                                                                                  |
+| `comment`             | comments                                                                                                                 |
+| `doc-comment`         | documentation comments: `/** … */`, `///`                                                                                |
+| `doc-tag`             | a tag in a doc comment: `@param`, `{@link`, `\brief`, `<summary>`; the type and name after it are `type` and `parameter` |
+| `comment-marker`      | a task marker in a comment: `TODO`, `FIXME(alice):`, `HACK`, `XXX`, `NOTE`, `BUG`                                        |
+| `operator`            | operators                                                                                                                |
+| `punctuation`         | brackets, commas, semicolons                                                                                             |
+| `tag`                 | markup tag names, CSS selectors                                                                                          |
+| `attr-name`           | markup attribute names                                                                                                   |
+| `attr-value`          | markup attribute values                                                                                                  |
+| `property`            | members, fields and keys: `point.x`, `{ x: 0 }`                                                                          |
+| `constant`            | constants: `true`, `null`, `MAX_SIZE`                                                                                    |
+| `annotation`          | decorators, attributes, labels: `@Override`, `#[derive]`                                                                 |
+| `inserted`            | added lines of a diff                                                                                                    |
+| `deleted`             | removed lines of a diff                                                                                                  |
+| `diff-header`         | a diff's file header text other than the path                                                                            |
+| `diff-path`           | the path in a diff's file header                                                                                         |
+| `diff-range`          | the line ranges of a hunk header                                                                                         |
 
 A definition and a call are separate kinds so a theme can tell them apart; the built-in GitHub themes colour both the same purple, as GitHub does, and `classic` sets a definition in bold. Parameters are orange in the GitHub themes and the colour of variables in `classic`. A theme that gives no style to `function-definition` uses its `function` style, and one with no `parameter` style uses its `variable` style. Which languages mark definitions and parameters, and how far, is listed in [Adding a language](adding-a-language.md#definitions-and-parameters).
+
+Inside comments, the GitHub themes colour a doc tag the colour of their keywords, as GitHub does, and `classic` sets it in grey, as Visual Studio does; all three keep it italic like the comment around it. A marker keeps the comment's colour and is set in bold. A theme that gives no style to `doc-tag` uses its `doc-comment` style, and one with no `comment-marker` style its `comment` style. Which languages mark which tags is listed in [Adding a language](adding-a-language.md#comments-markers-and-doc-tags).
 
 ## Options that create each part
 

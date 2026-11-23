@@ -7,6 +7,39 @@ namespace HelgeSverre\Highlighter\Grammar;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
+use function array_column;
+use function array_key_exists;
+use function array_map;
+use function array_slice;
+use function count_chars;
+use function implode;
+use function in_array;
+use function max;
+use function min;
+use function preg_match;
+use function preg_match_all;
+use function preg_quote;
+use function preg_split;
+use function rtrim;
+use function sort;
+use function str_contains;
+use function str_ends_with;
+use function str_repeat;
+use function str_split;
+use function strcspn;
+use function stripos;
+use function strlen;
+use function strpos;
+use function strrpos;
+use function strspn;
+use function strtolower;
+use function strtoupper;
+use function substr;
+use function substr_compare;
+use function substr_count;
+
+use const PHP_INT_MAX;
+
 /**
  * The generic, config-driven scanner. One instance highlights any language a
  * {@see GrammarConfig} can describe.
@@ -869,7 +902,7 @@ final class KeywordGrammar implements Grammar
             // `////` is a plain comment, though it starts with the doc opener `///`.
             $isDoc =
                 $cfg->lineDocComments !== [] && in_array($token, $cfg->lineDocComments, true) && ! (str_ends_with($token, '/') && ($code[$pos + strlen($token)] ?? '') === '/');
-            $out->write($isDoc ? TokenKind::DocComment : TokenKind::Comment, substr($code, $pos, $end - $pos));
+            CommentScan::write($out, substr($code, $pos, $end - $pos), $isDoc ? TokenKind::DocComment : TokenKind::Comment, $cfg->docDialect);
 
             return $end;
         }
@@ -1786,7 +1819,11 @@ final class KeywordGrammar implements Grammar
     private function consumeComment(string $code, int $pos, int $len, string $open, string $close, TokenKind $kind, Renderer $out): int
     {
         if (! $this->config->nestedComments) {
-            return $this->consumeDelimited($code, $pos, $len, strlen($open), $close, '', $kind, $out);
+            $closeAt = strpos($code, $close, $pos + strlen($open));
+            $end = $closeAt === false ? $len : $closeAt + strlen($close);
+            CommentScan::write($out, substr($code, $pos, $end - $pos), $kind, $this->config->docDialect);
+
+            return $end;
         }
 
         $nested = substr($open, 0, 2); // `/**` nests as `/*`
@@ -1812,7 +1849,7 @@ final class KeywordGrammar implements Grammar
             $i = $closesAt + strlen($close);
             $end = $depth === 0 ? $i : $len;
         }
-        $out->write($kind, substr($code, $pos, $end - $pos));
+        CommentScan::write($out, substr($code, $pos, $end - $pos), $kind, $this->config->docDialect);
 
         return $end;
     }

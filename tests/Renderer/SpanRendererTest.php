@@ -351,3 +351,23 @@ test('a definition and a parameter get their own classes, which the stylesheet s
         ->toContain('.hl-function-definition{color:var(--hl-function-definition-color,#d2a8ff)}')
         ->toContain('.hl-parameter{color:var(--hl-parameter-color,#ffa657)}');
 });
+
+test('a doc tag and a comment marker get their own classes, which the stylesheet styles', function () {
+    $theme = Themes::githubDark();
+    $html = render(new SpanRenderer($theme), [
+        [K::DocComment,    '/** '],
+        [K::DocTag,        '@param'],
+        [K::DocComment,    ' */'],
+        [K::Plain,         ' '],
+        [K::Comment,       '// '],
+        [K::CommentMarker, 'TODO:'],
+    ]);
+
+    expect($html)
+        ->toBe(
+            '<span class="hl-doc-comment">/** </span><span class="hl-doc-tag">@param</span><span class="hl-doc-comment"> */</span> <span class="hl-comment">// </span><span class="hl-comment-marker">TODO:</span>',
+        )
+        ->and($theme->css)
+        ->toContain('.hl-doc-tag{color:var(--hl-doc-tag-color,#ff7b72);font-style:italic}')
+        ->toContain('.hl-comment-marker{color:var(--hl-comment-marker-color,#8b949e);font-weight:bold;font-style:italic}');
+});

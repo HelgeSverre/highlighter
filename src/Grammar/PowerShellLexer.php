@@ -268,7 +268,7 @@ final class PowerShellLexer implements Grammar
             if ($c === '#') {
                 if ($pos === 0 || str_contains(" \t\r\n;(){}|,=", $code[$pos - 1])) {
                     $end = $pos + strcspn($code, "\n", $pos);
-                    $this->emit(TokenKind::Comment, $pos, $end);
+                    $this->comment($pos, $end);
                     $pos = $end;
                     continue;
                 }
@@ -279,7 +279,7 @@ final class PowerShellLexer implements Grammar
             if ($c === '<' && ($code[$pos + 1] ?? '') === '#') {
                 $close = strpos($code, '#>', $pos + 2);
                 $end = $close === false ? $len : $close + 2;
-                $this->emit(TokenKind::Comment, $pos, $end);
+                $this->comment($pos, $end);
                 $pos = $end;
                 continue;
             }
@@ -450,8 +450,8 @@ final class PowerShellLexer implements Grammar
             if ($c === '-') {
                 $next = $code[$pos + 1] ?? '';
                 $prev = $pos > 0 ? $code[$pos - 1] : ' ';
-                if (ctype_alpha($next) && str_contains(" \t\r\n(,;{|=!&", $prev)) {
-                    preg_match(self::PARAMETER, $code, $m, 0, $pos);
+                // The pattern decides what a letter is: ctype_alpha() follows the locale, which may call a byte of a UTF-8 character one.
+                if (str_contains(" \t\r\n(,;{|=!&", $prev) && preg_match(self::PARAMETER, $code, $m, 0, $pos) === 1) {
                     $this->emit(TokenKind::Operator, $pos, $pos + strlen($m[0]));
                     $pos += strlen($m[0]);
                     continue;
@@ -769,6 +769,17 @@ final class PowerShellLexer implements Grammar
             $this->out->write(TokenKind::Plain, substr($this->code, $this->from, $upTo - $this->from));
             $this->from = $upTo;
         }
+    }
+
+    private function comment(int $start, int $end): void
+    {
+        if ($end <= $start) {
+            return;
+        }
+
+        $this->flushPlain($start);
+        CommentScan::write($this->out, substr($this->code, $start, $end - $start));
+        $this->from = $end;
     }
 
     private function emit(TokenKind $kind, int $start, int $end): void

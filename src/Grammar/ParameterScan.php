@@ -6,6 +6,20 @@ namespace HelgeSverre\Highlighter\Grammar;
 
 use HelgeSverre\Highlighter\TokenKind;
 
+use function count_chars;
+use function implode;
+use function in_array;
+use function min;
+use function sort;
+use function str_contains;
+use function strcspn;
+use function strlen;
+use function strpos;
+use function strspn;
+use function strtolower;
+use function substr;
+use function substr_compare;
+
 /**
  * Reads a parameter list ahead of the {@see KeywordGrammar} scan, once, and says
  * where its parameters start: the scan then needs one comparison per name.

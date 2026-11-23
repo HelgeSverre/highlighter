@@ -250,14 +250,14 @@ final class JsonLexer implements Grammar
                 $next = $code[$pos + 1] ?? '';
                 if ($next === '/') {
                     $end = $pos + 2 + strcspn($code, "\r\n", $pos + 2);
-                    $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                    CommentScan::write($out, substr($code, $pos, $end - $pos));
                     $pos = $end;
                     continue;
                 }
                 if ($next === '*') {
                     $close = strpos($code, '*/', $pos + 2);
                     $end = $close === false ? $len : $close + 2;
-                    $out->write(TokenKind::Comment, substr($code, $pos, $end - $pos));
+                    CommentScan::write($out, substr($code, $pos, $end - $pos));
                     $pos = $end;
                     continue;
                 }
