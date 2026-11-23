@@ -87,6 +87,12 @@ final class KeywordGrammar implements Grammar
 
     private int $jsxDepth = 0;
 
+    /** How many strings holding code may be recorded one inside another's interpolation ({@see RunRecorder::nested()}); past that a string is a string. */
+    private const int MAX_RECORDING = 2;
+
+    /** How far past its `(` an arrow function's arrow may stand: as far as {@see ParameterScan} reads a list. */
+    private const int MAX_ARROW_REACH = 2048;
+
     /** A heredoc opener: group 1 the `-` or `~`, group 2 the quote, group 3 the identifier. */
     private const string HEREDOC = '/<<([~-]?)(["\'`]?)([A-Za-z_][A-Za-z0-9_]*)\2/';
 
@@ -225,6 +231,8 @@ final class KeywordGrammar implements Grammar
         $lineEnd = -1;
         // A heredoc opener found no line break at or after this offset; don't search again.
         $noLineBreakFrom = $len + 1;
+        // The line breaks the last language comment looked for ({@see lineBreak()}).
+        $lineBreaks = [];
         $sigilKinds = $cfg->sigilKinds;
         // Where a declared function's name is expected, and where the last keyword other than `case` ended.
         $functionAt = -1;
@@ -257,7 +265,8 @@ final class KeywordGrammar implements Grammar
         // a sorted queue of where parameters start, and its head, which one test per name checks.
         // $listAt is where a definition's `(` is expected, $receiverAt where one comes before
         // the name (`func (s *S) Name(`). An arrow function's parameters come before the next
-        // arrow, with no `;` between, so a parenthesis is read only then.
+        // arrow, with no `;` between but in a type's braces (`({ a }: { a: T; }) =>`), so a
+        // parenthesis is read only then.
         $arrow = $cfg->arrowParameters;
         $arrows = $arrow !== '';
         $arrowParen = $arrows ? '(' : '';
@@ -294,7 +303,7 @@ final class KeywordGrammar implements Grammar
             if (! str_contains($wordOnly, $char)) {
                 if (str_contains($punctuationOnly, $char)) {
                     if ($pos === $listAt || $char === $arrowParen) {
-                        $reader ??= $this->parameterScan($len);
+                        $reader ??= $this->parameterScan();
                         $found = null;
                         if ($pos === $listAt) {
                             $found = $reader->read($code, $pos, '(', $cfg->parameterNames);
@@ -310,9 +319,9 @@ final class KeywordGrammar implements Grammar
                             }
                             // A list starts with a name, a pattern, a spread or its end: not `(<div>`, `("a")`, `(-1)`, `((`.
                             if (
-                                $nextArrow < $nextSemicolon
+                                ($nextArrow < $nextSemicolon || self::braceBefore($code, $pos, $nextSemicolon, $nextArrow))
                                 && str_contains($listStarts, $code[$pos + 1 + strspn($code, " \t\n", $pos + 1)] ?? ' ')
-                                && $this->valueMayStart($code, $pos, $lastWordAt, self::ARROW_KEYWORDS)
+                                && ($this->valueMayStart($code, $pos, $lastWordAt, self::ARROW_KEYWORDS) || $this->genericArrow($code, $pos))
                             ) {
                                 $found = $reader->read($code, $pos, '(', 'last', $arrow);
                             }
@@ -327,7 +336,7 @@ final class KeywordGrammar implements Grammar
                 }
 
                 if ($special !== '' && str_contains($special, $char)) {
-                    $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $out, $tag);
+                    $end = $this->consumeSpecial($code, $pos, $len, $keywordEnd, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $out, $tag, $lineBreaks);
                     if ($end !== $pos) {
                         $pos = $end;
                         continue;
@@ -483,7 +492,7 @@ final class KeywordGrammar implements Grammar
                     }
                     // `lambda a, b=1: …`: the parameters run to the colon.
                     if ($role === false) {
-                        $reader ??= $this->parameterScan($len);
+                        $reader ??= $this->parameterScan();
                         $found = $reader->read($code, $pos, 'L', 'last');
                         if ($found !== null && $found !== []) {
                             $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
@@ -585,7 +594,7 @@ final class KeywordGrammar implements Grammar
                 }
                 // `{ |a, b| … }`, `.map(|x| x + 1)`: a block's parameters, where a value can start.
                 if ($pipes && $char === '|' && $opLen === 1 && $this->valueMayStart($code, $pos, $lastWordAt, self::PIPE_KEYWORDS, '({,=;:')) {
-                    $reader ??= $this->parameterScan($len);
+                    $reader ??= $this->parameterScan();
                     $found = $reader->read($code, $pos, '|', 'last');
                     if ($found !== null && $found !== []) {
                         $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
@@ -742,7 +751,7 @@ final class KeywordGrammar implements Grammar
         return -1;
     }
 
-    private function parameterScan(int $length): ParameterScan
+    private function parameterScan(): ParameterScan
     {
         $cfg = $this->config;
         $quotes = $cfg->stringDelimiters;
@@ -755,7 +764,6 @@ final class KeywordGrammar implements Grammar
         }
 
         return new ParameterScan(
-            $length,
             $this->identChars,
             $this->identStart,
             $cfg->lookup,
@@ -809,6 +817,21 @@ final class KeywordGrammar implements Grammar
         return $found[0];
     }
 
+    /**
+     * Whether a `{` or `[` opens between the `(` at $open and the `;` at $semicolon,
+     * near the `(`, with the arrow at $arrow close enough for one list to reach it:
+     * the `;` may then stand in a type (`({ a }: { a: string; b: number }) => a`).
+     */
+    private static function braceBefore(string $code, int $open, int $semicolon, int $arrow): bool
+    {
+        if (($arrow - $open) > self::MAX_ARROW_REACH) {
+            return false;
+        }
+        $reach = min($semicolon - $open, 256);
+
+        return strcspn($code, '{[', $open, $reach) < $reach;
+    }
+
     /** The offset of $needle at or after $from, or PHP_INT_MAX when there is none. */
     private static function offsetOf(string $code, string $needle, int $from): int
     {
@@ -841,6 +864,53 @@ final class KeywordGrammar implements Grammar
     }
 
     /**
+     * Whether the `(` at $open follows the type parameters of a generic arrow function
+     * where a value may start: `<T,>(x: T) => x`, `<T extends object>(…)`, `async <T>(…)`.
+     * The `<` is looked for on the line and within a few hundred bytes back, and a
+     * comparison has a value before its `<`: `a < b > (c) => d` is none.
+     */
+    private function genericArrow(string $code, int $open): bool
+    {
+        $close = $this->previousSignificant($code, $open);
+        if ($close < 1 || $code[$close] !== '>' || str_contains('=-', $code[$close - 1])) {
+            return false;
+        }
+        $depth = 0;
+        $limit = max(0, $close - 256);
+        for ($i = $close; $i >= $limit; $i--) {
+            $byte = $code[$i];
+            if ($byte === '>') {
+                $depth += $i > 0 && str_contains('=-', $code[$i - 1]) ? 0 : 1;
+            } elseif ($byte === '<') {
+                $depth--;
+                if ($depth === 0) {
+                    return (
+                        str_contains($this->identStart, $code[$i + 1 + strspn($code, " \t", $i + 1)] ?? ' ')
+                        && $this->valueMayStart($code, $i, $this->wordBefore($code, $i), self::ARROW_KEYWORDS)
+                    );
+                }
+            } elseif ($byte === "\n" || $byte === ';') {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /** Where the word that ends before $pos, past spaces, begins (64 bytes of it at most); $pos when none ends there. */
+    private function wordBefore(string $code, int $pos): int
+    {
+        $end = $this->previousSignificant($code, $pos) + 1;
+        $begin = $end;
+        $limit = max(0, $end - 64);
+        while ($begin > $limit && str_contains($this->identChars, $code[$begin - 1])) {
+            $begin--;
+        }
+
+        return $begin < $end ? $begin : $pos;
+    }
+
+    /**
      * Whether the name at $start is the one parameter of an arrow function: `x => x * 2`,
      * `async x => …`, `a => b => …`. Not after another name: C#'s `int Total => …` and Scala's `case x =>`.
      */
@@ -866,6 +936,7 @@ final class KeywordGrammar implements Grammar
      * marked as code ({@see tagged()}); a comment here may mark the next one.
      *
      * @param array{Grammar, int, int}|null $tag
+     * @param array<int, array{int, int}>   $lineBreaks
      */
     private function consumeSpecial(
         string $code,
@@ -877,6 +948,7 @@ final class KeywordGrammar implements Grammar
         int &$noLineBreakFrom,
         Renderer $out,
         ?array &$tag,
+        array &$lineBreaks,
     ): int {
         $cfg = $this->config;
 
@@ -936,7 +1008,7 @@ final class KeywordGrammar implements Grammar
                 $cfg->lineDocComments !== [] && in_array($token, $cfg->lineDocComments, true) && ! (str_ends_with($token, '/') && ($code[$pos + strlen($token)] ?? '') === '/');
             CommentScan::write($out, substr($code, $pos, $end - $pos), $isDoc ? TokenKind::DocComment : TokenKind::Comment, $cfg->docDialect);
             if ($cfg->languageComments && $this->languages !== null) {
-                $tag = $this->commentTag($code, $pos + strlen($token), $end, $end) ?? $tag;
+                $tag = $this->commentTag($code, $pos + strlen($token), $end, $end, $lineBreaks) ?? $tag;
             }
 
             return $end;
@@ -959,7 +1031,7 @@ final class KeywordGrammar implements Grammar
             $end = $this->consumeComment($code, $pos, $len, $open, $close, TokenKind::Comment, $out);
             // `/* language=SQL */` before a string.
             if ($cfg->languageComments && $this->languages !== null && substr_compare($code, $close, $end - strlen($close), strlen($close)) === 0) {
-                $tag = $this->commentTag($code, $pos + strlen($open), $end - strlen($close), $end) ?? $tag;
+                $tag = $this->commentTag($code, $pos + strlen($open), $end - strlen($close), $end, $lineBreaks) ?? $tag;
             }
 
             return $end;
@@ -1080,9 +1152,27 @@ final class KeywordGrammar implements Grammar
         bool $closeAtRunEnd = false,
         bool $doubledEscapes = false,
     ): int {
+        if (RunRecorder::nested() >= self::MAX_RECORDING) {
+            return $this->consumeQuoted($code, $pos, $len, $openLen, $close, $escape, $singleLine, $interpolate, $out, $closeAtRunEnd, $doubledEscapes);
+        }
         $recorder = new RunRecorder();
         $spans = [];
-        $end = $this->consumeQuoted($code, $pos, $len, $openLen, $close, $escape, $singleLine, $interpolate, $recorder, $closeAtRunEnd, $doubledEscapes, $spans);
+        $end = RunRecorder::nest(function () use (
+            $code,
+            $pos,
+            $len,
+            $openLen,
+            $close,
+            $escape,
+            $singleLine,
+            $interpolate,
+            $recorder,
+            $closeAtRunEnd,
+            $doubledEscapes,
+            &$spans,
+        ): int {
+            return $this->consumeQuoted($code, $pos, $len, $openLen, $close, $escape, $singleLine, $interpolate, $recorder, $closeAtRunEnd, $doubledEscapes, $spans);
+        });
         $from = min($pos + $openLen, $end);
         $to = $end;
         $closeLen = strlen($close);
@@ -1192,7 +1282,9 @@ final class KeywordGrammar implements Grammar
     }
 
     /**
-     * Where the `(` at $open opens a call of one of the regex calls: a tag for a string directly after it.
+     * Where the `(` at $open opens a call of one of the regex calls, also through a
+     * path in front of it (`regex::Regex::new`): a tag for a string that is the first
+     * thing after the `(`, past spaces and line breaks (`re.compile(⏎    r"…")`).
      *
      * @return array{Grammar, int, int}|null
      */
@@ -1203,21 +1295,39 @@ final class KeywordGrammar implements Grammar
         while ($begin > $limit && str_contains($this->identChars . '.:', $code[$begin - 1])) {
             $begin--;
         }
-        if ($begin === $open || ! in_array(substr($code, $begin, $open - $begin), $this->config->regexCalls, true)) {
+        if ($begin === $open || ! $this->isRegexCall(substr($code, $begin, $open - $begin))) {
             return null;
         }
         $grammar = EmbeddedCode::grammar($this->languages, 'regex');
+        $at = $open + 1 + strspn($code, " \t\r\n", $open + 1);
 
-        return $grammar === null ? null : [$grammar, $open + 1, $open + 1];
+        return $grammar === null ? null : [$grammar, $at, $at];
+    }
+
+    /** Whether $name is one of the regex calls, or ends in one after a `.` or `::` of its path. */
+    private function isRegexCall(string $name): bool
+    {
+        foreach ($this->config->regexCalls as $call) {
+            if ($name === $call) {
+                return true;
+            }
+            $before = strlen($name) - strlen($call) - 1;
+            if ($before > 0 && str_ends_with($name, $call) && ($name[$before] === '.' || $name[$before] === ':' && $name[$before - 1] === ':')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * The tag a comment reading `language=ID`, whose text is `$code[$from, $to)` and
      * which ends at $end, puts on the first string that opens on its line or the next.
      *
+     * @param array<int, array{int, int}> $lineBreaks
      * @return array{Grammar, int, int}|null
      */
-    private function commentTag(string $code, int $from, int $to, int $end): ?array
+    private function commentTag(string $code, int $from, int $to, int $end, array &$lineBreaks): ?array
     {
         $from += strspn($code, " \t*", $from, max(0, $to - $from));
         $length = $to - $from;
@@ -1229,10 +1339,31 @@ final class KeywordGrammar implements Grammar
         if ($grammar === null) {
             return null;
         }
-        $line = strpos($code, "\n", $end);
-        $next = $line === false ? false : strpos($code, "\n", $line + 1);
+        $length = strlen($code);
+        $line = self::lineBreak($code, $end, $lineBreaks, 0);
 
-        return [$grammar, $end, $next === false ? strlen($code) : $next];
+        return [$grammar, $end, $line < $length ? self::lineBreak($code, $line + 1, $lineBreaks, 1) : $length];
+    }
+
+    /**
+     * The offset of the first line break at or after $from, or the input's length
+     * when there is none. $memo keeps each caller's last answer as [from, at]: a
+     * query between the two has the same answer, so many queries on one long line
+     * search it once, not each to its end.
+     *
+     * @param array<int, array{int, int}> $memo
+     */
+    private static function lineBreak(string $code, int $from, array &$memo, int $caller): int
+    {
+        [$known, $at] = $memo[$caller] ?? [PHP_INT_MAX, -1];
+        if ($from >= $known && $from <= $at) {
+            return $at;
+        }
+        $found = strpos($code, "\n", $from);
+        $at = $found === false ? strlen($code) : $found;
+        $memo[$caller] = [$from, $at];
+
+        return $at;
     }
 
     /**
@@ -1955,6 +2086,7 @@ final class KeywordGrammar implements Grammar
         $noRegexBefore = 0;
         $noAttributeBefore = 0;
         $noLineBreakFrom = $len + 1;
+        $lineBreaks = [];
         $i = 0;
         while ($i < $last) {
             $i += strcspn($code, $this->special, $i);
@@ -1962,7 +2094,7 @@ final class KeywordGrammar implements Grammar
                 break;
             }
             $tag = null;
-            $end = $this->consumeSpecial($code, $i, $len, -1, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $sink, $tag);
+            $end = $this->consumeSpecial($code, $i, $len, -1, $noRegexBefore, $noAttributeBefore, $noLineBreakFrom, $sink, $tag, $lineBreaks);
             while (array_key_exists($next, $offsets) && $offsets[$next] <= $i) {
                 $next++;
             }
@@ -2152,7 +2284,7 @@ final class KeywordGrammar implements Grammar
             $closed = preg_match('/^[ \t]*' . $id . '[ \t]*\r?$/m', $code, $terminator, PREG_OFFSET_CAPTURE, $from + 1) === 1;
             $end = $closed ? $terminator[0][1] + strlen(rtrim($terminator[0][0], "\r")) : $len;
             // `<<~SQL`: the body is SQL, the terminator line a string.
-            $grammar = EmbeddedCode::grammar($this->languages, $id);
+            $grammar = RunRecorder::nested() < self::MAX_RECORDING ? EmbeddedCode::grammar($this->languages, $id) : null;
             if ($grammar !== null) {
                 $this->embedHeredoc($grammar, $code, $from, $closed ? $terminator[0][1] : $len, $end, $quote !== "'", $out);
                 $from = $end;
@@ -2193,7 +2325,9 @@ final class KeywordGrammar implements Grammar
         if ($interpolate && $this->config->interpolation !== null && $content !== '') {
             $recorder = new RunRecorder();
             $spans = [];
-            $this->consumeQuoted($content, 0, strlen($content), 0, '', $this->config->escape, false, true, $recorder, holes: $spans);
+            RunRecorder::nest(function () use ($content, $recorder, &$spans): int {
+                return $this->consumeQuoted($content, 0, strlen($content), 0, '', $this->config->escape, false, true, $recorder, holes: $spans);
+            });
             $holes = $recorder->holes(0, $spans);
         }
         EmbeddedCode::write($grammar, $content, 0, strlen($content), $out, $holes);

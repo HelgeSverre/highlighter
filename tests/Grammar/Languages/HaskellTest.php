@@ -235,7 +235,7 @@ test('equations and lambdas bind parameters', function (string $code, string $ex
     ],
     'as, lazy and bang patterns, a wildcard and a tuple' => [
         'f all@(x:_) !y ~(a, b) = x',
-        'function-definition:f | parameter:all | operator:@ | punctuation:( | parameter:x | operator:: | parameter:_ | punctuation:) | operator:! | parameter:y | operator:~ | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:=',
+        'function-definition:f | parameter:all | operator:@ | punctuation:( | parameter:x | operator:: | punctuation:) | operator:! | parameter:y | operator:~ | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | operator:=',
     ],
     'a record pattern binds its field values' => [
         'name P{pname = n} = n',
@@ -275,7 +275,7 @@ test('equations and lambdas bind parameters', function (string $code, string $ex
     ],
     'a lambda may take patterns' => [
         'foldr (\\(a, _) acc -> a) 0',
-        'punctuation:( | operator:\\ | punctuation:( | parameter:a | punctuation:, | parameter:_ | punctuation:) | parameter:acc | operator:-> | punctuation:) | number:0',
+        'punctuation:( | operator:\\ | punctuation:( | parameter:a | punctuation:, | punctuation:) | parameter:acc | operator:-> | punctuation:) | number:0',
     ],
     'a lambda case has no parameters' => [
         '\\case Just x -> x',
@@ -416,6 +416,9 @@ test('adversarial input scales linearly', function (string $unit) {
     'close parentheses' => [')'],
     'open braces' => ['{'],
     'operator signatures that never match' => ["(<+>)\n"],
+    'operator signatures with no line break' => ['(<+>) '],
+    'name lists with no line break' => ['a, b, c '],
+    'string gaps with no line break' => ['"\\ \\ '],
     'name lists that never reach the colons' => ["a, b, c\n"],
     'one long name list' => ['a, '],
     'equation heads that never reach an equals sign' => ['f a (b '],

@@ -113,11 +113,11 @@ test('dockerfile tokenizes', function (string $code, string $expected) {
     ],
     'a heredoc after COPY is file contents: a string up to its terminator' => [
         "COPY <<EOF /etc/motd\nhello\nFROM here\nEOF\nUSER app",
-        "keyword:COPY | string:hello\nFROM here\nEOF | keyword:USER",
+        "keyword:COPY | operator:<< | string:EOF | string:hello\nFROM here\nEOF | keyword:USER",
     ],
     'every form of heredoc opener, and two on one line, each with its own body' => [
         "RUN cat <<EOF\nx\nEOF\nRUN cat <<\"EOF\"\n\$x\nEOF\nRUN cat <<-EOF\n\tx\n\tEOF\nCOPY <<A <<B /dst\na\nA\nb\nB\nUSER app",
-        "keyword:RUN | function:cat | operator:<< | string:EOF | string:x\nEOF | keyword:RUN | function:cat | operator:<< | string:\"EOF\" | string:\$x\nEOF | keyword:RUN | function:cat | operator:<<- | string:EOF | string:\tx\n\tEOF | keyword:COPY | string:a\nA\nb\nB | keyword:USER",
+        "keyword:RUN | function:cat | operator:<< | string:EOF | string:x\nEOF | keyword:RUN | function:cat | operator:<< | string:\"EOF\" | string:\$x\nEOF | keyword:RUN | function:cat | operator:<<- | string:EOF | string:\tx\n\tEOF | keyword:COPY | operator:<< | string:A | operator:<< | string:B | string:a\nA\nb\nB | keyword:USER",
     ],
     'a heredoc opener inside quotes or after a backslash is text: the instruction ends with its line' => [
         "RUN echo \"<<EOF\"\nUSER a\nRUN echo '<<EOF'\nUSER b\nRUN echo \\<<EOF\nUSER c\nCOPY \"<<EOF\" /dst\nUSER d\nEOF",

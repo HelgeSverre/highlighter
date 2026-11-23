@@ -492,6 +492,16 @@ final class DockerfileLexer implements Grammar
                 continue;
             }
 
+            // `COPY <<JSON /a.json`: the opener reads as it does in a `RUN` command, an operator and its tag.
+            if (($keyword === 'COPY' || $keyword === 'ADD') && $code[$pos] === '<') {
+                $opener = $this->heredocOpener($code, $pos, $end, $out);
+                if ($opener !== $pos) {
+                    $pos = $opener;
+                    $first = false;
+                    continue;
+                }
+            }
+
             switch ($keyword) {
                 case 'FROM':
                     // FROM image[:tag] [AS stage]
@@ -559,6 +569,42 @@ final class DockerfileLexer implements Grammar
 
             $first = false;
         }
+    }
+
+    /**
+     * A heredoc opener at $pos, as {@see openers()} reads one: `<<` or `<<-` as an
+     * operator, then its tag, quotes included, as a string. Returns where it ends, or
+     * $pos when none stands there.
+     */
+    private function heredocOpener(string $code, int $pos, int $end, Renderer $out): int
+    {
+        if (strspn($code, '<', $pos, $end - $pos) !== 2) {
+            return $pos;
+        }
+        $operator = ($pos + 2) < $end && $code[$pos + 2] === '-' ? 3 : 2;
+        $at = $pos + $operator;
+        $space = strspn($code, " \t", $at, $end - $at);
+        $tag = $at + $space;
+        $quote = $tag < $end && ($code[$tag] === '"' || $code[$tag] === "'") ? $code[$tag] : '';
+        $nameAt = $tag + strlen($quote);
+        $name = $nameAt < $end ? strspn($code, self::NAME . '.-', $nameAt, $end - $nameAt) : 0;
+        if ($name === 0 || str_contains(self::DIGITS . '.-', $code[$nameAt])) {
+            return $pos;
+        }
+        $after = $nameAt + $name;
+        if ($quote !== '') {
+            if ($after >= $end || $code[$after] !== $quote) {
+                return $pos;
+            }
+            $after++;
+        }
+        $out->write(TokenKind::Operator, substr($code, $pos, $operator));
+        if ($space > 0) {
+            $out->write(TokenKind::Plain, substr($code, $at, $space));
+        }
+        $out->write(TokenKind::String, substr($code, $tag, $after - $tag));
+
+        return $after;
     }
 
     /**

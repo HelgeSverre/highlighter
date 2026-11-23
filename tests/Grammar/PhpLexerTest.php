@@ -105,6 +105,18 @@ test('php marks where a function is defined and the parameters it takes', functi
         '<?php use function App\\helper; helper($z);',
         'annotation:<?php  | keyword:use | keyword:function | punctuation:; | function:helper | punctuation:( | variable:$z | punctuation:) | punctuation:;',
     ],
+    'a list cut off by a semicolon marks nothing, not the variables after it' => [
+        "<?php function foo(\$a, \$b\n\n\$x = 1;\necho \$x;",
+        'annotation:<?php  | keyword:function | function-definition:foo | punctuation:( | variable:$a | punctuation:, | variable:$b | variable:$x | operator:= | number:1 | punctuation:; | keyword:echo | variable:$x | punctuation:;',
+    ],
+    'a list cut off by the body\'s brace marks what stands before it' => [
+        "<?php function foo(\$a, \$b\n{ return \$a; }",
+        'annotation:<?php  | keyword:function | function-definition:foo | punctuation:( | parameter:$a | punctuation:, | parameter:$b | punctuation:{ | keyword:return | variable:$a | punctuation:; | punctuation:}',
+    ],
+    'a list cut off by a closing tag marks nothing' => [
+        "<?php function foo(\$a ?>\n<?php \$b = 1;",
+        "annotation:<?php  | keyword:function | function-definition:foo | punctuation:( | variable:\$a | annotation:?>\n | annotation:<?php  | variable:\$b | operator:= | number:1 | punctuation:;",
+    ],
     'a bare snippet' => [
         'function greet(string $name): string { return "Hi $name"; }',
         'keyword:function | function-definition:greet | punctuation:( | type:string | parameter:$name | punctuation:) | operator:: | type:string | punctuation:{ | keyword:return | string:" | string:Hi  | variable:$name | string:" | punctuation:; | punctuation:}',
@@ -141,7 +153,31 @@ test('parameter lists that never close or nest deeply stay linear', function (st
     'unclosed definitions' => ['function f('],
     'unclosed lists' => ['function f($a = ['],
     'arrow functions in defaults' => ['fn($a = fn($b) => '],
+    'lists cut off by a semicolon' => ['function f($a; '],
+    'lists cut off by a brace' => ['function f($a { '],
 ]);
+
+test('lists that never close near the top leave the parameters of the rest of the file marked', function () {
+    $code = "<?php\n" . str_repeat("function x(\n", 5) . str_repeat("function f(int \$a, array \$b = [1, 2], ?Foo \$c = null): int { return \$a; }\n", 5_000);
+    $collector = new class implements Renderer {
+        public int $parameters = 0;
+
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void
+        {
+            $this->parameters += $kind === TokenKind::Parameter ? 1 : 0;
+        }
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    new PhpLexer()->tokenize($code, $collector);
+
+    expect($collector->parameters)->toBe(15_000);
+});
 
 test('a bare short tag is never a tag, whatever short_open_tag says', function (string $code) {
     $run = static fn (string $ini): array => cli(['-', '--lang=php', '--renderer=json'], $code, php: ['-d', "short_open_tag={$ini}"]);

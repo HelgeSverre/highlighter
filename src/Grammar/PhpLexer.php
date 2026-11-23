@@ -14,6 +14,7 @@ use function count;
 use function in_array;
 use function is_array;
 use function ltrim;
+use function min;
 use function preg_match;
 use function preg_match_all;
 use function restore_error_handler;
@@ -117,8 +118,11 @@ final class PhpLexer implements Grammar
     /** @var array<int, true> */
     private readonly array $rare;
 
-    /** How many more tokens the reads of parameter lists may look at in this input. */
-    private int $budget = 0;
+    /** A parameter list longer than this many tokens is not one: it was never closed. */
+    private const int MAX_LIST = 512;
+
+    /** How many tokens the reads of parameter lists have looked at in this input, against {@see budgetAt()}. */
+    private int $spent = 0;
 
     /** Names that read as types rather than plain identifiers. */
     private const array TYPE_NAMES = [
@@ -149,11 +153,12 @@ final class PhpLexer implements Grammar
     public function tokenize(string $code, Renderer $out): void
     {
         // A heredoc of PHP inside PHP comes back to this instance.
-        $outer = $this->budget;
+        $outer = $this->spent;
+        $this->spent = 0;
         try {
             $this->tokenizeCode($code, $out);
         } finally {
-            $this->budget = $outer;
+            $this->spent = $outer;
         }
     }
 
@@ -168,7 +173,6 @@ final class PhpLexer implements Grammar
         }
 
         $count = count($tokens);
-        $this->budget = (4 * $count) + 4096;
         $rare = $this->rare;
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
@@ -295,8 +299,13 @@ final class PhpLexer implements Grammar
      * there are classified as a definition and as parameters when they come. A
      * variable directly in the list, before any `=` in its slot, is a parameter:
      * `function f(int $a = 1, Foo ...$rest)`. `use function App\helper;` imports a
-     * function and defines none. All reads together look at a few times the tokens,
-     * so unclosed lists stay linear.
+     * function and defines none.
+     *
+     * The parameters are marked once the list closes, or where the body's `{` stands
+     * in it (`function f($a {`). A list that reaches a `;` or a closing tag in itself,
+     * or {@see MAX_LIST} tokens, was cut off and marks none. The reads before a token
+     * together look at a few times as many tokens as lie before it ({@see budgetAt()}),
+     * so unclosed lists stay linear and cannot use up the reads of the lists after them.
      *
      * @param array<int, array{int, string, int}|string> $tokens
      */
@@ -317,27 +326,41 @@ final class PhpLexer implements Grammar
             $tokens[$i][0] = self::DEFINITION;
             $i = $this->skipTrivia($tokens, $i + 1, $count);
         }
-        if (($tokens[$i] ?? null) !== '(') {
+        if (($tokens[$i] ?? null) !== '(' || $this->spent > self::budgetAt($index)) {
             return TokenKind::Keyword;
         }
+        $open = $i;
+        $limit = min($count, $open + 1 + self::MAX_LIST);
         $depth = 1;
         $inDefault = false;
-        for ($i++; $i < $count && $depth > 0 && $this->budget > 0; $i++) {
-            $this->budget--;
+        $found = [];
+        $closed = false;
+        for ($i++; $i < $limit; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
                 $id = $token[0];
                 if ($id === T_VARIABLE && $depth === 1 && ! $inDefault) {
-                    $tokens[$i][0] = self::PARAMETER;
+                    $found[] = $i;
                 } elseif ($id === T_ATTRIBUTE || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
                     $depth++;
+                } elseif ($id === T_CLOSE_TAG) {
+                    break;
                 }
                 continue;
             }
+            // In the list itself, a `;` means it was cut off, and a `{` that the body has begun.
+            $stop = false;
             switch ($token) {
+                case ';':
+                    $stop = $depth === 1;
+                    break;
+                case '{':
+                    $stop = $depth === 1;
+                    $closed = $stop;
+                    $depth++;
+                    break;
                 case '(':
                 case '[':
-                case '{':
                     $depth++;
                     break;
                 case ')':
@@ -352,9 +375,25 @@ final class PhpLexer implements Grammar
                     $inDefault = $inDefault || $depth === 1;
                     break;
             }
+            if ($stop || $depth === 0) {
+                $closed = $closed || $depth === 0;
+                break;
+            }
+        }
+        $this->spent += $i - $open;
+        if ($closed) {
+            foreach ($found as $at) {
+                $tokens[$at][0] = self::PARAMETER;
+            }
         }
 
         return TokenKind::Keyword;
+    }
+
+    /** How many tokens the reads of lists that open before token $index may look at together. */
+    private static function budgetAt(int $index): int
+    {
+        return (4 * $index) + 4096;
     }
 
     /**

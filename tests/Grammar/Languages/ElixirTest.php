@@ -418,6 +418,7 @@ test('adversarial input scales linearly', function (string $unit) {
     'single quotes' => ["'"],
     'heredoc openers' => ['"""'],
     'heredoc lines' => ["\"\"\"\n  a\n"],
+    'heredoc openers with text and no line break' => ['"""  a '],
     'interpolation openers in a string' => ['"#{'],
     'interpolation openers in a heredoc' => ["\"\"\"\n#{"],
     'sigil openers' => ['~r/'],

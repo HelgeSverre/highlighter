@@ -92,6 +92,16 @@ test('task markers are marked in comments of every kind, and nowhere else', func
         "```sql\n-- BUG: a\n```",
         'punctuation:``` | type:sql | comment:--  | comment-marker:BUG: | comment: a | punctuation:```',
     ],
+    'js: a segment of a path or URL is no marker, a marker right after an opener is' => [
+        'js',
+        "// see https://x.com/TODO/page, a/TODO and TODO/FIXME\n//TODO: x\n/*FIXME*/ // then //NOTE",
+        'comment:// see https://x.com/TODO/page, a/TODO and TODO/FIXME | comment:// | comment-marker:TODO: | comment: x | comment:/* | comment-marker:FIXME | comment:*/ | comment:// then // | comment-marker:NOTE',
+    ],
+    'python: a URL whose host is a marker is no marker' => [
+        'python',
+        '# https://TODO/x and https://NOTE.example/',
+        'comment:# https://TODO/x and https://NOTE.example/',
+    ],
 ]);
 
 test('every grammar passes its comments through the scanner, so each marks its markers', function (string $language, string $code) {
@@ -167,6 +177,11 @@ test('doc comments mark their tags, and the types and names the tags introduce',
         'php',
         "<?php\n/**\n * Find a user. {@see UserRepository::find()}\n *\n * @param int|null \$id the id\n * @param array<string, int> ...\$rest\n * @return static\n * @throws \\RuntimeException when missing\n */",
         "annotation:<?php\n | doc-comment:/**\n * Find a user. { | doc-tag:@see | doc-comment:  | type:UserRepository | doc-comment:::find()}\n *\n *  | doc-tag:@param | doc-comment:  | type:int|null | doc-comment:  | parameter:\$id | doc-comment: the id\n *  | doc-tag:@param | doc-comment:  | type:array<string, int> | doc-comment: ... | parameter:\$rest | doc-comment:\n *  | doc-tag:@return | doc-comment:  | type:static | doc-comment:\n *  | doc-tag:@throws | doc-comment:  | type:\\RuntimeException | doc-comment: when missing\n */",
+    ],
+    'php: Psalm tags read as the tags they prefix' => [
+        'php',
+        "<?php\n/**\n * @psalm-param int \$a\n * @psalm-return list<int>\n * @psalm-var array<string, int> \$map\n */",
+        "annotation:<?php\n | doc-comment:/**\n *  | doc-tag:@psalm-param | doc-comment:  | type:int | doc-comment:  | parameter:\$a | doc-comment:\n *  | doc-tag:@psalm-return | doc-comment:  | type:list<int> | doc-comment:\n *  | doc-tag:@psalm-var | doc-comment:  | type:array<string, int> | doc-comment:  | variable:\$map | doc-comment:\n */",
     ],
     'php: property, var, template and tool-prefixed tags' => [
         'php',
@@ -378,4 +393,10 @@ test('hostile comments stay linear in their length', function (?DocDialect $dial
     'yard types that never close' => [DocDialect::Yard, "# @param [a\n"],
     'xml tags that never close' => [DocDialect::XmlDoc, '<summary '],
     'swift bullets' => [DocDialect::SwiftMarkup, "- Parameter a\n"],
+    'tags with no line break at all' => [DocDialect::PhpDoc, '* @param array<int, $a '],
+    'doxygen directions with no line break at all' => [DocDialect::Doxygen, '\\param[in '],
+    'yard types with no line break at all' => [DocDialect::Yard, '# @param [a '],
+    'swift bullets with no line break at all' => [DocDialect::SwiftMarkup, '- Parameter a '],
+    'markers in paths' => [null, '/TODO/'],
+    'markers after slashes' => [null, '//TODO '],
 ]);

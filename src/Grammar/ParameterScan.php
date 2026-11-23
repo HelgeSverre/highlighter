@@ -38,9 +38,12 @@ use function substr_compare;
  *  - `first`: the slot's first name, followed by its type or a comma (Go `a, b int`).
  *
  * Strings and comments are skipped with the grammar's own delimiters. A list is
- * read only so far ({@see MAX_LIST}), and all reads of one input together read at
- * most a few times its length, so hostile input stays linear: past that budget no
- * more lists are read.
+ * read only so far ({@see MAX_LIST}), and the reads of one input before any offset
+ * together read at most a few times as many bytes as lie before it
+ * ({@see budgetAt()}), so hostile input stays linear. A list that opens while the
+ * reads before it are over that budget is not read; the budget grows with the
+ * offset, so a stretch of lists that were never closed delays the lists after it
+ * by a few hundred bytes, never for the rest of the input.
  *
  * @internal
  */
@@ -61,10 +64,8 @@ final class ParameterScan
     /** Where the list just read closed: its closing bracket, `|` or colon. */
     public int $closedAt = -1;
 
-    /** The bytes read so far, against {@see $budget}. */
+    /** The bytes read so far, against {@see budgetAt()}. */
     private int $spent = 0;
-
-    private readonly int $budget;
 
     /** The bytes the reader stops at: names, brackets, separators, quotes and comment openers. */
     private readonly string $stops;
@@ -76,7 +77,6 @@ final class ParameterScan
      * @param list<array{string, string}>  $blockComments
      */
     public function __construct(
-        int $length,
         private readonly string $identChars,
         private readonly string $identStart,
         private readonly array $lookup,
@@ -86,7 +86,6 @@ final class ParameterScan
         private readonly array $lineComments,
         private readonly array $blockComments,
     ) {
-        $this->budget = (4 * $length) + 65_536;
         $stops = $identStart . '()[]{},=:<>|?;' . implode('', $quotes);
         foreach ($lineComments as $opener) {
             $stops .= $opener[0];
@@ -99,7 +98,7 @@ final class ParameterScan
 
     /**
      * The offsets where the list opening at $open starts its parameters, in order,
-     * or null when it does not close within reach, is not a list (a `;` in it), or,
+     * or null when it does not close within reach, is not a list (a `;` outside braces and brackets), or,
      * with $arrow, is not followed by that arrow. $root is the list's bracket: `(`,
      * `|`, or `L` for a lambda's list, which starts after its keyword at $open and
      * ends at a colon. {@see $closedAt} is set to where the list closed.
@@ -108,7 +107,7 @@ final class ParameterScan
      */
     public function read(string $code, int $open, string $root, string $shape, string $arrow = ''): ?array
     {
-        if ($this->spent > $this->budget) {
+        if ($this->spent > self::budgetAt($open)) {
             return null;
         }
         $len = strlen($code);
@@ -123,8 +122,12 @@ final class ParameterScan
         $named = [false];
         $top = 0;
         $starts = [];
-        $untyped = [];
-        $typed = false;
+        // With `first`: which frames are lists (the list itself, a function type's `func(…)`), and,
+        // for each, whether a slot names its type and the names that stand before a comma.
+        $lists = [true];
+        $typed = [false];
+        $untyped = [[]];
+        $merged = false;
         $i = $root === 'L' ? $open : $open + 1;
         while ($i < $limit) {
             $i += strcspn($code, $stops, $i, $limit - $i);
@@ -140,11 +143,14 @@ final class ParameterScan
                 if ($broken[$top] >= 0) {
                     continue;
                 }
+                // A lone `_` binds nothing: `|_| 0`, `(_, x)`, Go's `_ int`.
+                $blank = ($i - $start) === 1 && $byte === '_';
                 $next = $i + strspn($code, " \t", $i);
                 $after = $code[$next] ?? '';
                 if ($shape === 'first') {
-                    // Go has no patterns: a slot is its name and type, and nothing nested names a parameter.
-                    if ($named[$top] || $top !== 0) {
+                    // Go has no patterns: a slot is its name and type, and nothing nested names a
+                    // parameter but a function type's own list (`f func(a, b int) bool`).
+                    if ($named[$top] || ! $lists[$top]) {
                         continue;
                     }
                     $listed = $lookup[substr($code, $start, $i - $start)] ?? null;
@@ -155,14 +161,22 @@ final class ParameterScan
                     // `a, b int`: a name before a comma is a parameter only if another slot names its type;
                     // in `func(Reader, int)` every slot is a type.
                     if ($after === ',') {
-                        $untyped[] = $start;
+                        if (! $blank) {
+                            $untyped[$top][] = $start;
+                        }
                         continue;
                     }
                     if (! ($next > $i && $after !== '' && str_contains($this->identStart . '*[.<', $after))) {
                         continue;
                     }
-                    $typed = true;
+                    $typed[$top] = true;
+                    if ($blank) {
+                        continue;
+                    }
                 } else {
+                    if ($blank) {
+                        continue;
+                    }
                     $following = $code[$next + 1] ?? '';
                     if ($top === 0 && $shape === 'colon') {
                         $is = $after === ':' && $following !== ':' || $after === '?' && $following === ':';
@@ -210,6 +224,9 @@ final class ParameterScan
                     $regions[$top] = self::PATTERN;
                     $broken[$top] = $broken[$top - 1];
                     $named[$top] = false;
+                    $lists[$top] = $shape === 'first' && $byte === '(' && $this->followsFunc($code, $i);
+                    $typed[$top] = false;
+                    $untyped[$top] = [];
                     break;
                 case ')':
                 case ']':
@@ -226,11 +243,14 @@ final class ParameterScan
                     if ($chars[$top] !== $want) {
                         return $this->giveUp($i - $open);
                     }
+                    if ($lists[$top] && $typed[$top] && $untyped[$top] !== []) {
+                        $starts = [...$starts, ...$untyped[$top]];
+                        $merged = true;
+                    }
                     if ($top === 0) {
                         $this->closedAt = $i;
                         $this->spent += $i - $open;
-                        if ($typed && $untyped !== []) {
-                            $starts = [...$starts, ...$untyped];
+                        if ($merged) {
                             sort($starts);
                         }
 
@@ -288,6 +308,9 @@ final class ParameterScan
                         $regions[$top] = self::TYPE;
                         $broken[$top] = $top;
                         $named[$top] = false;
+                        $lists[$top] = false;
+                        $typed[$top] = false;
+                        $untyped[$top] = [];
                     }
                     break;
                 case '>':
@@ -296,8 +319,9 @@ final class ParameterScan
                     }
                     break;
                 case ';':
-                    // No list holds one: `for (a; b; c)`, or a list cut off.
-                    if ($root !== '|') {
+                    // Only a type in braces or brackets holds one (`{ x: number; }`, `[u8; 32]`); in
+                    // the list itself or in parentheses it ends a statement: `for (a; b; c)`, or a list cut off.
+                    if ($root !== '|' && ($top === 0 || $chars[$top] === '(')) {
                         return $this->giveUp($i - $open);
                     }
                     break;
@@ -326,6 +350,23 @@ final class ParameterScan
         $window = substr($code, $next, 200);
 
         return str_contains(substr($window, 0, strcspn($window, ";\n")), $arrow);
+    }
+
+    /** Whether the `(` at $at directly follows the keyword `func`: the list of a Go function type or literal. */
+    private function followsFunc(string $code, int $at): bool
+    {
+        $end = $at;
+        while ($end > 0 && ($code[$end - 1] === ' ' || $code[$end - 1] === "\t")) {
+            $end--;
+        }
+
+        return $end >= 4 && substr_compare($code, 'func', $end - 4, 4) === 0 && ($end === 4 || ! str_contains($this->identChars, $code[$end - 5]));
+    }
+
+    /** How many bytes the reads of lists that open before $offset may read together. */
+    private static function budgetAt(int $offset): int
+    {
+        return (4 * $offset) + 65_536;
     }
 
     /** A list that was not one: what it cost is counted, and nothing is found. */

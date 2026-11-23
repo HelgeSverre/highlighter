@@ -17,6 +17,36 @@ final class RunRecorder implements Renderer
     /** @var list<array{TokenKind, string}> */
     public array $runs = [];
 
+    /**
+     * How many strings are being recorded for their interpolations, one inside
+     * another's (`` sql`${sql`…`}` ``). Each recording keeps the runs of all those
+     * inside it, so a host stops recording past a few.
+     */
+    private static int $nested = 0;
+
+    /** How many recordings are open, one inside another. */
+    public static function nested(): int
+    {
+        return self::$nested;
+    }
+
+    /**
+     * Run $read, which records a string's runs, counted as one more recording open.
+     *
+     * @template T
+     * @param callable(): T $read
+     * @return T
+     */
+    public static function nest(callable $read): mixed
+    {
+        self::$nested++;
+        try {
+            return $read();
+        } finally {
+            self::$nested--;
+        }
+    }
+
     public function open(): void {}
 
     public function write(TokenKind $kind, string $text): void

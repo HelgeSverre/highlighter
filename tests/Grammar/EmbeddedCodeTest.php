@@ -191,12 +191,12 @@ test('a string that says what language it holds is read as that language', funct
     'dockerfile: a heredoc file named after a language, and one fed to a command' => [
         'dockerfile',
         "COPY <<JSON /etc/app.json\n{\"a\": 1}\nJSON\nRUN python3 <<PY\nprint(1)\nPY",
-        'keyword:COPY | punctuation:{ | property:"a" | operator:: | number:1 | punctuation:} | string:JSON | keyword:RUN | function:python3 | operator:<< | string:PY | function:print | punctuation:( | number:1 | punctuation:) | string:PY',
+        'keyword:COPY | operator:<< | string:JSON | punctuation:{ | property:"a" | operator:: | number:1 | punctuation:} | string:JSON | keyword:RUN | function:python3 | operator:<< | string:PY | function:print | punctuation:( | number:1 | punctuation:) | string:PY',
     ],
     'dockerfile: an unknown tag stays a string' => [
         'dockerfile',
         "COPY <<EOF /x\nSELECT 1\nEOF",
-        "keyword:COPY | string:SELECT 1\nEOF",
+        "keyword:COPY | operator:<< | string:EOF | string:SELECT 1\nEOF",
     ],
     'kotlin: a language comment makes the next string code' => [
         'kotlin',
@@ -263,12 +263,75 @@ test('a string that says what language it holds is read as that language', funct
         "<?php \$rb = <<<'RUBY'\nq = <<~SQL\n  SELECT 1\nSQL\nRUBY;",
         "annotation:<?php  | variable:\$rb | operator:= | string:<<<'RUBY'\n | operator:= | string:<<~SQL | string:\n | keyword:SELECT | number:1 | string:SQL | string:RUBY | punctuation:;",
     ],
+    'php: a Markdown heredoc and an INI one, by alias' => [
+        'php',
+        "<?php \$m = <<<MD\n# Title\nMD;\n\$c = <<<CONF\n[db]\nhost = x\nCONF;",
+        "annotation:<?php  | variable:\$m | operator:= | string:<<<MD\n | keyword:# Title | string:MD | punctuation:; | variable:\$c | operator:= | string:<<<CONF\n | punctuation:[ | type:db | punctuation:] | property:host | operator:= | string:x | string:CONF | punctuation:;",
+    ],
+    'php: the patterns of preg_grep and preg_filter' => [
+        'php',
+        "<?php preg_grep('/^a+\$/', \$xs); preg_filter('#\\d#', 'x', \$s);",
+        "annotation:<?php  | function:preg_grep | punctuation:( | string:'/ | keyword:^ | operator:+ | keyword:\$ | string:/' | punctuation:, | variable:\$xs | punctuation:) | punctuation:; | function:preg_filter | punctuation:( | string:'# | string-escape:\\d | string:#' | punctuation:, | string:'x' | punctuation:, | variable:\$s | punctuation:) | punctuation:;",
+    ],
+    'js: createGlobalStyle and injectGlobal hold CSS' => [
+        'js',
+        'const G = createGlobalStyle`body { color: red; }`; injectGlobal`a { b: c }`;',
+        'keyword:const | type:G | operator:= | string:` | tag:body | punctuation:{ | property:color | punctuation:: | constant:red | punctuation:; | punctuation:} | string:` | punctuation:; | string:` | tag:a | punctuation:{ | property:b | punctuation:: | punctuation:} | string:` | punctuation:;',
+    ],
+    'rust: RegexBuilder::new, and Regex::new behind a path' => [
+        'rust',
+        'let r = RegexBuilder::new(r"\\d+").build(); let s = regex::Regex::new(r"a+");',
+        'keyword:let | operator:= | type:RegexBuilder | operator::: | function:new | punctuation:( | string:r" | string-escape:\\d | operator:+ | string:" | punctuation:) | punctuation:. | function:build | punctuation:( | punctuation:) | punctuation:; | keyword:let | operator:= | type:regex | operator::: | type:Regex | operator::: | function:new | punctuation:( | string:r" | operator:+ | string:" | punctuation:) | punctuation:;',
+    ],
+    'go: the pattern of regexp.MatchString' => [
+        'go',
+        'ok, _ := regexp.MatchString(`\\d+`, s)',
+        'punctuation:, | operator::= | punctuation:. | function:MatchString | punctuation:( | string:` | string-escape:\\d | operator:+ | string:` | punctuation:, | punctuation:)',
+    ],
+    'python: a pattern on the line after the parenthesis' => [
+        'python',
+        "p = re.compile(\n    r\"^\\d+\$\",\n)",
+        'operator:= | punctuation:. | function:compile | punctuation:( | string:r" | keyword:^ | string-escape:\\d | operator:+ | keyword:$ | string:" | punctuation:, | punctuation:)',
+    ],
+    'js: a template in an interpolation of a template is code, one in a third level a string' => [
+        'js',
+        'q = sql`a ${b ? sql`c ${d ? sql`e` : f}` : g}`',
+        'operator:= | string:` | property:a | punctuation:${ | operator:? | string:` | property:c | punctuation:${ | operator:? | string:`e` | operator:: | punctuation:} | string:` | operator:: | punctuation:} | string:`',
+    ],
     'php: no deeper, so a regex in JavaScript in Ruby in PHP stays a string' => [
         'php',
         "<?php \$rb = <<<'RUBY'\nj = <<~JS\n  const r = /a+/;\nJS\nRUBY;",
         "annotation:<?php  | variable:\$rb | operator:= | string:<<<'RUBY'\n | operator:= | string:<<~JS | string:\n | keyword:const | operator:= | string:/a+/ | punctuation:; | string:JS | string:RUBY | punctuation:;",
     ],
 ]);
+
+test('a renderer that throws inside embedded code leaves the nesting as it was', function () {
+    $languages = new LanguageRegistry();
+    $throwing = new class implements Renderer {
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void
+        {
+            if ($kind === TokenKind::Keyword) {
+                throw new RuntimeException('renderer failed');
+            }
+        }
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    $js = $languages->get('js');
+
+    expect(static fn () => $js->tokenize('q = sql`a ${sql`SELECT 1`}`', $throwing))->toThrow(RuntimeException::class);
+    expect(static fn () => $languages->get('php')->tokenize("<?php \$a = <<<SQL\nSELECT 1\nSQL;", $throwing))->toThrow(RuntimeException::class);
+
+    expect(EmbeddedCode::grammar($languages, 'sql'))->not->toBeNull();
+    expect(embedded_tokens($js, 'q = sql`a ${sql`b`}`'))->toBe('operator:= | string:` | property:a | punctuation:${ | string:` | property:b | string:` | punctuation:} | string:`');
+    expect(embedded_tokens($languages->get('php'), "<?php \$a = <<<SQL\nSELECT 1\nSQL;"))
+        ->toBe("annotation:<?php  | variable:\$a | operator:= | string:<<<SQL\n | keyword:SELECT | number:1 | string:SQL | punctuation:;");
+});
 
 test('without a registry every such string stays a string', function () {
     expect(embedded_tokens(new KeywordGrammar(Configs::javascript()), 'sql`SELECT 1`; /^a+$/'))->toBe('string:`SELECT 1` | punctuation:; | string:/^a+$/');
@@ -400,5 +463,47 @@ test('adversarial embedded strings scale linearly', function (string $language, 
     'js: calls before templates' => ['js', '', ')`'],
     'kotlin: language comments' => ['kotlin', '', "// language=SQL\n"],
     'python: unclosed patterns' => ['python', '', 're.compile(r"['],
+    'php: unclosed patterns' => ['php', '<?php ', "preg_match('/["],
+]);
+
+test('signals that look to the end of their line scale linearly on one line with no line break at all', function (string $language, string $prefix, string $unit) {
+    $grammar = new LanguageRegistry()->get($language);
+    $discard = new class implements Renderer {
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void {}
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    $time = static function (string $input) use ($grammar, $discard): float {
+        $start = hrtime(true);
+        $grammar->tokenize($input, $discard);
+
+        return (hrtime(true) - $start) / 1e6;
+    };
+
+    // A search for a line break runs at memchr speed, so one repeated from every signal hides
+    // below 64 KB behind the linear work. 8x the input: linear ~8x, quadratic 17x and up.
+    $small = INF;
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $small = min($small, $time($prefix . str_repeat($unit, (int) (65_536 / strlen($unit)))));
+    }
+    $large = INF;
+    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+        $large = min($large, $time($prefix . str_repeat($unit, (int) (524_288 / strlen($unit)))));
+    }
+
+    expect($large)->toBeLessThan($small * 12, "{$language}: {$small} ms at 64 KB, {$large} ms at 512 KB");
+})->with([
+    'kotlin: language comments' => ['kotlin', '', '/* language=SQL */ '],
+    'java: language comments' => ['java', '', '/* language=SQL */ '],
+    'ruby: heredoc openers' => ['ruby', 'f(', '<<~SQL, '],
+    'bash: heredoc openers' => ['bash', 'cat ', '<<SQL '],
+    'dockerfile: heredoc files' => ['dockerfile', '', 'COPY <<JSON /a '],
+    'python: unclosed patterns' => ['python', '', 're.compile(r"['],
+    'rust: unclosed patterns behind a path' => ['rust', '', 'regex::Regex::new(r"['],
     'php: unclosed patterns' => ['php', '<?php ', "preg_match('/["],
 ]);

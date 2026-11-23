@@ -29,12 +29,31 @@ function locale_runs(string $language, string $code): string
     return $collector->runs;
 }
 
+/**
+ * The locales that may make the byte 0xE9 a letter to `ctype_alpha()`: the single-byte
+ * Latin-1 ones, where it is `é`, and the UTF-8 ones, where some C libraries (macOS)
+ * classify a lone byte as the code point of the same number.
+ */
+const LETTER_LOCALES = [
+    'en_US.ISO8859-1',
+    'en_GB.ISO8859-1',
+    'de_DE.ISO8859-1',
+    'en_US.ISO-8859-1',
+    'de_DE.ISO-8859-1',
+    'en_US.iso88591',
+    'de_DE',
+    'C.UTF-8',
+    'en_US.UTF-8',
+    'C.utf8',
+    'en_US.utf8',
+];
+
 /** A locale in which the byte 0xE9 is a letter to `ctype_alpha()`, or null when the system has none. */
-function latin1_locale(): ?string
+function letter_locale(): ?string
 {
     $previous = (string) setlocale(LC_CTYPE, '0');
     $found = null;
-    foreach (['en_US.ISO8859-1', 'en_GB.ISO8859-1', 'de_DE.ISO8859-1', 'en_US.ISO-8859-1', 'de_DE.ISO-8859-1', 'en_US.iso88591', 'de_DE'] as $locale) {
+    foreach (LETTER_LOCALES as $locale) {
         if (setlocale(LC_CTYPE, $locale) === false || ! ctype_alpha("\xe9")) {
             continue;
         }
@@ -47,9 +66,9 @@ function latin1_locale(): ?string
 }
 
 test('a locale that calls a byte of a UTF-8 character a letter changes nothing', function (string $language, string $code) {
-    $locale = latin1_locale();
+    $locale = letter_locale();
     if ($locale === null) {
-        $this->markTestSkipped('no single-byte Latin-1 locale on this system');
+        $this->markTestSkipped('no locale on this system makes ctype_alpha() accept the byte 0xE9, so the bug cannot be reproduced; tried ' . implode(', ', LETTER_LOCALES));
     }
     $previous = (string) setlocale(LC_CTYPE, '0');
     $plain = locale_runs($language, $code);

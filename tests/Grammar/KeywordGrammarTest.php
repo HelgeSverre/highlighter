@@ -196,7 +196,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'jsx: a generic arrow function is not an element; an element with an extends attribute is' => [
         'jsx',
         'const a = <T,>(x: T) => x; const b = <T extends object>(x: T) => x; const c = <T = unknown>(x: T) => x; const d = <T extends>y</T>; const e = <Foo extends="a" />',
-        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | operator:= | type:unknown | operator:> | punctuation:( | property:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:T | attr-name:extends | punctuation:> | punctuation:</ | tag:T | punctuation:> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:extends | operator:= | attr-value:"a" | punctuation:/>',
+        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | operator:= | type:unknown | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:T | attr-name:extends | punctuation:> | punctuation:</ | tag:T | punctuation:> | punctuation:; | keyword:const | operator:= | punctuation:< | tag:Foo | attr-name:extends | operator:= | attr-value:"a" | punctuation:/>',
     ],
     'rust: a raw string at the very start of the input' => [
         'rust',
@@ -668,7 +668,81 @@ test('definitions, calls and parameters are told apart', function (string $langu
         'v = ok ? (a) : b;',
         'operator:= | operator:? | punctuation:( | punctuation:) | operator:: | punctuation:;',
     ],
+    'ts: a semicolon in a type\'s braces leaves the list a list' => [
+        'ts',
+        'function f(a: { x: number; y: number }, b: string) {}',
+        'keyword:function | function-definition:f | punctuation:( | parameter:a | operator:: | punctuation:{ | property:x | operator:: | type:number | punctuation:; | property:y | operator:: | type:number | punctuation:} | punctuation:, | parameter:b | operator:: | type:string | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'tsx: an arrow function whose props type holds semicolons' => [
+        'tsx',
+        'const Comp = ({ a, b }: { a: string; b: number }) => a',
+        'keyword:const | type:Comp | operator:= | punctuation:( | punctuation:{ | parameter:a | punctuation:, | parameter:b | punctuation:} | operator:: | punctuation:{ | property:a | operator:: | type:string | punctuation:; | property:b | operator:: | type:number | punctuation:} | punctuation:) | operator:=>',
+    ],
+    'ts: a semicolon in the parentheses themselves ends the list' => [
+        'ts',
+        "for (let i = 0; i < n; i++) {}\nx = (a; b) => c",
+        'keyword:for | punctuation:( | keyword:let | operator:= | number:0 | punctuation:; | operator:< | punctuation:; | operator:++ | punctuation:) | punctuation:{ | punctuation:} | operator:= | punctuation:( | punctuation:; | punctuation:) | operator:=>',
+    ],
+    'rust: array types with a length' => [
+        'rust',
+        'fn hash(data: &[u8; 32], key: [u32; 4]) -> [u8; 32] {}',
+        'keyword:fn | function-definition:hash | punctuation:( | parameter:data | operator:: | operator:& | punctuation:[ | type:u8 | punctuation:; | number:32 | punctuation:] | punctuation:, | parameter:key | operator:: | punctuation:[ | type:u32 | punctuation:; | number:4 | punctuation:] | punctuation:) | operator:-> | punctuation:[ | type:u8 | punctuation:; | number:32 | punctuation:] | punctuation:{ | punctuation:}',
+    ],
+    'ts: generic arrow functions, with a trailing comma, a constraint or after async' => [
+        'ts',
+        'const v = <T,>(x: T) => x; const w = <T extends object>(x: T, y: T): T => x; const a = async <T>(x: T) => x;',
+        'keyword:const | operator:= | operator:< | type:T | punctuation:, | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | type:T | keyword:extends | type:object | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:, | parameter:y | operator:: | type:T | punctuation:) | operator:: | type:T | operator:=> | punctuation:; | keyword:const | operator:= | keyword:async | operator:< | type:T | operator:> | punctuation:( | parameter:x | operator:: | type:T | punctuation:) | operator:=> | punctuation:;',
+    ],
+    'ts: a comparison before a parenthesis is no generic arrow function' => [
+        'ts',
+        'const c = a > (b) => d; const e = a < b > (f) => g;',
+        'keyword:const | operator:= | operator:> | punctuation:( | punctuation:) | operator:=> | punctuation:; | keyword:const | operator:= | operator:< | operator:> | punctuation:( | punctuation:) | operator:=> | punctuation:;',
+    ],
+    'rust: a lone underscore is no parameter' => [
+        'rust',
+        'let g = |_| 2; let h = |_, x| x;',
+        'keyword:let | operator:= | operator:| | operator:| | number:2 | punctuation:; | keyword:let | operator:= | operator:| | punctuation:, | parameter:x | operator:| | punctuation:;',
+    ],
+    'go: a blank name is no parameter, and its type stays a type' => [
+        'go',
+        'func f(_ int, b string) {}',
+        'keyword:func | function-definition:f | punctuation:( | type:int | punctuation:, | parameter:b | type:string | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'go: a function type in a list names its parameters, a list of bare types none' => [
+        'go',
+        'func Apply(f func(a, b int) int, g func(int, string) bool) {}',
+        'keyword:func | function-definition:Apply | punctuation:( | parameter:f | keyword:func | punctuation:( | parameter:a | punctuation:, | parameter:b | type:int | punctuation:) | type:int | punctuation:, | parameter:g | keyword:func | punctuation:( | type:int | punctuation:, | type:string | punctuation:) | type:bool | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'rust: a fn pointer type names its parameters' => [
+        'rust',
+        'fn apply(f: fn(x: i32) -> i32) {}',
+        'keyword:fn | function-definition:apply | punctuation:( | parameter:f | operator:: | keyword:fn | punctuation:( | parameter:x | operator:: | type:i32 | punctuation:) | operator:-> | type:i32 | punctuation:) | punctuation:{ | punctuation:}',
+    ],
 ]);
+
+test('a stretch of lists that never close delays the parameters after it, and never turns them off', function () {
+    $hostile = str_repeat(str_repeat('(a, ', 30) . str_repeat('x ', 1000) . str_repeat(')', 30) . "\n", 64);
+    $legit = str_repeat("const f = (a, b) => a + b\n", 1000);
+    $collector = new class implements Renderer {
+        public int $parameters = 0;
+
+        public function open(): void {}
+
+        public function write(TokenKind $kind, string $text): void
+        {
+            $this->parameters += $kind === TokenKind::Parameter ? 1 : 0;
+        }
+
+        public function flush(): string
+        {
+            return '';
+        }
+    };
+    new KeywordGrammar(Configs::typescript())->tokenize($hostile . $legit, $collector);
+
+    // The first few hundred bytes after the hostile stretch may wait for the budget to catch up.
+    expect($collector->parameters)->toBeGreaterThanOrEqual(1998);
+});
 
 /**
  * The non-plain runs a grammar built from $spec writes for $code, as "kind:text" joined by " | ".
@@ -852,6 +926,13 @@ test('parameter lists that never close, nest or repeat scale linearly', function
     'ruby: blocks that never close' => ['ruby', '{ |a, '],
     'kotlin: generics before the name' => ['kotlin', 'fun <'],
     'scala: lists that follow each other' => ['scala', 'def f(a: A)('],
+    'ts: lists whose type braces hold a semicolon' => ['typescript', 'function f(a: { x: number; '],
+    'ts: arrow lists whose type holds a semicolon' => ['typescript', '({ a }: { a: string; '],
+    'ts: generic arrow functions' => ['typescript', '<T,>('],
+    'ts: arrows in generics before a parenthesis' => ['typescript', '<T = () => '],
+    'go: function types in a list' => ['go', 'func f(g func(a, b '],
+    'rust: array types in a list' => ['rust', 'fn f(a: [u8; '],
+    'rust: closures of blank names' => ['rust', '= |_| '],
 ]);
 
 test('names before colons, case lists, interpolations, heredocs and equals names scale linearly at sizes where a search to the end shows', function (string $method, string $unit) {

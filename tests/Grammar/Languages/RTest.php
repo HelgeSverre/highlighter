@@ -356,6 +356,9 @@ test('adversarial input scales linearly', function (string $unit, string $prefix
 })->with([
     'unclosed double quotes' => ['"'],
     'unclosed single quotes, a line each' => ["'\n"],
+    'unclosed single quotes with no line break' => ["'"],
+    'unclosed raw strings with no line break' => ["R'{"],
+    'unclosed backticks with no line break' => ['`a '],
     'escapes without end' => ['\\'],
     'unicode escapes' => ['"\\u{'],
     'unclosed raw strings' => ['r"('],

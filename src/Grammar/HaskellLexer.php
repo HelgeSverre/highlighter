@@ -259,7 +259,13 @@ final class HaskellLexer implements Grammar
                 // In a record pattern `P{field = x}` the field is matched and only `x` is bound.
                 $equals = $after + strspn($code, " \t", $after);
                 $field = end($stack) === '{' && ($code[$equals] ?? '') === '=' && ! str_contains(self::SYMBOLS, $code[$equals + 1] ?? ' ');
-                $out->write($field ? TokenKind::Property : TokenKind::Parameter, $word);
+                // A lone `_` matches and binds nothing.
+                $kind = match (true) {
+                    $field => TokenKind::Property,
+                    $word === '_' => TokenKind::Plain,
+                    default => TokenKind::Parameter,
+                };
+                $out->write($kind, $word);
             } else {
                 $kind = TokenKind::Plain;
                 $top = $stack === [] ? '' : $stack[array_key_last($stack)];

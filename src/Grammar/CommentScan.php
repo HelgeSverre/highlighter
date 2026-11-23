@@ -244,6 +244,10 @@ final class CommentScan
             return $i + $word;
         }
         $end = $i + $word;
+        // A segment of a path or URL (`https://x.com/TODO/page`) is none; after the slashes of an opener (`//TODO`) it is one.
+        if (($text[$end] ?? '') === '/' || $i > 0 && $text[$i - 1] === '/' && ! self::afterOpener($text, $i)) {
+            return $end;
+        }
         // `TODO(alice)`: a name in parentheses, on the line.
         if (($text[$end] ?? '') === '(') {
             $name = strcspn($text, "()\n", $end + 1, 64);
@@ -291,6 +295,12 @@ final class CommentScan
         self::arguments($out, $text, $from, $name, $dialect, $kind);
 
         return $from;
+    }
+
+    /** Whether the slash before $i ends a comment opener: one first on its line, or a `//` that does not follow a scheme's colon. */
+    private static function afterOpener(string $text, int $i): bool
+    {
+        return self::firstOnLine($text, $i) || $i > 1 && $text[$i - 2] === '/' && ($i === 2 || $text[$i - 3] !== ':');
     }
 
     /** Whether only the decoration of a comment line stands between the start of its line and $i. */

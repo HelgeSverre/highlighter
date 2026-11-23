@@ -26,9 +26,9 @@ use function substr;
  * same-length filler ({@see RegionSplicer}), so a string around an interpolation
  * still reads as one string.
  *
- * Embedding nests one level: code embedded in a string may embed code once more
- * (a tagged template inside a `<<<JS` heredoc), and inside that every string stays a
- * string. The embedded grammar reads through a copy of itself, so a grammar that is
+ * Embedding goes two levels deep ({@see MAX_DEPTH}): code embedded in a string may
+ * itself embed code once more (a tagged template inside a `<<<JS` heredoc), and
+ * inside that every string stays a string. The embedded grammar reads through a copy of itself, so a grammar that is
  * busy further out (`<<RUBY` in Ruby, a Dockerfile in a heredoc in a Dockerfile)
  * keeps its state.
  */
