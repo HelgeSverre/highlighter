@@ -276,7 +276,7 @@ echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override
 | Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`; also for Kirby and Pico                                                     |
 | Fluid      | `{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}`: `<hl:highlight language="php">`, `<hl:styles />`                                        |
 
-Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, spatie/laravel-markdown, Sulu and more). The framework packages are not dependencies: require the one you use.
+Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options. [Framework bridges](docs/bridges.md) has install steps for each bridge, the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, spatie/laravel-markdown, Sulu and more). The framework packages are not dependencies: require the one you use.
 
 ## Errors
 

@@ -16,6 +16,16 @@ The bridges in `src/Bridge/` put the highlighter into Markdown, templates and fr
 
 Every bridge prints the same block markup as `Highlighter::block()` ([Block anatomy](block-anatomy.md)), and the page needs the theme stylesheet once: `$highlighter->styleTag()`, `@highlightStyles` in Blade, `highlight_css()` in Twig, `{{ highlight:styles }}` in Antlers, `{highlightStyles()}` in Latte, `<hl:styles />` in Fluid.
 
+## Install
+
+Every bridge takes the same three steps:
+
+1. Install the library: `composer require helgesverre/highlighter` (PHP 8.5 or later).
+2. Have the framework's package installed. In a Laravel, Symfony, Statamic, Craft or Nette project it already is; elsewhere require it, with the command each section gives.
+3. Register the bridge (Laravel and Statamic do this on their own) and print the theme stylesheet once per page.
+
+Each section below starts with these steps for its framework.
+
 [Other systems](#other-systems) lists recipes for systems the bridges already cover (Kirby, Drupal, Hyde, Jigsaw, spatie/laravel-markdown and more) and the ones left out.
 
 ## Options
@@ -39,6 +49,12 @@ A language the highlighter does not know renders as plain, escaped text in the s
 `Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true])`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`.
 
 ## CommonMark
+
+```sh
+composer require helgesverre/highlighter league/commonmark
+```
+
+Add the extension to the environment and print the stylesheet once:
 
 ```php
 use HelgeSverre\Highlighter\Bridge\CommonMark\HighlighterExtension;
@@ -94,6 +110,14 @@ Lists may be braced, quoted or bare. Keys ignore case, `-`, `_` and a leading `:
 
 ## Laravel
 
+```sh
+composer require helgesverre/highlighter
+php artisan vendor:publish --tag=highlighter-config   # optional: config/highlighter.php
+php artisan vendor:publish --tag=highlighter-css      # optional: public/vendor/highlighter/*.css
+```
+
+Laravel 12 or 13. Put `@highlightStyles` in the layout's `<head>` (or link a published stylesheet), then use the directive or the component in any view.
+
 The service provider is discovered through `composer.json`. It binds `Highlighter` and `CodeBlocks` as singletons, built on first use from `config/highlighter.php` (`theme`, and default `options` for every block), and adds three things to Blade:
 
 ```blade
@@ -120,6 +144,12 @@ echo 'hello';
 
 ## Twig
 
+```sh
+composer require helgesverre/highlighter twig/twig
+```
+
+Add the extension where the Twig environment is built, and print the stylesheet once with `highlight_css()`:
+
 ```php
 $twig->addExtension(new \HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtension());
 ```
@@ -140,7 +170,20 @@ $twig->addExtension(new \HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtensio
 
 ## Symfony
 
-Enable `HelgeSverre\Highlighter\Bridge\Symfony\HighlighterBundle` in `config/bundles.php`, then configure it in `config/packages/highlighter.yaml`:
+```sh
+composer require helgesverre/highlighter
+```
+
+Symfony 7.3 or later, or 8. There is no Flex recipe, so enable the bundle by hand in `config/bundles.php`:
+
+```php
+return [
+    // …
+    HelgeSverre\Highlighter\Bridge\Symfony\HighlighterBundle::class => ['all' => true],
+];
+```
+
+Then, optionally, configure it in `config/packages/highlighter.yaml`:
 
 ```yaml
 highlighter:
@@ -150,21 +193,31 @@ highlighter:
     copyButton: true
 ```
 
+In templates, use the filter, tag and `highlight_css()` shown under [Twig](#twig); put `<style>{{ highlight_css() }}</style>` in the base template.
+
 It registers `Highlighter` (autowirable, and public as the `highlighter` service), `CodeBlocks`, and, when twig/twig is installed, the Twig extension tagged `twig.extension`, so TwigBundle picks it up. Option names are fixed by the configuration tree, and values are checked when the container is built.
 
 ## Craft CMS
 
-There is no plugin class: Craft's Twig gets the Twig extension, registered from a module's or plugin's `init()`:
+```sh
+composer require helgesverre/highlighter
+```
+
+There is no plugin to install from the Plugin Store: Craft's Twig gets the Twig extension, registered from the `init()` of a module (for example the `modules/Module.php` a new Craft project ships with) or of a plugin of your own:
 
 ```php
 \Craft::$app->getView()->registerTwigExtension(new \HelgeSverre\Highlighter\Bridge\Twig\HighlighterExtension());
 ```
 
-Templates then use the filter, tag and function shown under Twig. This line has not been run inside Craft; the tests cover the `addExtension()` call it makes.
+Templates then use the filter, tag and function shown under [Twig](#twig); put `<style>{{ highlight_css() }}</style>` in the layout. This line has not been run inside Craft; the tests cover the `addExtension()` call it makes.
 
 ## Statamic
 
-Nothing to set up: `composer require helgesverre/highlighter` in a Statamic 6 site, and two auto-discovered service providers do the rest. The Laravel one gives Statamic `config/highlighter.php`, `@highlightStyles` and the published stylesheets; the Statamic one, once Statamic has booted, registers:
+```sh
+composer require helgesverre/highlighter
+```
+
+Statamic 6. Put `{{ highlight:styles }}` in the layout's `<head>`; nothing else is needed for Markdown fields, Bard code blocks, the tag and the modifier. Two auto-discovered service providers do the rest. The Laravel one gives Statamic `config/highlighter.php`, `@highlightStyles` and the published stylesheets; the Statamic one, once Statamic has booted, registers:
 
 - the `{{ highlight }}` tag and the `highlight` modifier;
 - the CommonMark extension on Statamic's default Markdown parser (`Markdown::addExtension()`), so fenced code is highlighted in Markdown fields and by the `markdown` modifier and `{{ markdown }}` tag, with the same info strings as [CommonMark](#fence-info-strings);
@@ -203,6 +256,12 @@ Docs relied on: [Markdown](https://statamic.dev/extending/markdown), [Tags](http
 
 ## Latte
 
+```sh
+composer require helgesverre/highlighter latte/latte
+```
+
+Latte 3.1 or later. Add the extension to the engine, and print the stylesheet once with `{highlightStyles()}`:
+
 ```php
 $latte->addExtension(new \HelgeSverre\Highlighter\Bridge\Latte\HighlighterExtension());
 ```
@@ -237,6 +296,13 @@ latte:
 
 ## Parsedown
 
+```sh
+composer require helgesverre/highlighter erusev/parsedown        # Parsedown ^1.8
+composer require erusev/parsedown-extra                          # only for ParsedownExtra
+```
+
+Use the highlighting subclass where you used `Parsedown` or `ParsedownExtra`, and print the stylesheet once:
+
 ```php
 use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedown;
 use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedownExtra;
@@ -270,24 +336,25 @@ Pico passes its Parsedown instance by reference to `onParsedownRegistered(Parsed
 
 ## Fluid
 
-Import the namespace in the template; nothing is registered:
+```sh
+composer require helgesverre/highlighter typo3fluid/fluid
+```
 
-```html
+Fluid 5 (in TYPO3 it is already installed). Import the namespace in the template; nothing is registered. Print `<hl:styles />` once per page:
+
+```xml
 {namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}
 
 <hl:styles />
+
 <hl:highlight language="php" lineNumbers="1" highlight="2-3">
-  <?php
+    <?php
     echo 'hi';
 </hl:highlight>
-  <hl:highlight
-    language="{snippet.language}"
-    code="{snippet.code}"
-    options="{wrap: 1}"
-    copyButton="{true}"
-  />
-  {code -> hl:highlight(language: 'js')}</hl:highlight
->
+
+<hl:highlight language="{snippet.language}" code="{snippet.code}" options="{wrap: 1}" copyButton="{true}" />
+
+{code -> hl:highlight(language: 'js')}
 ```
 
 - Every option is an argument of its own; `options` passes several and the named arguments win. `theme` picks a built-in theme, on `<hl:highlight>` and `<hl:styles>` alike. An undeclared argument is Fluid's own error.
