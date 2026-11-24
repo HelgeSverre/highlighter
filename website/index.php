@@ -14,13 +14,6 @@ declare(strict_types=1);
 $path = rawurldecode((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH));
 $path = $path === '/' ? '/' : rtrim($path, '/');
 
-// The full playground lives in public/; it defines helpers of its own, so it runs alone.
-if ($path === '/demo' || str_starts_with($path, '/demo/')) {
-    require __DIR__ . '/../public/index.php';
-
-    return;
-}
-
 require __DIR__ . '/lib.php';
 
 // The site makes no request to another host, and runs no inline script.
@@ -30,36 +23,38 @@ header(
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 
-$legacy = ['/index.html' => '/', '/extending.html' => '/extending'];
+$legacy = ['/index.html' => '/', '/extending.html' => '/extending', '/demo' => '/playground', '/try' => '/playground'];
 if (array_key_exists($path, $legacy)) {
     header('Location: ' . $legacy[$path], true, 301);
 
     return;
 }
 
-if (array_key_exists($path, PAGES)) {
-    render(PAGES[$path][1], $path);
+if ($path === '/playground') {
+    // Code is read from a POST; a GET shows the sample of the language it names. A post
+    // from site.js gets JSON (the code when a sample was loaded, and the output panes);
+    // a plain form post gets the whole page with the form filled in.
+    $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+    $playground = playground_input($post ? $_POST : ['lang' => $_GET['lang'] ?? null]);
+    $result = playground_render($playground);
+    if (strlen($playground['code']) > PLAYGROUND_LIMIT) {
+        http_response_code(413);
+    }
+    if ($post && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch') {
+        ob_start();
+        require __DIR__ . '/partials/playground-output.php';
+        header('Content-Type: application/json');
+        echo json_encode(['code' => $playground['loaded'] ? $playground['code'] : null, 'output' => (string) ob_get_clean()], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+
+        return;
+    }
+    render('playground', $path, ['playground' => $playground, 'result' => $result]);
 
     return;
 }
 
-if ($path === '/try') {
-    // Code is read from a POST only; a GET shows the sample. A form posted by site.js
-    // gets the result alone, a plain form post the whole page with the form filled in.
-    $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-    $try = try_input($post ? $_POST : []);
-    $try['code'] ??= TRY_SAMPLE;
-    $result = try_render($try);
-    if ($result['error'] !== '') {
-        http_response_code(413);
-    }
-    if ($post && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch') {
-        header('Content-Type: text/html; charset=utf-8');
-        echo $result['error'] !== '' ? '<p class="try-error">' . e($result['error']) . '</p>' : $result['html'];
-
-        return;
-    }
-    render('try', $path, ['try' => $try, 'result' => $result]);
+if (array_key_exists($path, PAGES)) {
+    render(PAGES[$path][1], $path);
 
     return;
 }

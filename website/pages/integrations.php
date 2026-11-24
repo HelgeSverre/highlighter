@@ -50,20 +50,18 @@ $runs = [
     ["echo 'x = 1' | highlight - --lang=python --renderer=json", ['-', '--lang=python', '--renderer=json'], "x = 1\n", false],
 ];
 $terminals = [];
-$start = hrtime(true);
 foreach ($runs as [$typed, $arguments, $stdin, $ansi]) {
     [$output] = cli($arguments, $stdin);
     $terminals[] = terminal($typed, rtrim($output, "\n"), $ansi);
 }
-stats(count($runs), (hrtime(true) - $start) / 1e9);
 
-// A real SVG, drawn by SvgRenderer now.
+// A real SVG, drawn by SvgRenderer.
 $svgArguments = ['lineNumbers' => true, 'highlight' => [5]];
-$svg = timed(static fn (): string => highlighter()->highlight($gross, 'php', new SvgRenderer(
+$svg = highlighter()->highlight($gross, 'php', new SvgRenderer(
     Themes::githubDark(),
     new RenderOptions(...$svgArguments),
     new ImageOptions(windowTitle: 'gross.php'),
-)));
+));
 ?>
 <article class="sheet">
   <header class="sheet-head">
@@ -93,7 +91,7 @@ $svg = timed(static fn (): string => highlighter()->highlight($gross, 'php', new
   <section aria-labelledby="cli">
     <h2 class="margin" id="cli"><span class="n">§2</span> Command line</h2>
     <div class="body">
-      <p><code>vendor/bin/highlight</code> writes ANSI to a terminal, an HTML page, JSON tokens or an image. These ran when the page was requested, through the same <code>Command</code> class the script uses; the colours are its truecolour escapes turned into HTML.</p>
+      <p><code>vendor/bin/highlight</code> writes ANSI to a terminal, an HTML page, JSON tokens or an image.</p>
 <?php foreach ($terminals as $terminal): ?>
       <?= $terminal ?>
 <?php endforeach ?>
@@ -104,7 +102,7 @@ $svg = timed(static fn (): string => highlighter()->highlight($gross, 'php', new
   <section aria-labelledby="images">
     <h2 class="margin" id="images"><span class="n">§3</span> Images</h2>
     <div class="body">
-      <p><code>SvgRenderer</code> draws a standalone SVG: one <code>&lt;text&gt;</code> per line, laid out on a grid of character cells. This one was drawn for this request and is inlined into the page:</p>
+      <p><code>SvgRenderer</code> draws a standalone SVG: one <code>&lt;text&gt;</code> per line, laid out on a grid of character cells:</p>
       <?= code('php', "\$svg = \$highlighter->highlight(\$code, 'php', new SvgRenderer(\n    Themes::githubDark(),\n    " . php_call('new RenderOptions', $svgArguments) . ",\n    new ImageOptions(windowTitle: 'gross.php'),\n));") ?>
       <div class="figure-svg" role="img" aria-label="The gross.php sample drawn as an SVG image, with line numbers and line 5 highlighted, in the github-dark theme"><?= $svg ?></div>
       <p><code>PngRenderer</code> draws the same layout into a PNG with ext-gd and a TrueType or OpenType font file you pass; pass the font, since none is bundled. Options and limits are in <?= doc('images.md', 'Images') ?>.</p>

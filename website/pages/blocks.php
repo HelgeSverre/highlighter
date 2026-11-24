@@ -34,26 +34,12 @@ $anatomy = <<<'PHP'
     }
     PHP;
 
-$flags = ['lineNumbers' => 'line numbers', 'wrap' => 'wrap', 'languageBadge' => 'badge', 'copyButton' => 'copy button', 'bracketPairs' => 'bracket pairs', 'indentGuides' => 'indent guides'];
-$texts = ['title' => 'title', 'fileName' => 'file name', 'highlight' => 'highlight', 'focus' => 'focus', 'collapse' => 'collapse'];
 $defaults = [
     'lineNumbers' => true, 'wrap' => true, 'languageBadge' => true, 'copyButton' => true, 'bracketPairs' => true, 'indentGuides' => true,
     'title' => 'Apply a discount code', 'fileName' => 'app/Http/Controllers/CartController.php', 'highlight' => '10', 'focus' => '', 'collapse' => '18-21',
 ];
-
-// The form's values: flags are on or off, texts are kept as typed (at most 120 bytes).
-// CodeBlocks reads them as the bridges read options from content: what it cannot read
-// is dropped, and nothing here can throw.
-$state = $defaults;
-if (($_GET['set'] ?? null) === '1') {
-    foreach (array_keys($flags) as $flag) {
-        $state[$flag] = ($_GET[$flag] ?? null) === '1';
-    }
-    foreach (array_keys($texts) as $text) {
-        $state[$text] = is_string($_GET[$text] ?? null) ? substr($_GET[$text], 0, 120) : '';
-    }
-}
-$given = array_filter($state, static fn (mixed $value): bool => $value !== false && $value !== '');
+$state = block_state($_GET, $defaults);
+$given = block_given($state);
 
 $arrayPhp = "[\n";
 foreach ($given as $name => $value) {
@@ -61,7 +47,7 @@ foreach ($given as $name => $value) {
 }
 $arrayPhp .= ']';
 $workbenchPhp = "\$blocks = new CodeBlocks(\$highlighter);\n\necho \$blocks->block(\$code, 'php', " . ($given === [] ? '[]' : $arrayPhp) . ');';
-$workbenchBlock = frame(timed(static fn (): string => blocks()->block($anatomy, 'php', $given)));
+$workbenchBlock = frame(blocks()->block($anatomy, 'php', $given));
 
 $parts = [
     'title' => ['Title', '.hl-title', 'title', ''],
@@ -96,7 +82,7 @@ $examples = [
     [
         'id' => 'highlight',
         'heading' => 'Highlighted lines',
-        'text' => 'A tint on every line listed. This site sets the tint to its own yellow through <code>--hl-highlighted-background</code>.',
+        'text' => 'A tint on every line listed. This site sets its own tint through <code>--hl-highlighted-background</code>.',
         'language' => 'ts',
         'source' => "export async function load(id: string) {\n  const res = await fetch(`/users/\${id}`);\n  if (!res.ok) {\n    throw new Error(`HTTP \${res.status}`);\n  }\n  return (await res.json()) as User;\n}",
         'options' => ['lineNumbers' => true, 'highlight' => [3, 4, 5]],
@@ -160,7 +146,7 @@ $examples = [
     [
         'id' => 'header',
         'heading' => 'Header',
-        'text' => 'A title, a file name, a language badge and a copy button. The block becomes a <code>&lt;figure&gt;</code> with a <code>&lt;figcaption&gt;</code>. The button is rendered <code>hidden</code> and shown by the script from the docs, which this site includes.',
+        'text' => 'A title, a file name, a language badge and a copy button. The block becomes a <code>&lt;figure&gt;</code> with a <code>&lt;figcaption&gt;</code>. The button is rendered <code>hidden</code> and shown by the script from the docs.',
         'language' => 'bash',
         'source' => "#!/usr/bin/env bash\nset -euo pipefail\n\nfor f in \"\$@\"; do\n  highlight \"\$f\" --html-page --out-dir=build\ndone\necho \"Wrote \$# pages\"",
         'options' => ['title' => 'Build the docs', 'fileName' => 'bin/docs', 'languageBadge' => true, 'copyButton' => true],
@@ -211,20 +197,10 @@ $examples = [
   <section aria-labelledby="workbench" class="anatomy">
     <h2 class="margin" id="workbench"><span class="n">§1</span> Workbench</h2>
     <div class="body">
-      <p>Change an option and the block is rendered again on the server. Without JavaScript, press Render. Point at a part in the list to mark it in the block.</p>
-      <form class="try" method="get" action="/blocks#workbench" data-workbench>
-        <input type="hidden" name="set" value="1">
-        <div class="workbench-controls">
-<?php foreach ($flags as $flag => $label): ?>
-          <label class="check"><input type="checkbox" name="<?= e($flag) ?>" value="1"<?= $state[$flag] ? ' checked' : '' ?>> <?= e($label) ?></label>
-<?php endforeach ?>
-        </div>
-        <div class="workbench-controls">
-<?php foreach ($texts as $text => $label): ?>
-          <label><?= e($label) ?> <input type="text" name="<?= e($text) ?>" value="<?= e((string) $state[$text]) ?>" maxlength="120" spellcheck="false"></label>
-<?php endforeach ?>
-          <button type="submit">Render</button>
-        </div>
+      <p>The block is rendered again on the server as you change an option; without JavaScript, press Render. Point at a part in the list to mark it.</p>
+      <form class="form-box" method="get" action="/blocks#workbench" data-workbench>
+        <?php require __DIR__ . '/../partials/block-options.php'; ?>
+        <p class="bar"><button type="submit">Render</button></p>
       </form>
       <div data-workbench-output aria-live="polite">
         <?= $workbenchBlock ?>

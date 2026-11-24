@@ -3,7 +3,7 @@ use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\TokenKind;
 
 $title = '';
-$lede = 'A syntax highlighter for PHP 8.5. It reads 58 languages and writes HTML, ANSI, SVG, PNG or JSON, in one pass and with no dependencies.';
+$lede = 'A syntax highlighter for PHP 8.5. It reads source code and writes HTML, ANSI, SVG, PNG or JSON, in one pass and with no dependencies.';
 
 $source = <<<'PHP'
     <?php
@@ -53,18 +53,14 @@ foreach (array_keys($kinds) as $kind) {
 }
 $head = '<style>' . $rules . '</style>';
 
-$languages = languages();
-$configured = count(array_filter($languages, static fn (array $language): bool => $language['grammar'] === 'KeywordGrammar'));
 
-$try = try_input([]);
-$result = try_render([...$try, 'code' => TRY_SAMPLE]);
 ?>
 <article class="sheet">
   <header class="sheet-head">
     <p class="margin">PHP 8.5<br>MIT licence</p>
     <div>
       <h1>A syntax highlighter for PHP 8.5</h1>
-      <p class="lede">It reads source code in 58 languages and writes it out as HTML, as ANSI for the terminal, as an SVG or PNG image, or as a JSON token stream. It scans the source once and needs nothing but PHP.</p>
+      <p class="lede">It reads source code and writes HTML, ANSI for the terminal, SVG or PNG images, or a JSON token stream. It scans the source once and needs nothing but PHP.</p>
       <?= code('bash', 'composer require helgesverre/highlighter') ?>
     </div>
   </header>
@@ -74,7 +70,7 @@ $result = try_render([...$try, 'code' => TRY_SAMPLE]);
     <div class="body">
       <p>Two calls: the stylesheet once per page, then one call per block.</p>
       <?= code('php', $usage) ?>
-      <p>The block below is that call's output for the code of an invoice class, made when this page was requested.</p>
+      <p>Its output, for an invoice class:</p>
       <div class="inspect">
         <?= code('php', $source, new RenderOptions(...$arguments)) ?>
         <div class="kinds">
@@ -95,15 +91,15 @@ $result = try_render([...$try, 'code' => TRY_SAMPLE]);
     <div class="body">
       <dl class="facts">
         <dt><a href="/languages">Languages</a></dt>
-        <dd><?= count($languages) ?>, from PHP, Blade and Twig to Nix, LaTeX and HTTP messages. <?= $configured ?> are a keyword table read by one <code>KeywordGrammar</code>; the other <?= count($languages) - $configured ?> have a lexer of their own. Templates, Markdown and diffs highlight the languages they embed.</dd>
+        <dd>From PHP, Blade and Twig to Nix, LaTeX and HTTP messages. A language a keyword table can describe is a <code>GrammarConfig</code> read by one <code>KeywordGrammar</code>; the others have a lexer of their own. Templates, Markdown and diffs highlight the languages they embed.</dd>
         <dt>One pass</dt>
         <dd>A grammar scans the source once, in whole runs (<code>strcspn</code>, <code>strspn</code>), and writes each run straight to the renderer. No token objects are built in between. Every input byte comes out exactly once, and broken or mislabelled code never throws.</dd>
         <dt>Speed</dt>
-        <dd>About 0.1 ms for a 40-line snippet and 4.9 ms for 30 KB of JavaScript, on PHP 8.5 without OPcache on Apple Silicon (<code>composer bench</code>). The footer of this page shows what its own blocks took.</dd>
+        <dd>About 0.1 ms for a 40-line snippet and 4.9 ms for 30 KB of JavaScript, on PHP 8.5 without OPcache on Apple Silicon (<code>composer bench</code>).</dd>
         <dt>Requires</dt>
         <dd>PHP 8.5 and nothing else. The SVG and PNG renderers also use ext-mbstring, and PNG uses ext-gd with FreeType and a font file you pass.</dd>
         <dt>Renderers</dt>
-        <dd>HTML spans with a stylesheet, inline <code>&lt;font&gt;</code> colours, ANSI (truecolour, 256, 16 or none), JSON tokens, SVG and PNG. A renderer is one interface with three methods.</dd>
+        <dd>HTML spans with a stylesheet, inline <code>&lt;font&gt;</code> colours, ANSI (truecolour, 256, 16 or none), JSON tokens, SVG and PNG. A renderer implements one small interface: <code>open()</code>, <code>write()</code> and <code>flush()</code>.</dd>
         <dt><a href="/blocks">Blocks</a></dt>
         <dd>Line numbers, highlighted, added, removed and focused lines, a header with title, file name, language badge and copy button, collapsible ranges, wrapping, bracket pairs, indent guides, and diffs with the changed words marked.</dd>
         <dt><a href="/themes">Themes</a></dt>
@@ -117,8 +113,7 @@ $result = try_render([...$try, 'code' => TRY_SAMPLE]);
   <section aria-labelledby="try">
     <h2 class="margin" id="try"><span class="n">§3</span> Try it</h2>
     <div class="body">
-      <p>Paste code and pick a language. The server highlights it and sends back the block. For every renderer and the raw output, use <a href="/demo">the playground</a>.</p>
-      <?php require __DIR__ . '/../partials/try-form.php'; ?>
+      <p>Paste your own code into <a href="/playground">the playground</a> and switch language, theme, renderer and block options. It shows the rendered output, the raw markup and the token stream.</p>
     </div>
   </section>
 </article>

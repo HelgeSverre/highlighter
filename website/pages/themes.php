@@ -30,7 +30,7 @@ $samples = [
         TS,
 ];
 
-// Each theme gets its own class prefix, so three stylesheets share the page.
+// Each theme gets its own class prefix, so their stylesheets share the page.
 $themes = ['github-dark', 'github-light', 'classic'];
 $css = '';
 $rows = [];
@@ -39,7 +39,7 @@ foreach ($themes as $i => $name) {
     $css .= $theme->css . '.t' . $i . '-block{--t' . $i . '-block-margin:0}';
     $highlighter = new Highlighter(highlighter()->languages(), $theme);
     foreach ($samples as $language => $source) {
-        $rows[$language][$name] = frame(timed(static fn (): string => $highlighter->block($source, $language)));
+        $rows[$language][$name] = frame($highlighter->block($source, $language));
     }
 }
 
@@ -67,7 +67,7 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
     <p class="margin">/themes</p>
     <div>
       <h1>Themes</h1>
-      <p class="lede">A theme maps each token kind to a colour and owns the stylesheet. Four are built in. Every block on this page was rendered with them when you asked for it.</p>
+      <p class="lede">A theme maps each token kind to a colour and owns the stylesheet. github-dark, github-light, classic and auto are built in.</p>
     </div>
   </header>
 
@@ -82,14 +82,14 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
 <?php endforeach ?>
       </div>
 <?php endforeach ?>
-      <p class="note">Each theme here has its own class prefix (<code>withClassPrefix('t0-')</code> and so on), so the three stylesheets do not override each other on one page.</p>
+      <p class="note">Each theme here has its own class prefix (<code>withClassPrefix('t0-')</code> and so on), so their stylesheets do not override each other on one page.</p>
     </div>
   </section>
 
   <section aria-labelledby="auto">
     <h2 class="margin" id="auto"><span class="n">§2</span> auto</h2>
     <div class="body">
-      <p><code>Themes::auto()</code> is github-light, and github-dark when the reader's system is set to dark, with no script: the stylesheet carries both palettes and switches with <code>prefers-color-scheme</code>. This site uses it for all of its own blocks, so they follow the page. Switch your system's appearance to see this one change.</p>
+      <p><code>Themes::auto()</code> is github-light, and github-dark when the reader's system is set to dark, with no script: the stylesheet carries both palettes and switches with <code>prefers-color-scheme</code>.</p>
       <?= code('php', $samples['php']) ?>
       <p>To pair two other themes, or to switch with a class instead of the media query:</p>
       <?= code('php', <<<'PHP'
@@ -111,7 +111,7 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
       <?= code('css', $restyle) ?>
       <p class="io">and restyles this block, the same call as above with <code>lineNumbers: true, highlight: [5]</code>:</p>
       <div class="restyled"><?= code('php', $samples['php'], new RenderOptions(lineNumbers: true, highlight: [5])) ?></div>
-      <p>The site itself changes its blocks only this way. These are the rules from its stylesheet, <code>assets/site.css</code>, read from the file:</p>
+      <p>This site's own block rules, from <code>assets/site.css</code>:</p>
       <?= code('css', $siteRules) ?>
       <p><?= doc('block-anatomy.md', 'Block anatomy', 'custom-properties') ?> lists every property and its default.</p>
     </div>

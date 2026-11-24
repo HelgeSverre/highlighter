@@ -7,9 +7,11 @@
  * @var string $head
  * @var string $content
  * @var string $path
+ * @var bool $wide
  */
 $section = '/' . explode('/', ltrim($path, '/'))[0];
-[$blocks, $seconds] = stats();
+
+$glyph = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="fg" d="M0 0H16V10H10V16H0Z"/></svg>';
 ?>
 <!doctype html>
 <html lang="en">
@@ -19,6 +21,7 @@ $section = '/' . explode('/', ltrim($path, '/'))[0];
 <meta name="color-scheme" content="light dark">
 <title><?= e($title === '' ? 'highlighter' : $title . ' · highlighter') ?></title>
 <meta name="description" content="<?= e($lede !== '' ? strip_tags($lede) : 'A syntax highlighter for PHP 8.5.') ?>">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.css">
 <style id="hl-theme"><?= highlighter()->css() ?></style>
 <?= $head ?>
@@ -27,24 +30,21 @@ $section = '/' . explode('/', ltrim($path, '/'))[0];
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 <header class="masthead">
-  <a class="wordmark" href="/"<?= $path === '/' ? ' aria-current="page"' : '' ?>><mark>high</mark>lighter</a>
+  <a class="wordmark" href="/"<?= $path === '/' ? ' aria-current="page"' : '' ?>><?= $glyph ?>highlighter</a>
   <nav aria-label="Site">
     <ul>
 <?php foreach (PAGES as $href => [$label]): if ($href === '/') continue; ?>
       <li><a href="<?= e($href) ?>"<?= $section === $href ? ' aria-current="' . ($path === $href ? 'page' : 'true') . '"' : '' ?>><?= e($label) ?></a></li>
 <?php endforeach ?>
-      <li><a href="/demo">Playground</a></li>
       <li><a href="<?= e(REPO . '/tree/main/docs') ?>">Docs<span class="out" aria-hidden="true">↗</span></a></li>
     </ul>
   </nav>
 </header>
-<main id="main">
+<main id="main"<?= $wide ? ' class="full"' : '' ?>>
 <?= $content ?>
 </main>
 <footer class="colophon">
-  <p>helgesverre/highlighter. MIT licence. Written by Helge Sverre.</p>
-  <p><a href="<?= e(REPO) ?>">Source</a> · <a href="<?= e(REPO . '/blob/main/CHANGELOG.md') ?>">Changelog</a> · <a href="/demo">Playground</a></p>
-  <p class="stats">This page: <?= $blocks ?> <?= $blocks === 1 ? 'block' : 'blocks' ?> highlighted on the server in <?= number_format($seconds * 1000, 1) ?> ms, PHP <?= e(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?>, when you requested it.</p>
+  <nav aria-label="Elsewhere"><a href="<?= e(REPO) ?>">GitHub</a> <a href="<?= e(REPO . '/tree/main/docs') ?>">Docs</a> <a href="/playground">Playground</a></nav>
 </footer>
 </body>
 </html>

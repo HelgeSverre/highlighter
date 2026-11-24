@@ -44,12 +44,7 @@ highlight *ARGS:
 
 # === Serve ===
 
-[doc('Serve the modern web demo (default port 8080)')]
-[group('serve')]
-demo port="8080":
-    "{{ php }}" -S localhost:{{ port }} -t public
-
-[doc('Serve the website, with the playground at /demo (default port 8080)')]
+[doc('Serve the website and its playground (default port 8080)')]
 [group('serve')]
 site port="8080":
     "{{ php }}" -S localhost:{{ port }} -t website website/router.php

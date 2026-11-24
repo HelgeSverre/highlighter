@@ -380,7 +380,7 @@ Renderers `ansi` (default), `span`, `font`, `json`, `svg` and `png`; line option
 php -S localhost:8080 -t website website/router.php   # or: just site
 ```
 
-The website: a few PHP pages whose code samples are all highlighted by the library when they are requested, a small form to try it, and the playground at `/demo`. The playground (`public/index.php`, also served on its own with `php -S localhost:8080 -t public`) pastes code and live-switches language, renderer and theme; the ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), bundled in `public/assets/`, with a server-rendered fallback). [website/README.md](website/README.md) has the server rule for deploying the site.
+The website: a few PHP pages whose code samples are all highlighted by the library when they are requested, and a playground at `/playground` to paste code and switch language, theme, renderer and block options, with the rendered output, the raw output and the token stream side by side. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), bundled in `website/assets/xterm/`, with a server-rendered fallback). [website/README.md](website/README.md) has the server rule for deploying the site.
 
 ## Programmatic token stream
 

@@ -38,7 +38,7 @@ $arguments = ['lineNumbers' => true, 'lineAnchors' => 'L', 'fileName' => $fileNa
 <?php if ($file === null): ?>
       <p>There is no sample file for this language.</p>
 <?php else: ?>
-      <p>The file as it is in the repository, rendered with <code><?= e(php_call('new RenderOptions', array_filter($arguments, static fn (mixed $v): bool => $v !== null))) ?></code>. Every line has an anchor: <a href="#L3">#L3</a> marks line 3.</p>
+      <p>Rendered with <code><?= e(php_call('new RenderOptions', array_filter($arguments, static fn (mixed $v): bool => $v !== null))) ?></code>. <a href="#L3">#L3</a> links to line 3.</p>
       <?= code($id, $source, new RenderOptions(...$arguments)) ?>
 <?php endif ?>
       <nav class="pager" aria-label="Languages">

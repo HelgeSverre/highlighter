@@ -56,16 +56,20 @@ for (const inspect of document.querySelectorAll(".inspect")) {
   code.addEventListener("mouseleave", () => (status.textContent = idle));
 }
 
-// Forms that re-render on the server: the try-it form posts, the blocks workbench gets.
+// Forms that re-render on the server: the playground posts, the blocks workbench gets.
+// Only the answer to the latest request is shown, so a slow one cannot overwrite it.
+let latest = 0;
 const send = async (output, request) => {
+  const id = ++latest;
   output.setAttribute("aria-busy", "true");
   try {
     const response = await fetch(request.url, request);
-    output.innerHTML = await request.read(response);
+    const html = await request.read(response);
+    if (id === latest) output.innerHTML = html;
   } catch (error) {
-    output.textContent = `The request failed: ${error.message}`;
+    if (id === latest) output.textContent = `The request failed: ${error.message}`;
   } finally {
-    output.removeAttribute("aria-busy");
+    if (id === latest) output.removeAttribute("aria-busy");
   }
 };
 
@@ -77,22 +81,102 @@ const debounce = (fn, ms) => {
   };
 };
 
-for (const form of document.querySelectorAll("form[data-try]")) {
-  const output = document.getElementById("try-output");
-  const run = () =>
+// ANSI output: a real terminal emulator (xterm.js, loaded by the playground page) shows
+// the exact bytes; the server-rendered copy inside stays when the script is missing.
+const mountTerminals = (root) => {
+  if (typeof Terminal === "undefined") return;
+  for (const host of root.querySelectorAll(".pg-terminal[data-ansi]")) {
+    const bytes = Uint8Array.from(atob(host.dataset.ansi), (c) => c.charCodeAt(0));
+    const text = new TextDecoder().decode(bytes);
+    const lines = text.replace(/\x1b\[[0-9;]*m/g, "").split("\n");
+    const style = getComputedStyle(host);
+    const terminal = new Terminal({
+      rows: Math.max(lines.length, 1),
+      cols: Math.max(80, ...lines.map((line) => line.length + 1)),
+      convertEol: true,
+      disableStdin: true,
+      cursorInactiveStyle: "none",
+      scrollback: 0,
+      fontFamily: style.fontFamily,
+      fontSize: parseFloat(style.fontSize) || 13,
+      theme: {
+        background: host.dataset.background,
+        foreground: host.dataset.foreground,
+        cursor: host.dataset.background,
+      },
+    });
+    host.removeAttribute("data-ansi");
+    host.replaceChildren();
+    host.style.background = host.dataset.background;
+    terminal.open(host);
+    terminal.write(`\x1b[?25l${text}`);
+  }
+};
+
+for (const form of document.querySelectorAll("form[data-playground]")) {
+  const output = document.getElementById("pg-output");
+  const textarea = form.querySelector("textarea");
+  const tabs = document.querySelector("[data-tabs]");
+  let active = "rendered";
+
+  // Tabs: one pane at a time, the choice kept across re-renders.
+  const showPane = () => {
+    for (const pane of output.querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== active;
+    for (const tab of tabs.querySelectorAll("[data-tab]")) {
+      const selected = tab.dataset.tab === active;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+  };
+  tabs.hidden = false;
+  output.classList.add("tabbed");
+  tabs.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-tab]");
+    if (!tab) return;
+    active = tab.dataset.tab;
+    showPane();
+  });
+  tabs.addEventListener("keydown", (event) => {
+    const all = [...tabs.querySelectorAll("[data-tab]")];
+    const at = all.findIndex((tab) => tab.dataset.tab === active);
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    const next = all[(at + step + all.length) % all.length];
+    active = next.dataset.tab;
+    showPane();
+    next.focus();
+  });
+
+  const run = (load = false) => {
+    const body = new URLSearchParams(new FormData(form));
+    if (load) body.set("load", "1");
     send(output, {
-      url: form.action.split("#")[0],
+      url: form.action,
       method: "POST",
       headers: { "X-Requested-With": "fetch" },
-      body: new URLSearchParams(new FormData(form)),
-      read: (response) => response.text(),
+      body,
+      read: async (response) => {
+        const data = await response.json();
+        if (typeof data.code === "string") textarea.value = data.code;
+        return data.output;
+      },
+    }).then(() => {
+      showPane();
+      mountTerminals(output);
     });
+  };
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    run();
+    run(event.submitter?.name === "load");
   });
-  form.addEventListener("change", run);
-  form.querySelector("textarea")?.addEventListener("input", debounce(run, 350));
+  form.addEventListener("change", (event) => {
+    if (event.target === textarea) return;
+    run(event.target.name === "lang");
+  });
+  textarea.addEventListener("input", debounce(() => run(), 350));
+  showPane();
+  mountTerminals(output);
 }
 
 for (const form of document.querySelectorAll("form[data-workbench]")) {

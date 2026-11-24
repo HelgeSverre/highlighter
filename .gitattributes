@@ -6,7 +6,6 @@
 /bench            export-ignore
 /docs             export-ignore
 /examples         export-ignore
-/public           export-ignore
 /tests            export-ignore
 /website          export-ignore
 /.gitattributes   export-ignore

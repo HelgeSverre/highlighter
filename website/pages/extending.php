@@ -63,7 +63,7 @@ $mine = new Highlighter($highlighter->languages(), $theme);
 $head = '<style>' . $theme->css . '.my-block{--my-block-margin:0}</style>';
 
 // renderer:start
-/** Plain text with every keyword in capitals: a renderer is three methods. */
+/** Plain text with every keyword in capitals: a renderer is open(), write() and flush(). */
 final class ShoutingRenderer implements Renderer
 {
     private string $out = '';
@@ -100,17 +100,17 @@ $shouted = $highlighter->highlight($loop, 'php', new ShoutingRenderer());
     <p class="margin">/extending</p>
     <div>
       <h1>Extending</h1>
-      <p class="lede">Languages, themes and renderers are all open. The language, theme and renderer below are run when the page is requested, and their samples are read from the page's own source, so what you see is what ran.</p>
+      <p class="lede">Languages, themes and renderers are all open.</p>
     </div>
   </header>
 
   <section aria-labelledby="config">
     <h2 class="margin" id="config"><span class="n">§1</span> A language by configuration</h2>
     <div class="body">
-      <p>Most languages are data: keyword lists, comment and string delimiters, and switches for what else to recognise. <code>GrammarConfig</code> holds it and <code>KeywordGrammar</code> reads it. Gleam is not built in; this page registers it.</p>
+      <p>Most languages are data: keyword lists, comment and string delimiters, and switches for what else to recognise. <code>GrammarConfig</code> holds it and <code>KeywordGrammar</code> reads it. Gleam is not built in; this registers it:</p>
       <?= code('php', $excerpt('gleam')) ?>
       <p class="io">and highlights this Gleam with it:</p>
-      <?= frame(timed(static fn (): string => $highlighter->block($gleamCode, 'gleam'))) ?>
+      <?= frame($highlighter->block($gleamCode, 'gleam')) ?>
       <p>Grammars can also be registered as a factory, <code>fn () =&gt; new KeywordGrammar(…)</code>, built on first use. <?= doc('adding-a-language.md', 'Adding a language', 'grammarconfig-reference') ?> lists every <code>GrammarConfig</code> key.</p>
     </div>
   </section>
@@ -161,7 +161,7 @@ $shouted = $highlighter->highlight($loop, 'php', new ShoutingRenderer());
       <p>Change a built-in theme one kind at a time, and give it a class prefix of its own so it can sit next to another on one page:</p>
       <?= code('php', $excerpt('theme')) ?>
       <p class="io">The Gleam sample in that theme, with <code>$mine-&gt;styleTag()</code> on the page:</p>
-      <?= frame(timed(static fn (): string => $mine->block($gleamCode, 'gleam'))) ?>
+      <?= frame($mine->block($gleamCode, 'gleam')) ?>
     </div>
   </section>
 
