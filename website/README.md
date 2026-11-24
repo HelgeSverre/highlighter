@@ -13,7 +13,6 @@ assets/site.js      copy buttons, token marks, form results without a reload (op
 assets/xterm/       xterm.js, the terminal emulator the playground shows ANSI output in
 ```
 
-
 ## Run it
 
 ```sh
