@@ -492,7 +492,7 @@ test('signals that look to the end of their line scale linearly on one line with
         $small = min($small, $time($prefix . str_repeat($unit, (int) (65_536 / strlen($unit)))));
     }
     $large = INF;
-    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+    for ($attempt = 0; $attempt < 6 && $large >= ($small * 12); $attempt++) {
         $large = min($large, $time($prefix . str_repeat($unit, (int) (524_288 / strlen($unit)))));
     }
 

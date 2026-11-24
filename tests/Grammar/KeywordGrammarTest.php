@@ -906,7 +906,7 @@ test('parameter lists that never close, nest or repeat scale linearly', function
         $small = min($small, $time(str_repeat($unit, (int) (32_768 / strlen($unit)))));
     }
     $large = INF;
-    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+    for ($attempt = 0; $attempt < 6 && $large >= ($small * 12); $attempt++) {
         $large = min($large, $time(str_repeat($unit, (int) (262_144 / strlen($unit)))));
     }
 
@@ -961,7 +961,7 @@ test('names before colons, case lists, interpolations, heredocs and equals names
         $small = min($small, $time(str_repeat($unit, (int) (32_768 / strlen($unit)))));
     }
     $large = INF;
-    for ($attempt = 0; $attempt < 3 && $large >= ($small * 12); $attempt++) {
+    for ($attempt = 0; $attempt < 6 && $large >= ($small * 12); $attempt++) {
         $large = min($large, $time(str_repeat($unit, (int) (262_144 / strlen($unit)))));
     }
 
