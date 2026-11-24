@@ -1,0 +1,861 @@
+/*
+ * highlighter: the site.
+ *
+ * A ruled sheet: section labels sit in a margin column, the text in one measure next to
+ * them, hairlines between sections. One accent, highlighter-pen yellow, used the way a
+ * pen is used: to mark. Code blocks are the library's own `auto` theme, restyled only
+ * through its --hl-* custom properties (see "Code blocks" below).
+ */
+
+/* --- Tokens ---------------------------------------------------------------- */
+
+:root {
+  color-scheme: light dark;
+
+  --paper: #f6f4ee;
+  --paper-2: #efece3;
+  --ink: #1d1c19;
+  --ink-2: #57534a;
+  --rule: #d8d3c6;
+  --rule-strong: #b3ac9b;
+  --mark: #ffe14a;
+  --mark-ink: #1d1c19;
+  --focus: #1d1c19;
+  --code-paper: #fffefb;
+  --error: #9b1c1c;
+
+  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, "Iowan Old Style", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  --text: 1.0625rem;
+  --small: 0.875rem;
+  --label: 0.8125rem;
+  --code: 0.8125rem;
+  --h1: clamp(1.875rem, 1.3rem + 2.2vw, 2.625rem);
+  --h3: 1.1875rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.25rem;
+  --space-7: 3.5rem;
+
+  --margin-col: 10.5rem;
+  --measure: 46rem;
+  --sheet: calc(var(--margin-col) + var(--space-6) + var(--measure));
+  --radius: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161512;
+    --paper-2: #1e1d19;
+    --ink: #ebe7dc;
+    --ink-2: #a8a294;
+    --rule: #34322b;
+    --rule-strong: #575247;
+    --mark: #f5d63d;
+    --mark-ink: #161512;
+    --focus: #f5d63d;
+    --code-paper: #0f0e0c;
+    --error: #ff9b8f;
+  }
+}
+
+/* --- Base ------------------------------------------------------------------ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--text) / 1.6 var(--serif);
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: var(--rule-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+code,
+kbd,
+pre,
+textarea,
+select,
+button,
+input {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+}
+
+:not(pre) > code {
+  font-size: 0.86em;
+  padding: 0.05em 0.25em;
+  background: var(--paper-2);
+  border-radius: var(--radius);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: var(--h1);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: var(--h3);
+  font-weight: 600;
+  margin-block: var(--space-6) var(--space-3);
+}
+
+p,
+ul,
+ol,
+dl {
+  margin-block: 0 var(--space-4);
+}
+
+mark {
+  background: var(--mark);
+  color: var(--mark-ink);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: -3rem;
+  padding: var(--space-2) var(--space-3);
+  background: var(--mark);
+  color: var(--mark-ink);
+  font: var(--label) var(--mono);
+  z-index: 2;
+}
+
+.skip:focus {
+  top: var(--space-2);
+}
+
+/* --- Masthead -------------------------------------------------------------- */
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  max-width: var(--sheet);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  border-bottom: 1px solid var(--ink);
+  font-family: var(--mono);
+}
+
+.wordmark {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.wordmark mark {
+  padding: 0 0.1em;
+  margin-inline-start: -0.1em;
+}
+
+.masthead ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--label);
+}
+
+.masthead nav a {
+  text-decoration: none;
+  color: var(--ink-2);
+  padding: 0.1em 0.15em;
+}
+
+.masthead nav a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+}
+
+.masthead nav a[aria-current] {
+  color: var(--mark-ink);
+  background: var(--mark);
+}
+
+.out {
+  font-size: 0.85em;
+  margin-inline-start: 0.15em;
+}
+
+/* --- The sheet ------------------------------------------------------------- */
+
+main {
+  max-width: var(--sheet);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+}
+
+.sheet > header,
+.sheet > section {
+  display: grid;
+  grid-template-columns: var(--margin-col) minmax(0, var(--measure));
+  column-gap: var(--space-6);
+  padding-block: var(--space-6) var(--space-5);
+}
+
+.sheet > section {
+  border-top: 1px solid var(--rule);
+}
+
+.sheet > header {
+  padding-block: var(--space-7) var(--space-6);
+}
+
+.margin {
+  margin: 0;
+  padding-top: 0.35rem;
+  font: 500 var(--label) / 1.5 var(--mono);
+  color: var(--ink-2);
+}
+
+h2.margin {
+  color: var(--ink);
+  position: sticky;
+  top: var(--space-4);
+  align-self: start;
+}
+
+.margin .n {
+  display: block;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.lede {
+  margin-block: var(--space-4) var(--space-5);
+  font-size: 1.1875rem;
+  line-height: 1.55;
+  max-width: 40rem;
+}
+
+.note,
+.hint {
+  font-size: var(--small);
+  color: var(--ink-2);
+}
+
+.body > :last-child {
+  margin-bottom: 0;
+}
+
+.body > h3:first-child {
+  margin-top: 0;
+}
+
+/* Small labels above an input/output pair. */
+.io {
+  margin: var(--space-4) 0 var(--space-2);
+  font: var(--label) var(--mono);
+  color: var(--ink-2);
+}
+
+/* --- Labelled lists -------------------------------------------------------- */
+
+.facts {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+}
+
+.facts dt,
+.facts dd {
+  margin: 0;
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+
+.facts dt {
+  font: 600 var(--label) / 1.9 var(--mono);
+}
+
+.facts dd {
+  padding-inline-start: var(--space-4);
+}
+
+.facts > :nth-child(-n + 2) {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* --- Code blocks ----------------------------------------------------------- *
+ * The library's stylesheet draws the block. The site changes it only through the
+ * documented custom properties, declared on .hl-block, which outranks the theme's
+ * zero-specificity :where(.hl-block). The dark values repeat inside the media query
+ * because the theme's own dark palette sets the same properties there. */
+
+.code {
+  margin-block: var(--space-4) var(--space-5);
+  border: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: var(--code);
+  line-height: 1.6;
+  font-variant-ligatures: none;
+}
+
+.code pre,
+.code code {
+  font-family: inherit;
+}
+
+.hl-block {
+  --hl-block-margin: 0;
+  --hl-block-border-radius: 0;
+  --hl-block-background: var(--code-paper);
+  --hl-header-background: var(--paper-2);
+  --hl-header-border-color: var(--rule);
+  --hl-header-color: var(--ink);
+  --hl-header-font-size: 0.9375em;
+  --hl-header-padding: 0.45em 1em;
+  --hl-copy-button-border-radius: var(--radius);
+  --hl-copy-button-border-color: var(--rule-strong);
+  --hl-highlighted-background: color-mix(in srgb, var(--mark) 30%, transparent);
+  --hl-targeted-background: color-mix(in srgb, var(--mark) 45%, transparent);
+  --hl-selection-background: color-mix(in srgb, var(--mark) 55%, transparent);
+  --hl-scroll-tab-size: 4;
+}
+
+@media (prefers-color-scheme: dark) {
+  .hl-block {
+    --hl-block-background: var(--code-paper);
+    --hl-highlighted-background: color-mix(in srgb, var(--mark) 16%, transparent);
+    --hl-targeted-background: color-mix(in srgb, var(--mark) 24%, transparent);
+    --hl-selection-background: color-mix(in srgb, var(--mark) 35%, transparent);
+  }
+}
+
+/* --- The token-kind inspector (home) --------------------------------------- */
+
+.inspect .code {
+  margin-bottom: 0;
+}
+
+.kinds {
+  border: 1px solid var(--rule);
+  border-top: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  font: var(--label) / 1.5 var(--mono);
+}
+
+.kinds-head {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+}
+
+.kinds ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kinds button {
+  display: inline-flex;
+  gap: 0.6em;
+  padding: 0.15em 0.5em;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kinds button:hover,
+.kinds button[aria-pressed="true"] {
+  background: var(--mark);
+  border-color: var(--mark);
+  color: var(--mark-ink);
+}
+
+.kinds .c {
+  color: var(--ink-2);
+}
+
+.kinds button:hover .c,
+.kinds button[aria-pressed="true"] .c {
+  color: inherit;
+}
+
+.token-status {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.token-status b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* --- Forms ----------------------------------------------------------------- */
+
+.try {
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+}
+
+.try-controls,
+.workbench-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  font: var(--label) var(--mono);
+}
+
+.try-controls label,
+.workbench-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+select,
+input[type="text"],
+textarea,
+button {
+  font-size: var(--label);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+}
+
+select,
+input[type="text"] {
+  padding: 0.2em 0.35em;
+}
+
+input[type="text"] {
+  width: 9em;
+}
+
+input[name="title"],
+input[name="fileName"] {
+  width: 16em;
+  max-width: 100%;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--ink);
+  margin: 0;
+}
+
+.try-source {
+  display: block;
+}
+
+.try textarea {
+  display: block;
+  width: 100%;
+  min-height: 14rem;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: var(--code-paper);
+  font-size: var(--code);
+  line-height: 1.6;
+  tab-size: 4;
+  resize: vertical;
+}
+
+.try-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+button[type="submit"] {
+  padding: 0.3em 0.9em;
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+  cursor: pointer;
+}
+
+button[type="submit"]:hover {
+  background: var(--mark);
+  color: var(--mark-ink);
+  border-color: var(--mark);
+}
+
+.try-output {
+  margin-top: var(--space-4);
+  font-family: var(--mono);
+  font-size: var(--code);
+  line-height: 1.6;
+}
+
+.try-output .try-block {
+  --try-block-margin: 0;
+}
+
+.try-output[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.try-error {
+  font-family: var(--serif);
+  font-size: var(--small);
+  color: var(--error);
+  border: 1px solid currentColor;
+  padding: var(--space-2) var(--space-3);
+}
+
+/* --- Tables and indexes ---------------------------------------------------- */
+
+.scroll-x {
+  overflow-x: auto;
+  margin-block: var(--space-4);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font: var(--label) / 1.45 var(--mono);
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.4em 0.9em 0.4em 0;
+  border-top: 1px solid var(--rule);
+}
+
+th {
+  font-weight: 600;
+  color: var(--ink-2);
+  border-top: 0;
+  border-bottom: 1px solid var(--ink);
+}
+
+td.id a {
+  font-weight: 600;
+}
+
+td .none {
+  color: var(--rule-strong);
+}
+
+.index-letter {
+  color: var(--ink-2);
+}
+
+/* Pager between language pages. */
+.pager {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font: var(--label) var(--mono);
+}
+
+/* --- Option rows (blocks page) --------------------------------------------- */
+
+.option {
+  margin-block: var(--space-6);
+}
+
+.option:first-child {
+  margin-top: 0;
+}
+
+.option h3 {
+  margin: 0 0 var(--space-2);
+}
+
+.option h3 code {
+  font-size: 0.8em;
+  font-weight: 400;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  column-gap: var(--space-5);
+  margin: var(--space-3) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  counter-reset: part;
+  font-size: var(--small);
+}
+
+.parts li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--rule);
+  counter-increment: part;
+}
+
+.parts li::before {
+  content: counter(part);
+  font: var(--label) / 1.7 var(--mono);
+  color: var(--ink-2);
+}
+
+.parts button {
+  padding: 0 0.3em;
+  margin-inline-start: -0.3em;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 600 var(--label) / 1.7 var(--mono);
+  text-align: left;
+  cursor: help;
+}
+
+.parts button:hover,
+.parts button:focus-visible {
+  background: var(--mark);
+  color: var(--mark-ink);
+}
+
+.parts .what {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: var(--label);
+}
+
+/* --- Terminal and images --------------------------------------------------- */
+
+.terminal {
+  margin-block: var(--space-4) var(--space-5);
+  border: 1px solid var(--rule);
+  background: #11100d;
+  color: #ebe7dc;
+}
+
+.terminal pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  font-size: var(--code);
+  line-height: 1.55;
+}
+
+.terminal .prompt {
+  color: #f5d63d;
+}
+
+.figure-svg {
+  margin-block: var(--space-4);
+  overflow-x: auto;
+}
+
+.figure-svg svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* --- Theme comparison ------------------------------------------------------ */
+
+.theme-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4) var(--space-5);
+}
+
+.theme-row figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-row .code {
+  flex: 1;
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.theme-row .code > * {
+  height: 100%;
+}
+
+.theme-row figcaption {
+  margin-top: var(--space-2);
+  font: var(--label) var(--mono);
+  color: var(--ink-2);
+}
+
+/* Bridges list */
+.bridge {
+  padding-block: var(--space-4) var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.bridge:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.bridge h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.bridge h3 .pkg {
+  font: 400 var(--label) var(--mono);
+  color: var(--ink-2);
+}
+
+.bridge .code {
+  margin-block: var(--space-3);
+}
+
+/* --- Colophon -------------------------------------------------------------- */
+
+.colophon {
+  max-width: var(--sheet);
+  margin: var(--space-6) auto 0;
+  padding: var(--space-4) var(--space-4) var(--space-7);
+  border-top: 1px solid var(--ink);
+  font: var(--label) / 1.6 var(--mono);
+  color: var(--ink-2);
+}
+
+.colophon p {
+  margin: 0 0 var(--space-2);
+  max-width: 60rem;
+}
+
+/* --- Narrow screens -------------------------------------------------------- */
+
+@media (max-width: 52rem) {
+  .sheet > header,
+  .sheet > section {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-5) var(--space-4);
+  }
+
+  .sheet > header {
+    padding-top: var(--space-6);
+  }
+
+  .margin {
+    padding-top: 0;
+    margin-bottom: var(--space-3);
+  }
+
+  h2.margin {
+    position: static;
+  }
+
+  .margin .n {
+    display: inline;
+    margin-inline-end: 0.5em;
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .facts dd {
+    padding-inline-start: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .facts > :nth-child(2) {
+    padding-top: 0;
+  }
+
+  .facts dt:not(:first-child) {
+    padding-top: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .try-output {
+    transition: opacity 0.15s;
+  }
+}
+
+/* A figure that takes the margin column too, on screens wide enough for one. */
+@media (min-width: 52.01rem) {
+  .wide {
+    margin-inline-start: calc(-1 * (var(--margin-col) + var(--space-6)));
+  }
+}
+
+/* A sticky label would slide over a wide figure. */
+.sheet > section:has(.wide) h2.margin {
+  position: static;
+}

@@ -4,7 +4,7 @@
 php-version = "8.5.0"
 
 [source]
-paths = ["src", "tests", "examples", "bench", "public", "bin/highlight", "website/router.php", "docs/gallery"]
+paths = ["src", "tests", "examples", "bench", "public", "bin/highlight", "website/router.php", "website/index.php", "website/lib.php", "docs/gallery"]
 # A Blade template is not PHP source: the formatter must not rewrite the sample.
 excludes = ["examples/sample.blade.php"]
 

@@ -264,9 +264,6 @@ function e(string $value): string
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Highlighter Demo</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
 <style>
   :root {
     --brand: #facc15;
@@ -605,8 +602,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     <div class="controls">
       <nav style="display: flex; gap: 1.5rem; margin-right: 1.5rem;">
-        <a href="/extending.html" style="color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;">Docs</a>
-        <a href="https://github.com/helgesverre/highlighter" style="color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;">GitHub</a>
+        <a href="/extending" style="color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;">Extending</a>
+        <a href="https://github.com/HelgeSverre/highlighter" style="color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;">GitHub</a>
       </nav>
       <div class="field">
         <label for="lang">Language</label>
