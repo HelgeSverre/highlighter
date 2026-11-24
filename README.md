@@ -8,7 +8,7 @@ A clean, extensible, **fast** syntax highlighter for PHP 8.5.
 - **Complete code blocks** — line numbers, highlighted, added and focused lines, a header with title, file name and copy button, line anchors, collapsible ranges, wrapping, bracket pairs and indent guides, all styled through CSS custom properties. Diffs are highlighted in the language of the file they change, with the changed words marked.
 - **Framework bridges** — CommonMark, Laravel (Blade), Twig, Symfony, Craft CMS, Statamic (Antlers, Markdown, Bard), Latte, Parsedown (Kirby, Pico) and Fluid (TYPO3).
 
-Ships out of the box with 58 languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex, text**.
+Ships out of the box with these languages: **php, blade, twig, html, xml, css, scss, js, ts, jsx, json, yaml, toml, ini, env, markdown, python, ruby, go, rust, java, kotlin, swift, c, cpp, csharp, lua, sql, graphql, bash, dockerfile, makefile, hcl, diff, dart, fsharp, sema, vue, svelte, astro, mdx, json5, csv, tsv, elixir, zig, haskell, r, powershell, protobuf, regex, nginx, apache, http, scala, nix, latex, text**.
 
 > Requires **PHP >= 8.5**. The SVG and PNG renderers also need ext-mbstring, and PNG needs ext-gd with FreeType.
 
@@ -462,7 +462,7 @@ Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the
 | bash     | 6.4 ms       | 7.0 ms            | 5,301 / 2,812          | 89% / 69%                           |
 | sema     | 4.8 ms       | 13.7 ms           | 2,495 / 2,292          | 74% / 76%                           |
 
-The other 39 languages are not compared; on the same ~30 KB they take:
+The other languages are not compared; on the same ~30 KB they take:
 
 | Language | Time   | Language   | Time   | Language   | Time   | Language | Time   |
 | -------- | ------ | ---------- | ------ | ---------- | ------ | -------- | ------ |
