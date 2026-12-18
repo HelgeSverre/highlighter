@@ -86,7 +86,7 @@ JSON has a simple set of tokens:
 JSON only allows double-quoted strings. The `consumeString()` method:
 
 1. Finds the opening `"`
-2. Scans character by character looking for:
+2. Jumps with `strcspn` to the next of:
    - Closing `"` → end of string
    - Backslash `\` → escape sequence
    - Newline → unterminated string (stop here for safety)
@@ -149,6 +149,9 @@ The test file `tests/Grammar/JsonLexerTest.php` covers:
 - Escaped characters
 - Unicode escapes
 - Mixed array values
+- Broken input: unterminated strings, mismatched closers, dangling dots and exponents, text that is not JSON
+
+`tests/Grammar/Languages/Json5Test.php` covers the relaxed mode.
 
 ## Sample Code
 
@@ -178,8 +181,8 @@ A sample JSON file is provided in `examples/sample.json`:
 Initially, one might think JSON could use `KeywordGrammar` with a `GrammarConfig`. However, this approach fails because:
 
 1. **No distinguishing syntax**: Both keys and string values are `"..."`
-2. **No position-based rules**: `GrammarConfig` has no concept of "this string is a key because it's before a colon"
-3. **No context tracking**: `KeywordGrammar` is stateless; it classifies each identifier independently
+2. **No position rule for strings**: `colonNames` makes a bare name before a colon a property, but a string is a string wherever it stands
+3. **No nesting**: `KeywordGrammar` does not track whether it is inside an object or an array
 
 The hand-written lexer solves this by:
 
@@ -187,16 +190,18 @@ The hand-written lexer solves this by:
 2. Using a flag to indicate when a string should be a key vs. a value
 3. Updating the flag based on the structure (after `{`, `,`, `:`)
 
-## Future Enhancements
+## JSON5 and JSONC
 
-Potential improvements to the JSON lexer:
+`new JsonLexer(relaxed: true)` reads JSON5 and JSONC with its own loop, so the strict loop stays as it is. It is registered as `json5` (alias `jsonc`, extensions `.json5` and `.jsonc`, and the files `tsconfig.json`, `jsconfig.json`, `.babelrc`, `.eslintrc.json` and `devcontainer.json`). On top of JSON it reads:
 
-1. **Comment support**: Some JSON parsers accept `//` and `/* */` comments (non-standard)
-2. **Trailing commas**: Some parsers accept trailing commas in objects/arrays
-3. **Single-quoted strings**: Some JSON variants allow single-quoted strings
-4. **Date literals**: Some extensions support ISO date strings as a special type
+- `//` and `/* */` comments, through `CommentScan`
+- single-quoted strings and keys
+- bare identifier keys as `Property`
+- hex numbers, signs, leading and trailing decimal points
+- `Infinity` and `NaN`, signed or not, as `Constant`
+- `\x` escapes and a backslash before a line break as a continuation
 
-These would require additional configuration options or a more complex state machine.
+Trailing commas need no rule in either mode: a `,` before `}` or `]` is punctuation, and the closer pops the nesting as usual.
 
 ## See Also
 

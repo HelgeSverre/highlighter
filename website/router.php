@@ -8,7 +8,7 @@ declare(strict_types=1);
  *     php -S localhost:8080 -t website website/router.php
  *
  * Files under /assets/ are served as they are; every other path goes to the front
- * controller, index.php, which also mounts the playground (public/index.php) at /demo.
+ * controller, index.php, which also serves the playground at /playground.
  */
 
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);

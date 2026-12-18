@@ -7,7 +7,7 @@ index.php           front controller: routes, security headers, the playground's
 router.php          router for PHP's built-in server
 lib.php             helpers: code(), the language list, the CLI runner, block options, the playground
 pages/*.php         one template per page
-partials/*.php      the page shell and the try-it form
+partials/*.php      the page shell, the block-option controls and the playground's output
 assets/site.css     the stylesheet; code blocks are restyled through --hl-* properties only
 assets/site.js      copy buttons, token marks, form results without a reload (optional)
 assets/xterm/       xterm.js, the terminal emulator the playground shows ANSI output in

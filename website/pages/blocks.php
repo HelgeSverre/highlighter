@@ -190,7 +190,7 @@ $examples = [
     <p class="margin">/blocks</p>
     <div>
       <h1>Blocks</h1>
-      <p class="lede"><code>block()</code> returns a complete code block. With no options it is a <code>&lt;pre&gt;</code> of tokens; any <code>RenderOptions</code> wraps every line, and each option adds a part. Everything is styled by the theme's stylesheet; the library ships no JavaScript.</p>
+      <p class="lede"><code>block()</code> returns a complete code block. With no options it is a <code>&lt;pre&gt;</code> of tokens, and a diff a <code>&lt;pre&gt;</code> of lines; any <code>RenderOptions</code> wraps every line, and each option adds a part. Everything is styled by the theme's stylesheet; the library ships no JavaScript.</p>
     </div>
   </header>
 

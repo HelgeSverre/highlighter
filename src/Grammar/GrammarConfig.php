@@ -215,7 +215,7 @@ final readonly class GrammarConfig
      * @param string                     $parameterNames   how a definition's parameter list names its parameters, so they are told from their types and defaults: 'last' (the name that ends a slot's pattern: `a`, `a = 1`, `a: T`, `T a`), 'colon' (the name before the slot's colon: `x: i32`, `to point: Point`), 'first' (the slot's first name, before its type: Go `a, b int`), or '' for none. The list is the `(` after the name a $functionDeclarators keyword introduces, or directly after the keyword (`function (a)`, Go's receiver `func (s *S) Name(`)
      * @param string                     $arrowParameters  the arrow of an arrow function, '=>' or '->', whose parameters are parameters: `a => …`, `(a, b) => …`, `(a: T): R => …`; '' for none
      * @param list<string>               $lambdaKeywords   keywords followed by parameters without brackets, up to a colon (Python `lambda a, b=1: …`)
-     * @param string                     $docTags          the tag convention of the doc comments, a {@see DocDialect} value ('phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift'), or '' for none: its tags are doc tags, and the types and names after them types and parameters (`@param {string} name`)
+     * @param string                     $docTags          the tag convention of the doc comments, a {@see DocDialect} value ('phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift', 'luadoc', 'powershell'), or '' for none: its tags are doc tags, and the types and names after them types and parameters (`@param {string} name`)
      * @param array<string, string>      $templateTags     tag => language id: a template string directly after the tag holds code in that language (JS `` sql`…` ``, `` html`…` ``; Scala `sql"""…"""` with $interpolatorPrefixes). A tag is a name, which may also stand as a member (`Prisma.sql`); `name.` is any member of the name (`styled.div`) and `name(` any call of it (`styled(Button)`). A template string is one of the $multilineStrings, or with $interpolatorPrefixes a string behind a name. Its interpolations stay code of this language. Needs the registry
      * @param bool                       $templateComments a block comment that holds only a language id or alias, directly before a template string, tags it: `` /* html *&#47; `…` ``
      * @param bool                       $languageComments a comment reading `language=ID` (IntelliJ's `// language=SQL`) makes the first string that opens after it, on its line or the next, code in that language
@@ -344,7 +344,10 @@ final readonly class GrammarConfig
         }
         $this->docDialect = $docTags === '' ? null : DocDialect::tryFrom($docTags);
         if ($docTags !== '' && $this->docDialect === null) {
-            throw InvalidGrammarConfigException::wrongType('docTags', "'phpdoc', 'jsdoc', 'javadoc', 'doxygen', 'yard', 'xmldoc', 'swift' or ''");
+            throw InvalidGrammarConfigException::wrongType(
+                'docTags',
+                implode(', ', array_map(static fn (DocDialect $d): string => "'{$d->value}'", DocDialect::cases())) . " or ''",
+            );
         }
         if (! in_array($arrowParameters, ['', '=>', '->'], true)) {
             throw InvalidGrammarConfigException::wrongType('arrowParameters', "'=>', '->' or ''");

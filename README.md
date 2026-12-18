@@ -183,7 +183,7 @@ Coming from an earlier build: the `<pre>` was `hl-code` and is now `hl-block hl-
 
 ### Diffs
 
-`block($diff, 'diff')` marks the lines itself: added, removed, file header and hunk header lines get their own classes, the words that changed between a removed and an added line are wrapped in `hl-inline-change`, and each file's lines are highlighted in that file's language, detected from its `---`/`+++` paths. `diff-php` (any `diff-<lang>`) reads the whole diff as one language. The header text has its own token kinds: `diff-header`, `diff-path` and `diff-range`. Through `highlight()` and the other renderers a diff is coloured line by line. See [Diffs](docs/diffs.md).
+`block($diff, 'diff')` is in line mode with or without `RenderOptions` and marks the lines itself: added, removed, file header and hunk header lines get their own classes, the words that changed between a removed and an added line are wrapped in `hl-inline-change`, and each file's lines are highlighted in that file's language, detected from its `---`/`+++` paths. `diff-php` (any `diff-<lang>`) reads the whole diff as one language. The header text has its own token kinds: `diff-header`, `diff-path` and `diff-range`. Through `highlight()` and the other renderers a diff is coloured line by line. See [Diffs](docs/diffs.md).
 
 ### Images
 
@@ -259,17 +259,18 @@ Two strategies co-exist behind one `Grammar` interface. The choice per language 
 | r                                                                                                                                       | `RLexer`                                | Dotted names, `%op%` operators, raw strings, argument names in calls        |
 | latex                                                                                                                                   | `LatexLexer`                            | Text and math mode; verbatim environments                                   |
 | markdown, mdx                                                                                                                           | `MarkdownLexer` (mdx as a mode)         | Block/inline structure; fenced code nests other grammars                    |
+| text                                                                                                                                    | `PlainLexer`                            | Output that is not code: the whole input is one plain run                   |
 
 **Markdown nests the other grammars.** A fenced code block tagged with a language —
 ` ```php ` — is handed to that language's grammar and streamed into the same
 renderer, so embedded code is highlighted as itself (an unknown language is left as
-a plain string). YAML (`---`) and TOML (`+++`) front matter is read as YAML and TOML. MDX adds `import`/`export` blocks, JSX tags and `{expressions}`, read as jsx, with Markdown between the tags. That's the whole architecture in miniature: one renderer, many grammars.
+a plain string). The label is read as `LanguageRegistry::resolve()` reads it, so `language-php` and `.php` work too, and fences inside blockquotes are code as well. YAML (`---`) and TOML (`+++`) front matter is read as YAML and TOML. MDX adds `import`/`export` blocks, JSX tags and `{expressions}`, read as jsx, with Markdown between the tags. That's the whole architecture in miniature: one renderer, many grammars.
 
 **Templates keep their host language.** Blade and Twig are HTML with constructs spliced in, so `<div class="a {{ $b }} c">` is still one attribute value and a `<style>` block is still CSS. Blade expressions, directive arguments and `@php` blocks are highlighted as PHP; Twig expressions get their own tokens (filters, tests, `#{…}` interpolation). CSS at-rules such as `@media`, and attribute shorthands such as `@click`, are not mistaken for directives. A file named `*.blade.php` is detected as Blade.
 
 **Components read their framework's syntax.** Vue `{{ }}` and directive values (`v-if`, `:prop`, `@click`), Svelte `{expression}` and `{#if}`/`{:else}`/`{/if}` blocks, and Astro's `---` front matter (as TypeScript) and `{expression}` (as JSX) are highlighted as code; `lang` on `<script>` and `<style>` picks the language.
 
-**Strings that say what they hold are read as it.** A PHP heredoc or nowdoc whose label names a language (`<<<SQL`, `<<<'HTML'`), a Ruby, shell or Dockerfile heredoc named the same way (`<<~SQL`, `<<'PY'`), a JavaScript tagged template (`` sql`…` ``, `` html`…` ``, `` css`…` ``, `` gql`…` ``, `` styled.div`…` ``, `` /* html */ `…` ``), a Scala `sql"…"`, a Kotlin or Java string after `// language=SQL`, and regex literals and the patterns of `preg_*`, Python `re`, Go `regexp` and Rust `Regex::new` calls are highlighted in their language, with their interpolations still highlighted as the host's code. Only explicit signals count; content is never guessed at.
+**Strings that say what they hold are read as it.** A PHP heredoc or nowdoc whose label names a language (`<<<SQL`, `<<<'HTML'`), a Ruby, HCL, shell or Dockerfile heredoc named the same way (`<<~SQL`, `<<'PY'`), a JavaScript tagged template (`` sql`…` ``, `` html`…` ``, `` css`…` ``, `` gql`…` ``, `` styled.div`…` ``, `` /* html */ `…` ``), a Scala `sql"…"`, a Kotlin or Java string after `// language=SQL`, regex literals, Elixir `~r` sigils, Sema `#"…"` literals and the patterns of `preg_*`, Python `re`, Go `regexp` and Rust `Regex::new` calls, and LaTeX `minted`, `lstlisting` and `\mintinline` bodies are highlighted in their language, with their interpolations still highlighted as the host's code. Only explicit signals count; content is never guessed at.
 
 **Shell and YAML are read by position.** In a shell script a word is a command, an argument, an assignment or a keyword depending on where it stands; expansions (`$x`, `${…}`, `$(…)`) are highlighted inside double quotes and unquoted heredocs. In YAML a scalar is a key when a separating colon follows it, and a number or constant only when the whole scalar is one.
 
@@ -383,7 +384,7 @@ Renderers `ansi` (default), `span`, `font`, `json`, `svg` and `png`; line option
 php -S localhost:8080 -t website website/router.php   # or: just site
 ```
 
-The website: a few PHP pages whose code samples are all highlighted by the library when they are requested, and a playground at `/playground` to paste code and switch language, theme, renderer and block options, with the rendered output, the raw output and the token stream side by side. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), bundled in `website/assets/xterm/`, with a server-rendered fallback). [website/README.md](website/README.md) has the server rule for deploying the site.
+The website: a few PHP pages whose code samples are all highlighted by the library when they are requested, and a playground at `/playground` to paste code and switch language, theme, renderer and block options, with the rendered output, the raw output and the token stream in tabs. The ANSI renderer's output is shown in a real terminal emulator ([xterm.js](https://xtermjs.org), bundled in `website/assets/xterm/`, with a server-rendered fallback). [website/README.md](website/README.md) has the server rule for deploying the site.
 
 ## Programmatic token stream
 
@@ -393,7 +394,7 @@ foreach ($highlighter->tokens($code, 'php') as $token) {
 }
 ```
 
-Concatenating the token texts gives back the input (with line endings normalized to `\n` and trailing whitespace trimmed).
+Concatenating the token texts gives back the input (with line endings normalized to `\n`, trailing whitespace trimmed and NUL bytes replaced by U+FFFD).
 
 ## How it stays fast
 

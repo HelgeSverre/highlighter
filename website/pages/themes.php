@@ -74,7 +74,7 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
   <section aria-labelledby="builtin">
     <h2 class="margin" id="builtin"><span class="n">§1</span> Built in</h2>
     <div class="body">
-      <p><code>Themes::githubDark()</code> is the default. <code>githubLight()</code> uses the same mapping from kind to colour, from GitHub's Primer palette; <code>classic()</code> is the library's own, on parchment. Every token colour is at least 4.5:1 against its background, also on highlighted, added and removed lines, and a test holds the themes to it.</p>
+      <p><code>Themes::githubDark()</code> is the default. <code>githubLight()</code> uses the same mapping from kind to colour, from GitHub's Primer palette; <code>classic()</code> is the library's own, on parchment. Every token colour is at least 4.5:1 against its background, and on highlighted, added and removed lines too, where comments may drop to 3:1; a test holds the themes to it.</p>
 <?php foreach ($rows as $language => $cells): ?>
       <div class="theme-row wide">
 <?php foreach ($cells as $name => $block): ?>
@@ -107,7 +107,7 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
   <section aria-labelledby="properties">
     <h2 class="margin" id="properties"><span class="n">§3</span> Custom properties</h2>
     <div class="body">
-      <p>Every colour and spacing in the stylesheet is a custom property, declared on <code>:where(.hl-block)</code>, which has zero specificity. A page sets properties on <code>.hl-block</code> and wins, in whatever order the stylesheets load. This CSS is on this page:</p>
+      <p>Every colour and spacing in the stylesheet is a custom property, declared on <code>:where(.hl-block,.hl-inline)</code>, which has zero specificity. A page sets properties on <code>.hl-block</code> and wins, in whatever order the stylesheets load. This CSS is on this page:</p>
       <?= code('css', $restyle) ?>
       <p class="io">and restyles this block, the same call as above with <code>lineNumbers: true, highlight: [5]</code>:</p>
       <div class="restyled"><?= code('php', $samples['php'], new RenderOptions(lineNumbers: true, highlight: [5])) ?></div>
@@ -122,6 +122,7 @@ $siteRules = $from !== false && $to !== false ? trim(substr($siteCss, $from, $to
     <div class="body">
       <p>Themes are immutable. <code>withStyle()</code> returns a copy with one kind changed; colours are validated, since they end up in HTML, CSS and ANSI escapes. A whole theme is a <code>Theme</code> with a style per kind. <a href="/extending#theme">Extending</a> has a worked example.</p>
       <?= code('php', <<<'PHP'
+          use HelgeSverre\Highlighter\Highlighter;
           use HelgeSverre\Highlighter\Theme\{Style, Themes};
           use HelgeSverre\Highlighter\TokenKind;
 

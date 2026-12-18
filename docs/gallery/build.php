@@ -19,7 +19,7 @@ declare(strict_types=1);
  * Needs Google Chrome or Chromium (CHROME_BIN, default the macOS app path) and ext-gd
  * with FreeType plus a monospace TTF/OTF/TTC font for the PngRenderer image (GALLERY_FONT,
  * and optionally GALLERY_FONT_BOLD, GALLERY_FONT_ITALIC, GALLERY_FONT_BOLD_ITALIC).
- * Images are quantized with pngquant when it is installed and with GD otherwise, then
+ * Images are quantized with pngquant when it is installed, else with ImageMagick, then
  * passed through oxipng when that is installed.
  */
 

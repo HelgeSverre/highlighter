@@ -12,7 +12,7 @@ The highlighter supports two strategies for implementing language grammars:
 
 A language that is a dialect of one already here is often a flavour of that lexer rather than a new one: Vue, Svelte and Astro are `MarkupLexer` with a `MarkupFlavor`, MDX is `MarkdownLexer` with `mdx: true`, JSON5 is `JsonLexer` with `relaxed: true`, TSV is `CsvLexer` with a tab delimiter, and TOML, INI and dotenv share `KeyValueLexer` through `KeyValueFlavor`.
 
-Whichever you choose, a grammar must keep the contract the test suite checks: the runs it emits concatenate to the input byte for byte for any input, it emits no empty runs, raises no warnings and never throws on content, it compares ASCII bytes only, and its time grows linearly (an unclosed opener repeated thousands of times must not make it rescan to the end of the input from every position).
+Whichever you choose, a grammar must keep the contract the test suite checks: the runs it emits concatenate to the input byte for byte for any input, it emits no empty runs, raises no warnings and never throws on content, it classifies bytes the same in every locale (by its own byte lists, never `ctype_*`), and its time grows linearly (an unclosed opener repeated thousands of times must not make it rescan to the end of the input from every position).
 
 ## Approach 1: Keyword-Based Grammar (Recommended for Most Languages)
 
@@ -49,11 +49,7 @@ The `words()` helper splits a string into an array of words.
 
 Edit `src/Language/LanguageRegistry.php`:
 
-1. Add the import (if using `KeywordGrammar`):
-
-   ```php
-   use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
-   ```
+1. `KeywordGrammar` and `Configs` are already imported there.
 
 2. Register your language in the constructor. The built-ins register a factory, so the grammar is built only when a request uses it:
    ```php
@@ -84,14 +80,14 @@ test('yourlanguage tokenizes', function (string $code, string $expected) {
 ]);
 ```
 
-Run it with `php85 vendor/bin/pest tests/Grammar/Languages/YourLanguageTest.php` (the project needs PHP 8.5).
+Run it with `vendor/bin/pest tests/Grammar/Languages/YourLanguageTest.php` on PHP 8.5, or `just test tests/Grammar/Languages/YourLanguageTest.php` with `PHP` naming the binary (`PHP=php85`).
 
 ### Example: CSS
 
 CSS is a good example of a language that uses `KeywordGrammar`:
 
 ```php
-// In Configs.php
+// In Configs.php (css() and scss() share this config through stylesheet())
 public static function css(): GrammarConfig
 {
     return new GrammarConfig(
@@ -110,6 +106,7 @@ public static function css(): GrammarConfig
         hexColors: true,                     // #1e90ff is one number
         rawArguments: ['url'],               // url(img/*.png) is one string
         functionCalls: true,
+        selectors: true,                     // selectors, --custom properties
     );
 }
 ```
@@ -272,7 +269,7 @@ The `GrammarConfig` constructor accepts these parameters:
 | `stringDelimiters`       | `list<string>`               | String quote chars                                                                                                                                                                                                                                                                                                                                          | `['"', "'"]`        |
 | `multilineStrings`       | `list<string>`               | Delimiters of strings spanning lines                                                                                                                                                                                                                                                                                                                        | `[]`                |
 | `rawStrings`             | `list<string>`               | Delimiters of multi-line strings without escapes                                                                                                                                                                                                                                                                                                            | `[]`                |
-| `escape`                 | `string`                     | Escape character                                                                                                                                                                                                                                                                                                                                            | `\\`                |
+| `escape`                 | `string`                     | Escape byte, `''` for none                                                                                                                                                                                                                                                                                                                                  | `'\\'`              |
 | `operatorChars`          | `string`                     | Operator characters                                                                                                                                                                                                                                                                                                                                         | `+-*/%=<>!&\|^~?:@` |
 | `punctuationChars`       | `string`                     | Punctuation characters                                                                                                                                                                                                                                                                                                                                      | `(){}[];,.`         |
 | `extraIdentifierChars`   | `string`                     | Extra valid identifier chars                                                                                                                                                                                                                                                                                                                                | `''`                |
@@ -299,7 +296,7 @@ The `GrammarConfig` constructor accepts these parameters:
 | `qualifierTypes`         | `bool`                       | A name directly before a dot is a type (SQL `o.total`)?                                                                                                                                                                                                                                                                                                     | `false`             |
 | `functionDeclarators`    | `list<string>`               | Keywords after which the next name is a function definition, even without a parenthesis (`fn parse<T>(…)`); through a receiver to the member (`fun String.trim`, `def self.build`, `function M.load`)                                                                                                                                                       | `[]`                |
 | `colonNames`             | `bool`                       | A name directly before a single colon is a property where a field, parameter or key can stand (`readonly x: number`, `{ x: 0 }`, `Point{X: 1}`)? Not between `case` and its colon, nor a label before a loop                                                                                                                                                | `false`             |
-| `interpolation`          | `array{string,string}\|null` | Delimiters of code inside a string (`['${', '}']`, `['\\(', ')']`); applies to `multilineStrings`, or to `f`-prefixed strings when `stringPrefixes` is set                                                                                                                                                                                                  | `null`              |
+| `interpolation`          | `array{string,string}\|null` | Delimiters of code inside a string (`['${', '}']`, `['\\(', ')']`); applies to `multilineStrings` and `interpolatedStrings`, to `f`-prefixed strings when `stringPrefixes` is set, and to strings behind a name with `interpolatorPrefixes`                                                                                                                 | `null`              |
 | `stringPrefixes`         | `string`                     | Letters that may stand directly before a quote and belong to the string (Python `rRbBuUfF`): `r` turns escapes off, `f` turns interpolation on; `$` and `@` may be listed too (C# `$"…"` interpolates, `@"…"` has no escapes)                                                                                                                               | `''`                |
 | `attributeOpeners`       | `list<string>`               | Openers of a bracketed attribute that is one annotation up to its matching `]` (Rust `#![`, `#[`)                                                                                                                                                                                                                                                           | `[]`                |
 | `bareNamesAreProperties` | `bool`                       | A name nothing else classifies is a property (SQL columns)?                                                                                                                                                                                                                                                                                                 | `false`             |
@@ -331,10 +328,10 @@ The `GrammarConfig` constructor accepts these parameters:
 | `templateComments`       | `bool`                       | A block comment holding only a language id or alias, directly before a template string, makes it code in that language (`` /* html */ `…` ``)?                                                                                                                                                                                                              | `false`             |
 | `languageComments`       | `bool`                       | A comment reading `language=ID` (IntelliJ's `// language=SQL`) makes the first string that opens after it, on its line or the next, code in that language?                                                                                                                                                                                                  | `false`             |
 | `regexCalls`             | `list<string>`               | Calls whose first argument, a string that is the first thing after the `(`, is a regular expression: `re.compile` (Python), `regexp.MustCompile` (Go), `Regex::new` (Rust)                                                                                                                                                                                  | `[]`                |
-| `closureParameters`      | `string`                     | What ends a closure's parameters at the head of its braces, on the line they start: `in` (Swift `{ a, b in …}`) or `->` (Kotlin `{ x: Int, y -> …}`), `''` for none; never the braces of a `when` |
-| `braceDefinitions`       | `bool`                       | With `parameterNames`: a called name whose parameter list is followed by `{` is a definition without a keyword (C-family `int add(int a) {`, class methods `greet(name) {`); not for languages whose calls take a trailing block |
-| `delimitedRawStrings`    | `bool`                       | `R"tag(…)tag"` is one string without escapes that may span lines, behind an encoding prefix too (`u8R`, `LR`); the tag is at most 16 bytes (C++) |
-| `dollarQuotes`           | `bool`                       | `$$…$$` and `$tag$…$tag$` are strings without escapes that span lines, and `$1` is a variable (PostgreSQL) |
+| `closureParameters`      | `string`                     | What ends a closure's parameters at the head of its braces, on the line they start: `in` (Swift `{ a, b in …}`) or `->` (Kotlin `{ x: Int, y -> …}`), `''` for none; never the braces of a `when` | `''` |
+| `braceDefinitions`       | `bool`                       | With `parameterNames`: a called name whose parameter list is followed by `{` is a definition without a keyword (C-family `int add(int a) {`, class methods `greet(name) {`); not for languages whose calls take a trailing block | `false` |
+| `delimitedRawStrings`    | `bool`                       | `R"tag(…)tag"` is one string without escapes that may span lines, behind an encoding prefix too (`u8R`, `LR`); the tag is at most 16 bytes (C++) | `false` |
+| `dollarQuotes`           | `bool`                       | `$$…$$` and `$tag$…$tag$` are strings without escapes that span lines, and `$1` is a variable (PostgreSQL) | `false` |
 
 ## TokenKind Reference
 
@@ -386,7 +383,7 @@ A grammar tells where a function is defined (`FunctionDefinition`) from where it
 | Scala                           | `def name`                                                               | `name: Type` slots, each of a curried definition's lists, `using`; lambdas `(a, b) =>` and `x =>`                                                               |
 | Zig                             | `fn name`                                                                | `name: Type` slots, `comptime T: type`                                                                                                                          |
 | Lua                             | `function name`, `function M.name`, `function obj:name`                  | definitions and anonymous functions                                                                                                                             |
-| Ruby                            | `def name`, `def self.name`, `def valid?(`, `def name=(`                 | definitions (`*rest`, `key:`, `**opts`, `&block`) and blocks `{ \, `def name a, b` without parentheses |a, b\| }`, `do \|x\|`                                                                         |
+| Ruby                            | `def name`, `def self.name`, `def valid?(`, `def name=(`                 | definitions (`*rest`, `key:`, `**opts`, `&block`), `def name a, b` without parentheses, and blocks `{ \|a, b\| }`, `do \|x\|`                                                                         |
 | C, C++, Java, C#, Dart          | a name whose parameter list is followed by `{` (`int add(int a, int b) {`, past a return type or qualifiers) | the names that list introduces (`int a`) |
 | Protocol Buffers                | `rpc Name`                                                               | none: a request is a type                                                                                                                                       |
 | Elixir                          | `def`, `defp`, `defmacro`, `defguard` names                              | names bound in their `( … )` patterns and in a `fn` head before `->`; not defaults after `\\`, `::` types, `^pins` or `when` guards                             |
@@ -400,10 +397,9 @@ A grammar tells where a function is defined (`FunctionDefinition`) from where it
 Known limits, as inputs that read wrong:
 
 - A parameter is marked where the list introduces it; its uses in the body are not: `return a + b` keeps `a` and `b` as they were.
-- C, C++, C#, Java and Dart define functions without a keyword, so only a list followed by `{` counts: a prototype (`int add(int a);`) and a constructor call (C++ `std::string s(10, 'x');`) mark nothing, and neither does a definition whose `{` comes more than 128 bytes after its list. F#, GraphQL, HCL, CSS and SCSS mark no definitions or parameters; SQL marks the name after `create function` unless it is a keyword (`add`).
-- A Kotlin or Swift closure head must sit on one line, the line of its `{` or the next. Swift's `init(…)` and Kotlin's primary constructor (`class A(val x: Int)`, where `x` is a property) are not read.
+- C, C++, C#, Java and Dart define functions without a keyword, so only a list followed by `{` counts: a prototype (`int add(int a);`) and a constructor call (C++ `std::string s(10, 'x');`) mark nothing, and neither does a definition with a comment between its list and its `{` (`int add(int a) /* sum */ {`) or whose `{` comes more than 128 bytes after its list. F#, GraphQL, HCL, CSS and SCSS mark no definitions or parameters; SQL marks the name after `create function` unless it is a keyword (`add`).
+- A Kotlin or Swift closure head must sit on one line, the line of its `{` or the first one after it with code, and no comment may stand before it: in `{ a,⏎ b in …}` and `{ // sum⏎ a, b in …}` nothing is a parameter. Swift's `init(…)` and Kotlin's primary constructor (`class A(val x: Int)`, where `x` is a property) are not read.
 - Python's `self` and `cls` stay constants, and Rust's `self` a keyword.
-- Ruby's `def name a, b` without parentheses has no list to read.
 - An arrow function's list must start with a name, a pattern, a spread or its end, and close within 2 KB: `(/* id */ a) => a` is not read. A parenthesised branch of a conditional before an arrow on the same line reads as one: in `ok ? (a) : b => c`, `a` is a parameter.
 - A string or comment that holds a lone bracket confuses a list read with another grammar's quotes (a JavaScript regex `/[)]/` as a default value).
 - A `;` ends a list read unless it stands in braces or brackets inside the list (`{ x: number; }`, `[u8; 32]`); an arrow function whose type holds one is read only when a `{` or `[` opens within 256 bytes of its `(` and its arrow follows within 2 KB.
