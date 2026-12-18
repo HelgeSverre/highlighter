@@ -48,6 +48,8 @@ final class CommentScan
         'yard' => 'TFHXNB@',
         'xmldoc' => 'TFHXNB<',
         'swift' => 'TFHXNB-*+',
+        'luadoc' => 'TFHXNB@',
+        'powershell' => 'TFHXNB.',
     ];
 
     /**
@@ -64,10 +66,30 @@ final class CommentScan
         'yard' => '~[TFHXNB][A-Z]|@~',
         'xmldoc' => '~[TFHXNB][A-Z]|<[/a-z]~',
         'swift' => '~[TFHXNB][A-Z]|[-*+][ \t]~',
+        'luadoc' => '~[TFHXNB][A-Z]|@~',
+        'powershell' => '~[TFHXNB][A-Z]|\.[A-Za-z]~',
     ];
 
     /** What may stand between the start of a line and a block tag: indentation, the comment's opener, the stars that lead its lines. */
-    private const string DECORATION = " \t/*!#'";
+    private const string DECORATION = " \t/*!#'-";
+
+    private const array POWERSHELL_TAGS = [
+        'synopsis' => true,
+        'description' => true,
+        'parameter' => true,
+        'example' => true,
+        'inputs' => true,
+        'outputs' => true,
+        'notes' => true,
+        'link' => true,
+        'component' => true,
+        'role' => true,
+        'functionality' => true,
+        'forwardhelptargetname' => true,
+        'forwardhelpcategory' => true,
+        'remotehelprunspace' => true,
+        'externalhelp' => true,
+    ];
 
     private const array YARD_TAGS = [
         'abstract' => true,
@@ -215,6 +237,8 @@ final class CommentScan
                 $i = self::xmlTag($out, $text, $from, $i, $kind);
             } elseif ($dialect === DocDialect::SwiftMarkup) {
                 $i = self::callout($out, $text, $from, $i, $kind);
+            } elseif ($dialect === DocDialect::PowerShell) {
+                $i = self::psTag($out, $text, $from, $i, $kind);
             } elseif ($dialect !== null) {
                 $i = self::tag($out, $text, $from, $i, $dialect, $kind);
             } else {
@@ -416,10 +440,10 @@ final class CommentScan
             return;
         }
         self::mark($out, $text, $from, $name[0], $name[1], $name[2] ? TokenKind::Type : $nameKind, $kind);
-        // YARD puts the types after the name as often as before it: `@param name [String]`.
-        if ($type === null && $dialect === DocDialect::Yard) {
+        // YARD and LuaDoc put the type after the name: `@param name [String]`, `---@param name string`.
+        if ($type === null && ($dialect === DocDialect::Yard || $dialect === DocDialect::LuaDoc)) {
             $p = $name[1] + strspn($text, " \t", $name[1], max(0, $limit - $name[1]));
-            $type = self::type($text, $p, $limit, $dialect, false);
+            $type = self::type($text, $p, $limit, $dialect, $dialect === DocDialect::LuaDoc);
             if ($type !== null) {
                 self::mark($out, $text, $from, $type[0], $type[1], TokenKind::Type, $kind);
             }
@@ -484,8 +508,38 @@ final class CommentScan
                 default => null,
             },
             DocDialect::SwiftMarkup => $tag === 'parameter' ? [self::NAMED, TokenKind::Parameter] : null,
+            DocDialect::LuaDoc => match ($tag) {
+                'param' => [self::NAMED, TokenKind::Parameter],
+                'field' => [self::NAMED, TokenKind::Property],
+                'return', 'type', 'class', 'alias', 'generic', 'overload' => [self::TYPED, TokenKind::Type],
+                default => null,
+            },
+            DocDialect::PowerShell => $tag === 'parameter' ? [self::NAMED, TokenKind::Parameter] : null,
             DocDialect::XmlDoc => null,
         };
+    }
+
+    /** A PowerShell comment-based help tag at $i (`.SYNOPSIS`, `.PARAMETER name`). */
+    private static function psTag(Renderer $out, string $text, int &$from, int $i, TokenKind $kind): int
+    {
+        if (! self::firstOnLine($text, $i)) {
+            return $i + 1;
+        }
+        $word = strspn($text, self::LETTERS, $i + 1);
+        if ($word === 0) {
+            return $i + 1;
+        }
+        $end = $i + 1 + $word;
+        $name = strtolower(substr($text, $i + 1, $word));
+        if (! array_key_exists($name, self::POWERSHELL_TAGS)) {
+            return $end;
+        }
+        self::mark($out, $text, $from, $i, $end, TokenKind::DocTag, $kind);
+        if ($name === 'parameter') {
+            self::arguments($out, $text, $from, $name, DocDialect::PowerShell, $kind);
+        }
+
+        return $from;
     }
 
     /**
@@ -529,6 +583,11 @@ final class CommentScan
                 $depth--;
             } elseif ($byte === ' ' || $byte === "\t") {
                 if ($depth === 0) {
+                    // PHPDoc callable return type: `callable(int): void $cb`.
+                    if ($dialect === DocDialect::PhpDoc && $i >= ($p + 2) && $text[$i - 1] === ':' && $text[$i - 2] === ')') {
+                        $i += strspn($text, " \t", $i, $limit - $i) - 1;
+                        continue;
+                    }
                     break;
                 }
             } elseif (! str_contains(self::TYPE_BYTES, $byte)) {

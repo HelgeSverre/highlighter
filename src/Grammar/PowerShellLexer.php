@@ -783,7 +783,7 @@ final class PowerShellLexer implements Grammar
         }
 
         $this->flushPlain($start);
-        CommentScan::write($this->out, substr($this->code, $start, $end - $start));
+        CommentScan::write($this->out, substr($this->code, $start, $end - $start), TokenKind::Comment, DocDialect::PowerShell);
         $this->from = $end;
     }
 

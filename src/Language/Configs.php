@@ -595,7 +595,9 @@ final class Configs
                 rawequal rawget rawset require select setmetatable tonumber tostring type
                 unpack xpcall
             '),
-            lineComments: ['--'],
+            lineComments: ['---', '--'],
+            lineDocComments: ['---'],
+            docTags: 'luadoc',
             blockComments: [['--[[', ']]']],
             docComment: null,
             stringDelimiters: ['"', "'"],

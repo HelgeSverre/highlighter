@@ -283,6 +283,16 @@ test('doc comments mark their tags, and the types and names the tags introduce',
         "/// @param x\n/// - Returns: y\n//! @return z",
         'doc-comment:/// @param x | doc-comment:/// - Returns: y | doc-comment://! @return z',
     ],
+    'lua: LuaLS annotations name parameters, fields and types; a plain -- comment has no tags' => [
+        'lua',
+        "---@param name string the name\n---@field id integer\n---@return number\n-- @param x not a doc line",
+        'doc-comment:--- | doc-tag:@param | doc-comment:  | parameter:name | doc-comment:  | type:string | doc-comment: the name | doc-comment:--- | doc-tag:@field | doc-comment:  | property:id | doc-comment:  | type:integer | doc-comment:--- | doc-tag:@return | doc-comment:  | type:number | comment:-- @param x not a doc line',
+    ],
+    'powershell: comment-based help keywords start a line, in block and line comments' => [
+        'powershell',
+        "<#\n.SYNOPSIS\nGreets.\n.PARAMETER Name\nWho.\n.EXAMPLE\nGreet -Name x\n#>\n# .PARAMETER Path\n# see .NET docs",
+        "comment:<#\n | doc-tag:.SYNOPSIS | comment:\nGreets.\n | doc-tag:.PARAMETER | comment:  | parameter:Name | comment:\nWho.\n | doc-tag:.EXAMPLE | comment:\nGreet -Name x\n#> | comment:#  | doc-tag:.PARAMETER | comment:  | parameter:Path | comment:# see .NET docs",
+    ],
 ]);
 
 test('a comment with nothing to mark is written as one run', function (string $text, TokenKind $kind, ?DocDialect $dialect) {
@@ -399,4 +409,8 @@ test('hostile comments stay linear in their length', function (?DocDialect $dial
     'swift bullets with no line break at all' => [DocDialect::SwiftMarkup, '- Parameter a '],
     'markers in paths' => [null, '/TODO/'],
     'markers after slashes' => [null, '//TODO '],
+    'luadoc tags' => [DocDialect::LuaDoc, '---@param a '],
+    'luadoc tags with no line break at all' => [DocDialect::LuaDoc, '@param a b '],
+    'powershell help keywords' => [DocDialect::PowerShell, "\n.PARAMETER "],
+    'powershell dots' => [DocDialect::PowerShell, '.'],
 ]);

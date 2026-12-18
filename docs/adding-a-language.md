@@ -426,17 +426,19 @@ A comment without a byte that could begin a marker or tag costs one `strcspn` an
 | `yard`    | Ruby, in every comment                       | the YARD tags (`@param name [String]`, `@param [Integer] count`, `@return [Array<String>, nil]`, `@raise`, `@!attribute`); other `@words` stay text                          |
 | `xmldoc`  | C#, F# (`///`)                               | `<summary>`, `<param name="a">` with `a` a parameter, `<typeparam name="T">`, `<see cref="Foo"/>` with `Foo` a type                                                          |
 | `swift`   | Swift (`/** */`, `///`)                      | Swift Markup callouts in a list item: `- Parameter count:`, `- Returns:`, `- Throws:`, `- Note:`                                                                             |
+| `luadoc`  | Lua (`---`)                                  | LuaLS and EmmyLua annotations: `---@param name string`, `---@field id integer`, `---@return number`, `---@class`, `---@alias`; the type follows the name                      |
+| `powershell` | PowerShell, in every comment              | comment-based help keywords first on their line: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER Name` with `Name` a parameter, `.EXAMPLE`, `.NOTES`, `.LINK`                       |
 
-Markers apply in every language, comments embedded in other languages included. No language marks tags in a comment that is not a doc comment, except Ruby, where YARD reads any comment. Languages left without tags, and why:
+Markers apply in every language, comments embedded in other languages included. No language marks tags in a comment that is not a doc comment, except Ruby and PowerShell, where YARD and comment-based help read any comment. Languages left without tags, and why:
 
 - Python, Elixir and GraphQL document with strings (docstrings, `@doc """…"""`, descriptions), which are not comments: neither markers nor tags are marked in them.
 - Go has no tag convention. Rust, Zig and Dart doc comments are Markdown; a code span or an intra-doc link `[Foo]` has no token kind, so they mark nothing. Neither do KDoc's `[Foo]` links.
-- Lua's LDoc and EmmyLua annotations (`---@param name type`) and SCSS's SassDoc (`/// @param {Number} $x`) are written in comments those grammars do not treat as doc comments; PowerShell's comment-based help (`.PARAMETER Name`) and Haskell's Haddock markup are not read.
+- SCSS's SassDoc (`/// @param {Number} $x`) is written in comments the grammar does not treat as doc comments, and Haskell's Haddock markup is not read.
 
 Known limits, as inputs that read wrong:
 
 - A block tag counts only first on its line, after indentation, the opener and the stars that lead its lines; an inline tag only right after `{`. In `/** see @param below */` and `/** Adds \p a to \p b */` nothing is a tag.
-- What follows a tag is read on its line and within 256 bytes. A PHPDoc type ends at a space outside brackets: `@param callable(int): void $cb` marks `callable(int)` as the type and no name. A JSDoc type in braces that closes on the next line is not read, nor is `employees[].name` past `employees`. `@method` signatures are not read.
+- What follows a tag is read on its line and within 256 bytes. A PHPDoc type ends at a space outside brackets, except after the `):` of a callable: `@param callable(int): void $cb` marks `callable(int): void` as the type and `$cb` as the name. A JSDoc type in braces that closes on the next line is not read, nor is `employees[].name` past `employees`. `@method` signatures are not read.
 - Javadoc's `@return` takes no type, so `@return the value` marks the tag only; `@see "text"` and `@see <a href="…">` mark no type.
 - YARD's `@option opts [Type] :key` marks the tag only. Doxygen's Qt-style `/*! … */` is a plain block comment.
 - An XML documentation tag must be one of C#'s documentation tags and close on its line within 200 bytes: `List<T>` and a `<para>` split over two lines stay text.

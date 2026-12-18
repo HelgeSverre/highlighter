@@ -97,6 +97,10 @@ TXT;
   \'/a+/\', $s); preg_match(subject: $s, pattern: \'/b+/\'); foo(pattern: \'/c/\');',
         'annotation:<?php  | function:preg_match | punctuation:( | string:\'/ | operator:+ | string:/\' | punctuation:, | variable:$s | punctuation:) | punctuation:; | function:preg_match | punctuation:( | variable:subject | operator:: | variable:$s | punctuation:, | variable:pattern | operator:: | string:\'/ | operator:+ | string:/\' | punctuation:) | punctuation:; | function:foo | punctuation:( | variable:pattern | operator:: | string:\'/c/\' | punctuation:) | punctuation:;',
     ],
+    'a PHPDoc callable type keeps its return type' => [
+        '<?php /** @param callable(int): void $cb */',
+        'annotation:<?php  | doc-comment:/**  | doc-tag:@param | doc-comment:  | type:callable(int): void | doc-comment:  | parameter:$cb | doc-comment: */',
+    ],
     'class names after ::, new, instanceof, extends and implements — with comments in between' => [
         '<?php class A extends B implements C, D {} $x = new /* c */ Foo(); $x instanceof Bar; Baz::QUX; qux::quux; #[Attr] fn () => Foo::make();',
         'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | constant:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',

@@ -32,9 +32,15 @@ enum DocDialect: string
     /** Swift Markup callouts: `- Parameter name:`, `- Returns:`, `- Throws:`. */
     case SwiftMarkup = 'swift';
 
+    /** LuaLS / EmmyLua annotations: `---@param name string`, `---@return number`, `---@field id int`. */
+    case LuaDoc = 'luadoc';
+
+    /** PowerShell comment-based help: `.SYNOPSIS`, `.PARAMETER name`, `.EXAMPLE` inside `<# ... #>`. */
+    case PowerShell = 'powershell';
+
     /** Whether the convention marks tags in comments that are not doc comments too. */
     public function inPlainComments(): bool
     {
-        return $this === self::Yard;
+        return $this === self::Yard || $this === self::PowerShell;
     }
 }
