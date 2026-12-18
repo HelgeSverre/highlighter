@@ -93,10 +93,10 @@ final class PhpLexer implements Grammar
     private const int PARAMETER = -2;
 
     /** The tokens the loop writes itself, or not at all. */
-    private const array RARE = [T_COMMENT => true, T_DOC_COMMENT => true, T_ENCAPSED_AND_WHITESPACE => true];
+    private const array RARE = [T_COMMENT => true, T_DOC_COMMENT => true, T_CONSTANT_ENCAPSED_STRING => true, T_ENCAPSED_AND_WHITESPACE => true];
 
     /** With the registry, the strings may hold code too. */
-    private const array RARE_EMBEDDING = self::RARE + [T_START_HEREDOC => true, T_CONSTANT_ENCAPSED_STRING => true];
+    private const array RARE_EMBEDDING = self::RARE + [T_START_HEREDOC => true];
 
     /** The functions whose first argument is a pattern. `preg_quote` takes text, and `preg_replace_callback_array` an array. */
     private const array PATTERN_FUNCTIONS = [
@@ -173,8 +173,80 @@ final class PhpLexer implements Grammar
         }
 
         $count = count($tokens);
+        if (! $prepended && $this->languages !== null && $this->hasInlineHtml($tokens)) {
+            $html = $this->languages->tryGet('html');
+            if ($html !== null) {
+                $this->tokenizeTemplate($code, $tokens, $count, $html, $out);
+
+                return;
+            }
+        }
+
+        $this->emitTokens($tokens, 0, $count, $out);
+    }
+
+    /**
+     * Splice PHP regions into HTML so inline HTML in `.phtml` / mixed PHP templates
+     * is highlighted with {@see MarkupLexer} while preserving HTML tag/attribute state
+     * across `<?php ... ?>` and `<?= ... ?>` tags.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function tokenizeTemplate(string $code, array &$tokens, int $count, Grammar $html, Renderer $out): void
+    {
+        $regions = [];
+        $offset = 0;
+        $i = 0;
+        while ($i < $count) {
+            $token = $tokens[$i];
+            if (is_array($token) && $token[0] === T_INLINE_HTML) {
+                $offset += strlen($token[1]);
+                $i++;
+                continue;
+            }
+            $start = $offset;
+            $first = $i;
+            while ($i < $count) {
+                $current = $tokens[$i];
+                if (is_array($current) && $current[0] === T_INLINE_HTML) {
+                    break;
+                }
+                $offset += strlen(is_array($current) ? $current[1] : $current);
+                $i++;
+            }
+            if ($offset > $start) {
+                $regions[] = [$start, $offset, $first, $i];
+            }
+        }
+
+        RegionSplicer::tokenize(
+            $html,
+            $code,
+            $regions,
+            function (array $region, Renderer $to) use (&$tokens): void {
+                $this->emitTokens($tokens, $region[2], $region[3], $to);
+            },
+            $out,
+        );
+    }
+
+    /** @param array<int, array{int, string, int}|string> $tokens */
+    private function hasInlineHtml(array $tokens): bool
+    {
+        foreach ($tokens as $token) {
+            if (is_array($token) && $token[0] === T_INLINE_HTML) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<int, array{int, string, int}|string> $tokens */
+    private function emitTokens(array &$tokens, int $from, int $to, Renderer $out): void
+    {
         $rare = $this->rare;
-        for ($i = 0; $i < $count; $i++) {
+        for ($i = $from; $i < $to; $i++) {
             $token = $tokens[$i];
             if (is_array($token)) {
                 // One test for the rare tokens: comments, strings that may hold code, and the empty string the engine emits inside "$a[ 1]".
@@ -185,14 +257,25 @@ final class PhpLexer implements Grammar
                         continue;
                     }
                     if ($id === T_START_HEREDOC) {
-                        $i = $this->heredoc($tokens, $i, $count, $out);
+                        $i = $this->heredoc($tokens, $i, $to, $out);
                         continue;
                     }
                     if ($id === T_CONSTANT_ENCAPSED_STRING) {
-                        if (($tokens[$i - 1] ?? null) === '(' && $this->pattern($tokens, $i, $out)) {
+                        if ($this->languages !== null && $this->pattern($tokens, $i, $out)) {
                             continue;
                         }
-                    } elseif ($token[1] === '') {
+                        // `'…'` and `b'…'` take only `\\` and `\'`; `"…"` and `b"…"` every escape.
+                        $this->writeString($token[1], ltrim($token[1], 'bB')[0] === "'", $out);
+                        continue;
+                    }
+                    if ($id === T_ENCAPSED_AND_WHITESPACE) {
+                        // A nowdoc body (`<<<'TXT'`) is the one such token with no escapes at all.
+                        $opener = $tokens[$i - 1] ?? null;
+                        if (is_array($opener) && $opener[0] === T_START_HEREDOC && str_contains($opener[1], "'")) {
+                            $out->write(TokenKind::String, $token[1]);
+                        } elseif ($token[1] !== '') {
+                            $this->writeString($token[1], false, $out);
+                        }
                         continue;
                     }
                 }
@@ -267,8 +350,7 @@ final class PhpLexer implements Grammar
      */
     private function pattern(array $tokens, int $index, Renderer $out): bool
     {
-        $name = $tokens[$index - 2] ?? null;
-        if (! is_array($name) || ! array_key_exists(strtolower(ltrim($name[1], '\\')), self::PATTERN_FUNCTIONS)) {
+        if (! $this->isPatternArgument($tokens, $index)) {
             return false;
         }
         $text = $tokens[$index][1];
@@ -425,6 +507,12 @@ final class PhpLexer implements Grammar
             return true; // the common case: the file starts with its open tag
         }
 
+        // Valid bare PHP snippets never begin with an HTML tag (`<a`, `<div`, `<!`, `<!--`).
+        $trimmed = ltrim($code);
+        if (str_starts_with($trimmed, '<') && ! str_starts_with($trimmed, '<<<')) {
+            return true;
+        }
+
         // Read it as a snippet: if the tag text survives outside strings and comments,
         // it was a real tag in a template; otherwise it was only quoted or commented.
         $outside = '';
@@ -560,6 +648,14 @@ final class PhpLexer implements Grammar
         if ($before === T_NEW || $before === T_ATTRIBUTE || $before === T_INSTANCEOF || $before === T_EXTENDS || $before === T_IMPLEMENTS) {
             return TokenKind::Type;
         }
+        // Subsequent attribute in a group: `#[Route("/x"), Cache(3600)]`.
+        if ($before === 0 && $this->inAttributeGroup($tokens, $index)) {
+            return TokenKind::Type;
+        }
+        // PHP 8.4+ property hooks: `get => ...`, `get { ... }`, `set { ... }`, `set(string $v) { ... }`.
+        if (($lower === 'get' || $lower === 'set') && $this->isPropertyHook($tokens, $index, $lower)) {
+            return TokenKind::Keyword;
+        }
 
         if (array_key_exists($lower, self::TYPE_NAMES)) {
             return in_array($lower, ['true', 'false', 'null'], true) ? TokenKind::Constant : TokenKind::Type;
@@ -652,5 +748,215 @@ final class PhpLexer implements Grammar
         }
 
         return '';
+    }
+
+    /** Emit a PHP string token, splitting out valid escape sequences as {@see TokenKind::StringEscape}. */
+    private function writeString(string $text, bool $singleQuoted, Renderer $out): void
+    {
+        if (! str_contains($text, '\\')) {
+            $out->write(TokenKind::String, $text);
+
+            return;
+        }
+        $len = strlen($text);
+        $pos = 0;
+        $runStart = 0;
+        while ($pos < $len) {
+            $slash = strpos($text, '\\', $pos);
+            if ($slash === false || ($slash + 1) >= $len) {
+                break;
+            }
+            $next = $text[$slash + 1];
+            $escapeLen = 0;
+            if ($singleQuoted) {
+                if ($next === '\\' || $next === "'") {
+                    $escapeLen = 2;
+                }
+            } elseif (str_contains('nrtvef\\$"', $next)) {
+                $escapeLen = 2;
+            } elseif ($next === 'x') {
+                $hex = strspn($text, '0123456789abcdefABCDEF', $slash + 2, 2);
+                if ($hex > 0) {
+                    $escapeLen = 2 + $hex;
+                }
+            } elseif ($next === 'u' && ($text[$slash + 2] ?? '') === '{') {
+                $hex = strspn($text, '0123456789abcdefABCDEF', $slash + 3);
+                if ($hex > 0 && ($text[$slash + 3 + $hex] ?? '') === '}') {
+                    $escapeLen = 4 + $hex;
+                }
+            } elseif ($next >= '0' && $next <= '7') {
+                $escapeLen = 1 + strspn($text, '01234567', $slash + 1, 3);
+            }
+
+            if ($escapeLen === 0) {
+                $pos = $slash + 1;
+                continue;
+            }
+            if ($slash > $runStart) {
+                $out->write(TokenKind::String, substr($text, $runStart, $slash - $runStart));
+            }
+            $out->write(TokenKind::StringEscape, substr($text, $slash, $escapeLen));
+            $pos = $slash + $escapeLen;
+            $runStart = $pos;
+        }
+        if ($runStart < $len) {
+            $out->write(TokenKind::String, substr($text, $runStart));
+        }
+    }
+
+    /**
+     * Whether the string at $index is the pattern argument of a `preg_*` call —
+     * either the first positional argument (allowing whitespace/comments after `(`)
+     * or a named `pattern:` argument.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function isPatternArgument(array $tokens, int $index): bool
+    {
+        $prev = $this->prevSignificantIndex($tokens, $index);
+        if ($prev < 0) {
+            return false;
+        }
+        if ($tokens[$prev] === '(') {
+            $fn = $this->prevSignificantIndex($tokens, $prev);
+
+            return $fn >= 0 && is_array($tokens[$fn]) && array_key_exists(strtolower(ltrim($tokens[$fn][1], '\\')), self::PATTERN_FUNCTIONS);
+        }
+        if ($tokens[$prev] !== ':') {
+            return false;
+        }
+        $arg = $this->prevSignificantIndex($tokens, $prev);
+        if ($arg < 0 || ! is_array($tokens[$arg]) || $tokens[$arg][0] !== T_STRING || strcasecmp($tokens[$arg][1], 'pattern') !== 0) {
+            return false;
+        }
+        // Walk back to the enclosing '(' of the call, bounded to stay linear.
+        $depth = 0;
+        $limit = max(0, $arg - 64);
+        for ($j = $arg - 1; $j >= $limit; $j--) {
+            $entry = $tokens[$j];
+            if ($entry === ')') {
+                $depth++;
+            } elseif ($entry === '(') {
+                if ($depth === 0) {
+                    $fn = $this->prevSignificantIndex($tokens, $j);
+
+                    return $fn >= 0 && is_array($tokens[$fn]) && array_key_exists(strtolower(ltrim($tokens[$fn][1], '\\')), self::PATTERN_FUNCTIONS);
+                }
+                $depth--;
+            } elseif ($entry === ';' || $entry === '{' || $entry === '}') {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the name at $index follows `,` at top level of a `#[...]` attribute group.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function inAttributeGroup(array $tokens, int $index): bool
+    {
+        $prev = $this->prevSignificantIndex($tokens, $index);
+        if ($prev < 0 || $tokens[$prev] !== ',') {
+            return false;
+        }
+        $depth = 0;
+        $limit = max(0, $prev - 128);
+        for ($j = $prev - 1; $j >= $limit; $j--) {
+            $entry = $tokens[$j];
+            if ($entry === ')' || $entry === ']') {
+                $depth++;
+            } elseif ($entry === '(' || $entry === '[') {
+                if ($depth === 0) {
+                    return false;
+                }
+                $depth--;
+            } elseif (is_array($entry) && $entry[0] === T_ATTRIBUTE) {
+                return $depth === 0;
+            } elseif ($entry === ';' || $entry === '{' || $entry === '}') {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether `get` or `set` at $index is a PHP 8.4+ property hook keyword:
+     * `get => ...`, `get { ... }`, `set { ... }`, or `set(...) { ... }` / `set(...) => ...`.
+     *
+     * @param array<int, array{int, string, int}|string> $tokens
+     */
+    private function isPropertyHook(array $tokens, int $index, string $lower): bool
+    {
+        // A hook opens the hook list or follows another hook, an attribute, `final` or `&`;
+        // `[get => 1]` and `f(get: 1)` are not hooks.
+        $prev = $this->prevSignificantIndex($tokens, $index);
+        $before = $prev < 0 ? null : $tokens[$prev];
+        $follows = is_array($before) ? $before[0] === T_FINAL || $before[0] === T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG : in_array($before, ['{', ';', '}', ']'], true);
+        if (! $follows) {
+            return false;
+        }
+        $count = count($tokens);
+        $next = $this->nextSignificantIndex($tokens, $index, $count);
+        if ($next < 0) {
+            return false;
+        }
+        $tok = $tokens[$next];
+        if ($tok === '{' || is_array($tok) && $tok[1] === '=>') {
+            return true;
+        }
+        if ($lower !== 'set' || $tok !== '(') {
+            return false;
+        }
+        $depth = 1;
+        $limit = min($count, $next + 64);
+        for ($j = $next + 1; $j < $limit; $j++) {
+            $t = $tokens[$j];
+            if ($t === '(') {
+                $depth++;
+            } elseif ($t === ')') {
+                $depth--;
+                if ($depth === 0) {
+                    $after = $this->nextSignificantIndex($tokens, $j, $count);
+                    if ($after < 0) {
+                        return false;
+                    }
+                    $afterTok = $tokens[$after];
+
+                    return $afterTok === '{' || is_array($afterTok) && $afterTok[1] === '=>';
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<int, array{int, string, int}|string> $tokens */
+    private function prevSignificantIndex(array $tokens, int $index): int
+    {
+        for ($j = $index - 1; $j >= 0; $j--) {
+            $token = $tokens[$j];
+            if (! is_array($token) || $token[0] !== T_WHITESPACE && $token[0] !== T_COMMENT && $token[0] !== T_DOC_COMMENT) {
+                return $j;
+            }
+        }
+
+        return -1;
+    }
+
+    /** @param array<int, array{int, string, int}|string> $tokens */
+    private function nextSignificantIndex(array $tokens, int $index, int $count): int
+    {
+        for ($j = $index + 1; $j < $count; $j++) {
+            $token = $tokens[$j];
+            if (! is_array($token) || $token[0] !== T_WHITESPACE && $token[0] !== T_COMMENT && $token[0] !== T_DOC_COMMENT) {
+                return $j;
+            }
+        }
+
+        return -1;
     }
 }

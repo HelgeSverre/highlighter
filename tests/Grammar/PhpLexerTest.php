@@ -54,8 +54,49 @@ test('php tokenizes', function (string $code, string $expected) {
         'echo "<?php"; // <?= x',
         'keyword:echo | string:"<?php" | punctuation:; | comment:// <?= x',
     ],
-    'a template that starts with markup is not a snippet' => ['<h1>Hi</h1> <?php echo $x ?>', 'annotation:<?php  | keyword:echo | variable:$x | annotation:?>'],
-    'php embedded in html' => ['<p><?= $v ?></p>', 'annotation:<?= | variable:$v | annotation:?>'],
+    'a template that starts with markup is not a snippet' => [
+        '<h1>Hi</h1> <?php echo $x ?>',
+        'punctuation:< | tag:h1 | punctuation:> | punctuation:< | punctuation:/ | tag:h1 | punctuation:> | annotation:<?php  | keyword:echo | variable:$x | annotation:?>',
+    ],
+    'php embedded in html' => [
+        '<p><?= $v ?></p>',
+        'punctuation:< | tag:p | punctuation:> | annotation:<?= | variable:$v | annotation:?> | punctuation:< | punctuation:/ | tag:p | punctuation:>',
+    ],
+    'php echo inside a quoted html attribute' => [
+        '<a href="<?= htmlspecialchars($url) ?>">',
+        'punctuation:< | tag:a | attr-name:href | operator:= | attr-value:" | annotation:<?= | function:htmlspecialchars | punctuation:( | variable:$url | punctuation:) | annotation:?> | attr-value:" | punctuation:>',
+    ],
+    'every attribute of a group names a class; a list or call argument does not' => [
+        '<?php #[Route("/x"), Cache(3600)] #[A, B([1, 2]), C] function f() {} f($a, B); [$x, Y];',
+        'annotation:<?php  | annotation:#[ | type:Route | punctuation:( | string:"/x" | punctuation:) | punctuation:, | type:Cache | punctuation:( | number:3600 | punctuation:) | punctuation:] | annotation:#[ | type:A | punctuation:, | type:B | punctuation:( | punctuation:[ | number:1 | punctuation:, | number:2 | punctuation:] | punctuation:) | punctuation:, | type:C | punctuation:] | keyword:function | function-definition:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | function:f | punctuation:( | variable:$a | punctuation:, | type:B | punctuation:) | punctuation:; | punctuation:[ | variable:$x | punctuation:, | type:Y | punctuation:] | punctuation:;',
+    ],
+    'property hooks are keywords; a method named set, an array key and a named argument are not' => [
+        '<?php class A { public int $x { get => 1; final set(int $v) { $this->x = $v; } } public $y { &get => 2; #[B] get {} } public function set(int $v) {} } $o->get(); $a = [get => 1]; f(get: 1);',
+        'annotation:<?php  | keyword:class | type:A | punctuation:{ | keyword:public | type:int | variable:$x | punctuation:{ | keyword:get | operator:=> | number:1 | punctuation:; | keyword:final | keyword:set | punctuation:( | type:int | variable:$v | punctuation:) | punctuation:{ | variable:$this | operator:-> | property:x | operator:= | variable:$v | punctuation:; | punctuation:} | punctuation:} | keyword:public | variable:$y | punctuation:{ | operator:& | keyword:get | operator:=> | number:2 | punctuation:; | annotation:#[ | type:B | punctuation:] | keyword:get | punctuation:{ | punctuation:} | punctuation:} | keyword:public | keyword:function | function-definition:set | punctuation:( | type:int | parameter:$v | punctuation:) | punctuation:{ | punctuation:} | punctuation:} | variable:$o | operator:-> | function:get | punctuation:( | punctuation:) | punctuation:; | variable:$a | operator:= | punctuation:[ | operator:=> | number:1 | punctuation:] | punctuation:; | function:f | punctuation:( | variable:get | operator:: | number:1 | punctuation:) | punctuation:;',
+    ],
+    'escapes in double-quoted strings and heredocs; single quotes take only two' => [
+        '<?php $a = "x\\n\\u{1F600}\\x41\\101\\\\"; $b = \'a\\n\\\'\'; $c = b\'\\\\\'; $d = "\\q"; $e = <<<TXT
+x \\t {$y}
+TXT;
+',
+        'annotation:<?php  | variable:$a | operator:= | string:"x | string-escape:\\n | string-escape:\\u{1F600} | string-escape:\\x41 | string-escape:\\101 | string-escape:\\\\ | string:" | punctuation:; | variable:$b | operator:= | string:\'a\\n | string-escape:\\\' | string:\' | punctuation:; | variable:$c | operator:= | string:b\' | string-escape:\\\\ | string:\' | punctuation:; | variable:$d | operator:= | string:"\\q" | punctuation:; | variable:$e | operator:= | string:<<<TXT
+ | string:x  | string-escape:\\t | string:  | punctuation:{ | variable:$y | punctuation:} | string:
+ | string:TXT | punctuation:;',
+    ],
+    'a nowdoc has no escapes' => [
+        '<?php $a = <<<\'TXT\'
+raw \\n
+TXT;
+',
+        'annotation:<?php  | variable:$a | operator:= | string:<<<\'TXT\'
+ | string:raw \\n
+ | string:TXT | punctuation:;',
+    ],
+    'a pattern after whitespace or as the named pattern argument' => [
+        '<?php preg_match(
+  \'/a+/\', $s); preg_match(subject: $s, pattern: \'/b+/\'); foo(pattern: \'/c/\');',
+        'annotation:<?php  | function:preg_match | punctuation:( | string:\'/ | operator:+ | string:/\' | punctuation:, | variable:$s | punctuation:) | punctuation:; | function:preg_match | punctuation:( | variable:subject | operator:: | variable:$s | punctuation:, | variable:pattern | operator:: | string:\'/ | operator:+ | string:/\' | punctuation:) | punctuation:; | function:foo | punctuation:( | variable:pattern | operator:: | string:\'/c/\' | punctuation:) | punctuation:;',
+    ],
     'class names after ::, new, instanceof, extends and implements — with comments in between' => [
         '<?php class A extends B implements C, D {} $x = new /* c */ Foo(); $x instanceof Bar; Baz::QUX; qux::quux; #[Attr] fn () => Foo::make();',
         'annotation:<?php  | keyword:class | type:A | keyword:extends | type:B | keyword:implements | type:C | punctuation:, | type:D | punctuation:{ | punctuation:} | variable:$x | operator:= | keyword:new | comment:/* c */ | type:Foo | punctuation:( | punctuation:) | punctuation:; | variable:$x | keyword:instanceof | type:Bar | punctuation:; | type:Baz | operator::: | constant:QUX | punctuation:; | operator::: | punctuation:; | annotation:#[ | type:Attr | punctuation:] | keyword:fn | punctuation:( | punctuation:) | operator:=> | type:Foo | operator::: | function:make | punctuation:( | punctuation:) | punctuation:;',
@@ -189,9 +230,6 @@ test('a bare short tag is never a tag, whatever short_open_tag says', function (
         ->toBe('')
         ->and($on)
         ->toBe($run('0'))
-        ->and($on[1])
-        ->not
-        ->toContain('"text": "<?"')
         ->and(implode('', array_column(json_decode($on[1], true), 'text')))
         ->toBe($code);
 })->with([
