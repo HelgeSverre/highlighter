@@ -22,7 +22,9 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 // OPcache that is paid on every request.
 $examples = dirname(__DIR__) . '/examples/';
 $php = rtrim(str_replace("\r\n", "\n", (string) file_get_contents($examples . 'sample.php')));
-$snippet = implode("\n", array_slice(explode("\n", $php), 0, 40));
+// sample.php is shorter than 40 lines: it goes on with its code again, without a second open tag.
+$lines = explode("\n", $php);
+$snippet = implode("\n", array_slice([...$lines, ...array_slice($lines, 1), ...array_slice($lines, 1)], 0, 40));
 $firstStart = hrtime(true);
 (void) new Highlighter()->block($snippet, 'php');
 $first = (hrtime(true) - $firstStart) / 1e6;
@@ -57,7 +59,7 @@ foreach (['php', 'js', 'ts', 'py', 'sh', 'json', 'yaml', 'css', 'html', 'sql'] a
         $fences[] = [implode("\n", array_slice($lines, $at, 5)), $registry->detect('sample.' . $extension) ?? 'text'];
     }
 }
-$fences = array_slice([...$fences, ...$fences, ...$fences, ...$fences], 0, 40);
+$fences = array_slice([...$fences, ...$fences], 0, 40); // the samples give 38; two repeat
 $pageTime = best(static function () use ($blocks, $fences): void {
     foreach ($fences as [$code, $language]) {
         (void) $blocks->block($code, $language);
@@ -70,13 +72,13 @@ file_put_contents($cached, $blocks->block($fences[0][0], $fences[0][1]));
 $readTime = best(static fn () => file_get_contents($cached), 2000);
 unlink($cached);
 
-// A cold highlighter: construct one and highlight a 640-byte PHP snippet.
+// A cold highlighter: construct one and highlight the first 640 bytes or less of sample.php, cut at a line end.
 $small = substr($php, 0, (int) strrpos(substr($php, 0, 640), "\n"));
 $cold = best(static fn () => new Highlighter()->highlight($small, 'php'), 500);
 $tempestCold = class_exists(Tempest::class) ? best(static fn () => new Tempest()->parse($small, 'php'), 500) : NAN;
 
 printf("first block in a fresh process (class loading included): %.2f ms\n", $first);
-printf("40-line PHP snippet as a block:                          %.3f ms\n", $snippetTime);
+printf("%d-line PHP snippet as a block:                          %.3f ms\n", substr_count($snippet, "\n") + 1, $snippetTime);
 printf("40 fenced blocks of 5 lines:                             %.3f ms (%.4f ms a block)\n", $pageTime, $pageTime / 40);
 printf("reading one cached block from disk:                      %.4f ms\n", $readTime);
 printf("cold start, %d-byte PHP snippet:                        %.3f ms (tempest: %.3f ms)\n\n", strlen($small), $cold, $tempestCold);

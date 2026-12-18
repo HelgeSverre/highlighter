@@ -409,7 +409,7 @@ The one deliberate cost is a single virtual call per _run_ (not per character) t
 
 ### Caching
 
-The library has no cache, on purpose. A 40-line snippet highlights as a block in about 0.08 ms, and a page of 40 fenced blocks of five lines in about 1.3 ms: 0.03 ms a block, against 0.01 ms to read a cached copy of one from disk. Turn on OPcache first: without it, loading the classes for the first block takes about 2.3 ms, far more than the highlighting.
+The library has no cache, on purpose. A 40-line snippet highlights as a block in about 0.09 ms, and a page of 40 fenced blocks of five lines in about 1.3 ms: 0.03 ms a block, against 0.01 ms to read a cached copy of one from disk. Turn on OPcache first: without it, loading the classes for the first block takes about 2.3 ms, far more than the highlighting.
 
 Caching pays off only when whole source files are rendered on every request: 30 KB takes 1 to 7 ms, depending on the language. Wrap the call in the cache you already have, with a key made of everything that changes the output (language, code, theme, options, and the library version, since output changes between releases):
 
