@@ -17,7 +17,9 @@ use HelgeSverre\Highlighter\TokenKind;
  * are scanned within a line. Fenced code blocks delegate to the language named in
  * their info string: ```` ```php ```` is tokenized by the PHP lexer and streamed
  * into the same renderer. That embedded highlighting is the whole architecture in
- * miniature — one renderer, many grammars.
+ * miniature — one renderer, many grammars. A fence in a blockquote is read the same
+ * way, its body as one text without the `>` prefixes, which go back in where each
+ * line starts.
  *
  * Front matter at the very start of the document is handed over the same way:
  * `---` fences YAML (closed by `---` or `...`), `+++` fences TOML.
@@ -39,6 +41,12 @@ final class MarkdownLexer implements Grammar
 
     /** Front matter: opening fence => [language, closing fences]. */
     private const array FRONT_MATTER = ['---' => ['yaml', ['---', '...']], '+++' => ['toml', ['+++']]];
+
+    /** A fence opener: up to three spaces, three or more backticks or tildes, then an optional language label. */
+    private const string FENCE_OPENER = '/^( {0,3})(`{3,}|~{3,})[ \t]*([\w+#.-]*)/';
+
+    /** A blockquote prefix: one `>` per level, each with the blanks around it (`> `, `>>`, `> > `). */
+    private const string QUOTE_PREFIX = '/^[ \t]*>(?:[ \t]*>)*+[ \t]?/';
 
     /** The bytes that may start an inline construct; MDX adds `{`. */
     private const string INLINE_STOPS = "`*_[!<\\";
@@ -99,24 +107,30 @@ final class MarkdownLexer implements Grammar
                 continue;
             }
 
-            // A fence opener: up to three spaces, then ``` or ~~~. A backtick fence whose
-            // line has more backticks is inline code (```like this```), not a fence.
             // The first byte after the indent decides which block constructs are even
             // possible, so most lines never reach a regex.
             $first = $line[strspn($line, " \t")] ?? '';
 
-            if (
-                ($first === '`' || $first === '~')
-                && preg_match('/^( {0,3})(`{3,}|~{3,})[ \t]*([\w+#.-]*)/', $line, $m) === 1
-                && ($m[2][0] === '~' || ! str_contains(substr($line, strlen($m[1]) + strlen($m[2])), '`'))
-            ) {
+            if (($first === '`' || $first === '~') && ($m = $this->fenceOpener($line)) !== null) {
                 $pos = $this->consumeFence($code, $pos, $len, $m, $out);
                 $blockStart = true;
 
                 continue;
             }
 
+            if ($first === '>' && preg_match(self::QUOTE_PREFIX, $line, $quote) === 1 && ($m = $this->fenceOpener(substr($line, strlen($quote[0])))) !== null) {
+                $pos = $this->consumeQuotedFence($code, $pos, $len, $quote[0], $m, $out);
+                $blockStart = true;
+
+                continue;
+            }
+
             if ($mdx === null) {
+                if ($first === '<' && $this->opensBlockComment($line)) {
+                    $pos = $this->blockComment($code, $pos, $len, $out);
+
+                    continue;
+                }
                 $this->emitLine($line, $first, $out);
                 if ($lineEnd < $len) {
                     $out->write(TokenKind::Plain, "\n");
@@ -199,6 +213,49 @@ final class MarkdownLexer implements Grammar
         return 0;
     }
 
+    /** Whether $line opens an HTML block comment: up to three spaces, then `<!--`. MDX has no HTML comments. */
+    private function opensBlockComment(string $line): bool
+    {
+        $indent = strspn($line, ' ');
+
+        return $indent <= 3 && substr($line, $indent, 4) === '<!--';
+    }
+
+    /**
+     * An HTML block comment from the line at $pos through the line its `-->` is on; the
+     * rest of that line is raw HTML, so plain. Unterminated, it runs to the end, as the
+     * HTML block it opens does.
+     *
+     * @return int where the next line starts
+     */
+    private function blockComment(string $code, int $pos, int $len, Renderer $out): int
+    {
+        $start = $pos + strspn($code, ' ', $pos);
+        if ($start > $pos) {
+            $out->write(TokenKind::Plain, substr($code, $pos, $start - $pos));
+        }
+        $close = strpos($code, '-->', $start + 2); // from the dashes, so `<!-->` is a whole comment
+        if ($close === false) {
+            $out->write(TokenKind::Comment, substr($code, $start));
+
+            return $len;
+        }
+
+        $end = $close + 3;
+        $out->write(TokenKind::Comment, substr($code, $start, $end - $start));
+        $lineEnd = $end + strcspn($code, "\n", $end);
+        if ($lineEnd > $end) {
+            $out->write(TokenKind::Plain, substr($code, $end, $lineEnd - $end));
+        }
+        if ($lineEnd < $len) {
+            $out->write(TokenKind::Plain, "\n");
+
+            return $lineEnd + 1;
+        }
+
+        return $lineEnd;
+    }
+
     /** Whether nothing but spaces, tabs and a carriage return follow $at on its line. */
     private function blankFrom(string $code, int $at): bool
     {
@@ -219,7 +276,7 @@ final class MarkdownLexer implements Grammar
         // ATX heading: the marker and the heading text are one keyword run.
         if ($first === '#' && preg_match('/^#{1,6}(?:[ \t].*)?$/', $line) === 1) {
             if ($this->mdxSyntax !== null) {
-                $this->mdxSyntax->writeHeading($line, $this->textEnd - strlen($line), $out);
+                $this->mdxSyntax->writeRun($line, $this->textEnd - strlen($line), TokenKind::Keyword, $out);
             } else {
                 $out->write(TokenKind::Keyword, $line);
             }
@@ -234,10 +291,10 @@ final class MarkdownLexer implements Grammar
             return;
         }
 
-        // Blockquote: the > prefix is an operator, the remainder is inline markdown.
-        if ($first === '>' && preg_match('/^([ \t]*>+ ?)(.*)$/', $line, $m) === 1) {
-            $out->write(TokenKind::Operator, $m[1]);
-            $this->emitInline($m[2], $out);
+        // Blockquote: the > prefix of every level is an operator, the remainder is inline markdown.
+        if ($first === '>' && preg_match(self::QUOTE_PREFIX, $line, $m) === 1) {
+            $out->write(TokenKind::Operator, $m[0]);
+            $this->emitInline(substr($line, strlen($m[0])), $out);
 
             return;
         }
@@ -294,7 +351,9 @@ final class MarkdownLexer implements Grammar
                 $char === '*' || $char === '_' => $this->emphasis($text, $pos, $char, $unclosed, $out),
                 $char === '[' => $this->link($text, $pos, $noLinkBefore, $out),
                 $char === '!' && ($text[$pos + 1] ?? '') === '[' => $this->emit(TokenKind::Punctuation, '!', $pos, $out),
-                $char === '<' => $this->mdxSyntax === null ? $this->autolink($text, $pos, $out) : $this->mdxInline($this->mdxSyntax, $text, $pos, $out),
+                $char === '<' && $this->mdxSyntax !== null => $this->mdxInline($this->mdxSyntax, $text, $pos, $out),
+                $char === '<' && substr_compare($text, '<!--', $pos, 4) === 0 => $this->inlineComment($text, $pos, $unclosed, $out),
+                $char === '<' => $this->autolink($text, $pos, $out),
                 // A backslash escape is the backslash plus one ASCII punctuation byte.
                 $char === '\\' && strspn($text, self::ESCAPABLE, $pos + 1, 1) === 1 => $this->emit(TokenKind::StringEscape, substr($text, $pos, 2), $pos, $out),
                 $char === '{' && $this->mdxSyntax !== null => $this->mdxInline($this->mdxSyntax, $text, $pos, $out),
@@ -325,7 +384,8 @@ final class MarkdownLexer implements Grammar
     /**
      * `*em*`, `**strong**`, `***both***` and the `_` forms. Markers must hug their
      * text (`2 * 3 * 4` is arithmetic) and `_` does not work inside a word
-     * (`snake_case_name` is a name).
+     * (`snake_case_name` is a name). In MDX an expression or tag inside keeps its
+     * own colours, and a marker inside one closes nothing.
      */
     /** @param array<string, true> $unclosed */
     private function emphasis(string $text, int $pos, string $char, array &$unclosed, Renderer $out): int
@@ -337,17 +397,25 @@ final class MarkdownLexer implements Grammar
             && strspn($text, " \t", $pos + $size, 1) === 0
             && ($char === '*' || $pos === 0 || strspn($text, self::WORD_CHARS, $pos - 1, 1) === 0);
 
-        $from = $pos + $size + 1;
-        while ($opens && ($closeAt = strpos($text, $marker, min($from, strlen($text)))) !== false) {
+        $scan = $pos + $size;
+        $from = $scan + 1;
+        while ($opens && ($closeAt = $this->nextMarker($text, $marker, $scan, min($from, strlen($text)))) !== false) {
             $end = $closeAt + $size;
             $closes = strspn($text, " \t", $closeAt - 1, 1) === 0 && ($char === '*' || strspn($text, self::WORD_CHARS, $end, 1) === 0);
             if ($closes) {
                 // Bold reads as a type accent, italic as a constant accent — both stand out.
-                $out->write($size === 1 ? TokenKind::Constant : TokenKind::Type, substr($text, $pos, $end - $pos));
+                $kind = $size === 1 ? TokenKind::Constant : TokenKind::Type;
+                $span = substr($text, $pos, $end - $pos);
+                if ($this->mdxSyntax !== null) {
+                    $this->mdxSyntax->writeRun($span, $this->textEnd - strlen($text) + $pos, $kind, $out);
+                } else {
+                    $out->write($kind, $span);
+                }
 
                 return $end;
             }
             $from = $closeAt + 1;
+            $scan = $from;
         }
         if ($opens) {
             $unclosed[$marker] = true; // every later candidate was just rejected
@@ -356,6 +424,42 @@ final class MarkdownLexer implements Grammar
         $out->write(TokenKind::Plain, $marker);
 
         return $pos + $size;
+    }
+
+    /**
+     * The offset of the next $marker in $text at or after $from, reading from $scan. In
+     * MDX a marker inside an expression or tag does not count, and one that runs past
+     * the end of $text leaves no marker after it there.
+     */
+    private function nextMarker(string $text, string $marker, int $scan, int $from): int|false
+    {
+        $mdx = $this->mdxSyntax;
+        if ($mdx === null) {
+            return strpos($text, $marker, $from);
+        }
+
+        $len = strlen($text);
+        $base = $this->textEnd - $len;
+        $stops = $marker[0] . '{<';
+        $at = $scan;
+        while (true) {
+            $at += strcspn($text, $stops, $at);
+            if ($at >= $len) {
+                return false;
+            }
+            if ($text[$at] !== $marker[0]) {
+                // Asked with the limit the text itself is read with, so a tag's answer stays the same for it.
+                $end = $at > 0 && $text[$at - 1] === '\\' ? -1 : $mdx->inlineEnd($base + $at, $this->limit);
+                if ($end > $this->textEnd) {
+                    return false;
+                }
+                $at = $end < 0 ? $at + 1 : $end - $base;
+            } elseif ($at >= $from && substr_compare($text, $marker, $at, strlen($marker)) === 0) {
+                return $at;
+            } else {
+                $at++;
+            }
+        }
     }
 
     /**
@@ -418,6 +522,23 @@ final class MarkdownLexer implements Grammar
         return $closeParen + 1;
     }
 
+    /**
+     * `<!-- … -->` closed on its line is a comment; otherwise the `<` is text.
+     *
+     * @param array<string, true> $unclosed
+     */
+    private function inlineComment(string $text, int $pos, array &$unclosed, Renderer $out): int
+    {
+        $close = array_key_exists('<!--', $unclosed) ? false : strpos($text, '-->', $pos + 2);
+        if ($close === false) {
+            $unclosed['<!--'] = true;
+
+            return $this->emit(TokenKind::Plain, '<', $pos, $out);
+        }
+
+        return $this->emit(TokenKind::Comment, substr($text, $pos, $close + 3 - $pos), $pos, $out);
+    }
+
     /** <https://…> or <a@b.c> autolinks: no spaces inside, so the search stays local. */
     private function autolink(string $text, int $pos, Renderer $out): int
     {
@@ -435,36 +556,32 @@ final class MarkdownLexer implements Grammar
     }
 
     /**
-     * @param array{string, string, string, string} $m  [full, indent, fence, infoString] from the opener match
+     * The fence opener $line starts with, as [full, indent, fence, label], or null. A
+     * backtick fence whose line has more backticks is inline code (```like this```).
+     *
+     * @return array{string, string, string, string}|null
+     */
+    private function fenceOpener(string $line): ?array
+    {
+        if (preg_match(self::FENCE_OPENER, $line, $m) !== 1) {
+            return null;
+        }
+        if ($m[2][0] === '`' && str_contains(substr($line, strlen($m[1]) + strlen($m[2])), '`')) {
+            return null;
+        }
+
+        return $m;
+    }
+
+    /**
+     * @param array{string, string, string, string} $m  [full, indent, fence, label] from {@see fenceOpener()}
      */
     private function consumeFence(string $code, int $pos, int $len, array $m, Renderer $out): int
     {
-        $indent = $m[1];
         $fence = $m[2];
-        $info = $m[3];
-        $fenceChar = $fence[0];
-        $minLen = strlen($fence);
 
-        // Opening line: indent, fence, optional language info string.
         $openEnd = $pos + strcspn($code, "\n", $pos);
-        if ($indent !== '') {
-            $out->write(TokenKind::Plain, $indent);
-        }
-        $out->write(TokenKind::Punctuation, $fence);
-        $tail = substr($code, $pos + strlen($indent) + $minLen, $openEnd - $pos - strlen($indent) - $minLen);
-        if ($info !== '') {
-            $spaces = strspn($tail, " \t");
-            if ($spaces !== 0) {
-                $out->write(TokenKind::Plain, substr($tail, 0, $spaces));
-            }
-            $out->write(TokenKind::Type, $info);
-            $rest = substr($tail, $spaces + strlen($info));
-            if ($rest !== '') {
-                $out->write(TokenKind::Plain, $rest);
-            }
-        } elseif ($tail !== '') {
-            $out->write(TokenKind::Plain, $tail);
-        }
+        $this->writeOpener(substr($code, $pos, $openEnd - $pos), $m, $out);
         if ($openEnd >= $len) {
             return $len;
         }
@@ -476,8 +593,7 @@ final class MarkdownLexer implements Grammar
         $closeStart = null;
         while ($scan < $len) {
             $lineEnd = $scan + strcspn($code, "\n", $scan);
-            $line = substr($code, $scan, $lineEnd - $scan);
-            if (preg_match('/^\s*' . preg_quote($fenceChar, '/') . '{' . $minLen . ',}\s*$/', $line) === 1) {
+            if ($this->closesFence(substr($code, $scan, $lineEnd - $scan), $fence)) {
                 $closeStart = $scan;
                 $closeEnd = $lineEnd;
                 break;
@@ -488,7 +604,7 @@ final class MarkdownLexer implements Grammar
         $body = substr($code, $bodyStart, ($closeStart ?? $len) - $bodyStart);
         if ($body !== '') {
             // An unknown language — or markdown nested too deep — is left as a string.
-            $embedded = $info !== '' && $this->depth < self::MAX_DEPTH ? $this->languages?->tryGet($info) : null;
+            $embedded = $this->bodyGrammar($m[3]);
             if ($embedded !== null) {
                 $this->depth++;
                 try {
@@ -505,16 +621,7 @@ final class MarkdownLexer implements Grammar
             return $len;
         }
 
-        // Closing fence line.
-        $closeLine = substr($code, $closeStart, $closeEnd - $closeStart);
-        preg_match('/^(\s*)(' . preg_quote($fenceChar, '/') . '+)(\s*)$/', $closeLine, $cm);
-        if (($cm[1] ?? '') !== '') {
-            $out->write(TokenKind::Plain, $cm[1]);
-        }
-        $out->write(TokenKind::Punctuation, $cm[2] ?? $fence);
-        if (($cm[3] ?? '') !== '') {
-            $out->write(TokenKind::Plain, $cm[3]);
-        }
+        $this->writeCloser(substr($code, $closeStart, $closeEnd - $closeStart), $fence, $out);
         if ($closeEnd < $len) {
             $out->write(TokenKind::Plain, "\n");
 
@@ -522,6 +629,190 @@ final class MarkdownLexer implements Grammar
         }
 
         return $len;
+    }
+
+    /**
+     * A fence in a blockquote. Every line of it carries the opener's quote prefix; a line
+     * without as many `>` ends the quote, and with it the fence. The body without the
+     * prefixes is read as one text, so a string or comment may span its lines, and the
+     * prefixes are written back in at the start of each line.
+     *
+     * @param array{string, string, string, string} $m  [full, indent, fence, label] from {@see fenceOpener()}
+     */
+    private function consumeQuotedFence(string $code, int $pos, int $len, string $quote, array $m, Renderer $out): int
+    {
+        $fence = $m[2];
+        $levels = substr_count($quote, '>');
+
+        $openEnd = $pos + strcspn($code, "\n", $pos);
+        $out->write(TokenKind::Operator, $quote);
+        $this->writeOpener(substr($code, $pos + strlen($quote), $openEnd - $pos - strlen($quote)), $m, $out);
+        if ($openEnd >= $len) {
+            return $len;
+        }
+        $out->write(TokenKind::Plain, "\n");
+
+        $body = '';
+        $prefixes = []; // [offset in $body, prefix] for each body line
+        $scan = $openEnd + 1;
+        $closer = null; // [prefix, line] of the closing fence
+        while ($scan < $len) {
+            $lineEnd = $scan + strcspn($code, "\n", $scan);
+            $prefix = $this->quotePrefix($code, $scan, $levels);
+            if ($prefix < 0) {
+                break;
+            }
+            $content = substr($code, $scan + $prefix, $lineEnd - $scan - $prefix);
+            if ($this->closesFence($content, $fence)) {
+                $closer = [substr($code, $scan, $prefix), $content];
+                $scan = $lineEnd;
+                break;
+            }
+            $prefixes[] = [strlen($body), substr($code, $scan, $prefix)];
+            $body .= $lineEnd < $len ? $content . "\n" : $content;
+            $scan = $lineEnd < $len ? $lineEnd + 1 : $lineEnd;
+        }
+
+        $this->writeQuotedBody($body, $prefixes, $this->bodyGrammar($m[3]), $out);
+
+        if ($closer === null) {
+            return $scan;
+        }
+
+        $out->write(TokenKind::Operator, $closer[0]);
+        $this->writeCloser($closer[1], $fence, $out);
+        if ($scan < $len) {
+            $out->write(TokenKind::Plain, "\n");
+
+            return $scan + 1;
+        }
+
+        return $len;
+    }
+
+    /**
+     * The length of the quote prefix of $levels levels on the line at $at, or -1 when
+     * the line has fewer: each level is blanks, `>` and at most one blank after it.
+     */
+    private function quotePrefix(string $code, int $at, int $levels): int
+    {
+        $start = $at;
+        for ($level = 0; $level < $levels; $level++) {
+            $at += strspn($code, " \t", $at);
+            if (($code[$at] ?? '') !== '>') {
+                return -1;
+            }
+            $at += 1 + strspn($code, " \t", $at + 1, 1);
+        }
+
+        return $at - $start;
+    }
+
+    /**
+     * A quoted fence's body, highlighted by $grammar as one text (a string without one),
+     * with each line's quote prefix written in where the line starts.
+     *
+     * @param list<array{int, string}> $prefixes [offset in $body, prefix], in order
+     */
+    private function writeQuotedBody(string $body, array $prefixes, ?Grammar $grammar, Renderer $out): void
+    {
+        $runs = [[TokenKind::String, $body]];
+        if ($grammar !== null && $body !== '') {
+            $recorder = new RunRecorder();
+            $this->depth++;
+            try {
+                $grammar->tokenize($body, $recorder);
+            } finally {
+                $this->depth--;
+            }
+            if ($recorder->bytes === strlen($body)) {
+                $runs = $recorder->runs;
+            }
+        }
+
+        $line = 0;
+        $lines = count($prefixes);
+        $at = 0;
+        foreach ($runs as [$kind, $text]) {
+            $size = strlen($text);
+            $offset = 0;
+            while ($offset < $size) {
+                if ($line < $lines && $prefixes[$line][0] === $at) {
+                    $out->write(TokenKind::Operator, $prefixes[$line][1]);
+                    $line++;
+                    continue;
+                }
+                $take = min($size - $offset, ($line < $lines ? $prefixes[$line][0] : PHP_INT_MAX) - $at);
+                $out->write($kind, $offset === 0 && $take === $size ? $text : substr($text, $offset, $take));
+                $offset += $take;
+                $at += $take;
+            }
+        }
+        // A last line with nothing after its prefix.
+        for (; $line < $lines; $line++) {
+            $out->write(TokenKind::Operator, $prefixes[$line][1]);
+        }
+    }
+
+    /**
+     * A fence's opening line after any quote prefix: indent, fence, optional label.
+     *
+     * @param array{string, string, string, string} $m  [full, indent, fence, label] from {@see fenceOpener()}
+     */
+    private function writeOpener(string $line, array $m, Renderer $out): void
+    {
+        [, $indent, $fence, $info] = $m;
+        if ($indent !== '') {
+            $out->write(TokenKind::Plain, $indent);
+        }
+        $out->write(TokenKind::Punctuation, $fence);
+        $tail = substr($line, strlen($indent) + strlen($fence));
+        if ($info !== '') {
+            $spaces = strspn($tail, " \t");
+            if ($spaces !== 0) {
+                $out->write(TokenKind::Plain, substr($tail, 0, $spaces));
+            }
+            $out->write(TokenKind::Type, $info);
+            $rest = substr($tail, $spaces + strlen($info));
+            if ($rest !== '') {
+                $out->write(TokenKind::Plain, $rest);
+            }
+        } elseif ($tail !== '') {
+            $out->write(TokenKind::Plain, $tail);
+        }
+    }
+
+    /** Whether $line closes a fence opened by $fence: the same char, at least as many, nothing else. */
+    private function closesFence(string $line, string $fence): bool
+    {
+        return preg_match('/^\s*' . preg_quote($fence[0], '/') . '{' . strlen($fence) . ',}\s*$/', $line) === 1;
+    }
+
+    /** A closing fence line, as {@see closesFence()} accepted it. */
+    private function writeCloser(string $line, string $fence, Renderer $out): void
+    {
+        preg_match('/^(\s*)(' . preg_quote($fence[0], '/') . '+)(\s*)$/', $line, $cm);
+        if (($cm[1] ?? '') !== '') {
+            $out->write(TokenKind::Plain, $cm[1]);
+        }
+        $out->write(TokenKind::Punctuation, $cm[2] ?? $fence);
+        if (($cm[3] ?? '') !== '') {
+            $out->write(TokenKind::Plain, $cm[3]);
+        }
+    }
+
+    /** The grammar for a fence body labelled $info; null for none, an unknown one, or markdown nested too deep. */
+    private function bodyGrammar(string $info): ?Grammar
+    {
+        return $info !== '' && $this->depth < self::MAX_DEPTH ? $this->fenceGrammar($info) : null;
+    }
+
+    /** The grammar a fence's language label names, read as {@see LanguageRegistry::resolve()} reads it. */
+    private function fenceGrammar(string $info): ?Grammar
+    {
+        $id = $this->languages?->resolve($info);
+
+        return $id === null ? null : $this->languages?->tryGet($id);
     }
 
     /** Emit one run and return the new position. */

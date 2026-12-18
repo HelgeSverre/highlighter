@@ -153,3 +153,129 @@ test('without a registry front matter is a string', function () {
 
     expect($collector->runs)->toBe(['punctuation:---', "string:\na: b\n", 'punctuation:---', "plain:\n", 'plain:x']);
 });
+
+test('a fence label resolves as the bridges resolve it', function (string $code, string $expected) {
+    expect(tokens('markdown', $code))->toBe($expected);
+})->with([
+    'a file extension with its dot' => ["```.php\necho 1;\n```", 'punctuation:``` | type:.php | keyword:echo | number:1 | punctuation:; | punctuation:```'],
+    'a CSS class' => ["```language-php\necho 1;\n```", 'punctuation:``` | type:language-php | keyword:echo | number:1 | punctuation:; | punctuation:```'],
+    'any case' => ["```PHP\necho 1;\n```", 'punctuation:``` | type:PHP | keyword:echo | number:1 | punctuation:; | punctuation:```'],
+    'a double extension' => ["```.blade.php\n@if (\$a)\n```", 'punctuation:``` | type:.blade.php | keyword:@if | punctuation:( | variable:$a | punctuation:) | punctuation:```'],
+    'an extension without its dot' => ["```mjs\nconst a = 1;\n```", 'punctuation:``` | type:mjs | keyword:const | operator:= | number:1 | punctuation:; | punctuation:```'],
+    'a diff of a language' => ["```diff-php\n+echo 1;\n```", 'punctuation:``` | type:diff-php | inserted:+echo 1; | punctuation:```'],
+    'an unknown label leaves a string' => ["```nope\necho 1;\n```", "punctuation:``` | type:nope | string:echo 1;\n | punctuation:```"],
+]);
+
+test('a fence in a blockquote is a fence, read as one text', function (string $code, string $expected) {
+    expect(tokens('markdown', $code))->toBe($expected);
+})->with([
+    'a fence in a language' => [
+        "> ```php\n> echo 1;\n> ```",
+        'operator:>  | punctuation:``` | type:php | operator:>  | keyword:echo | number:1 | punctuation:; | operator:>  | punctuation:```',
+    ],
+    'a string over two lines' => [
+        "> ```php\n> \$a = 'one\n> two';\n> ```",
+        "operator:>  | punctuation:``` | type:php | operator:>  | variable:\$a | operator:= | string:'one\n | operator:>  | string:two' | punctuation:; | operator:>  | punctuation:```",
+    ],
+    'a comment over two lines' => [
+        "> ```js\n> /* a\n> b */\n> ```\nafter",
+        "operator:>  | punctuation:``` | type:js | operator:>  | comment:/* a\n | operator:>  | comment:b */ | operator:>  | punctuation:```",
+    ],
+    'a nested blockquote' => [
+        "> > ```php\n> > echo 1;\n> > ```",
+        'operator:> >  | punctuation:``` | type:php | operator:> >  | keyword:echo | number:1 | punctuation:; | operator:> >  | punctuation:```',
+    ],
+    'markers without a space' => [
+        ">```php\n>echo 1;\n>```",
+        'operator:> | punctuation:``` | type:php | operator:> | keyword:echo | number:1 | punctuation:; | operator:> | punctuation:```',
+    ],
+    'a line outside the quote ends the fence' => [
+        "> ```php\n> echo 1;\n\nafter *x*",
+        'operator:>  | punctuation:``` | type:php | operator:>  | keyword:echo | number:1 | punctuation:; | constant:*x*',
+    ],
+    'a deeper marker is content' => [
+        "> ```\n> > not a quote\n> ```",
+        "operator:>  | punctuation:``` | operator:>  | string:> not a quote\n | operator:>  | punctuation:```",
+    ],
+    'markdown in a quoted fence quotes a fence of its own' => [
+        "> ```md\n> > ```php\n> > echo 1;\n> > ```\n> ```",
+        'operator:>  | punctuation:``` | type:md | operator:>  | operator:>  | punctuation:``` | type:php | operator:>  | operator:>  | keyword:echo | number:1 | punctuation:; | operator:>  | operator:>  | punctuation:``` | operator:>  | punctuation:```',
+    ],
+]);
+
+test('every level of a blockquote prefix is a marker', function () {
+    expect(tokens('markdown', "> > nested *x*\n>> tight"))->toBe('operator:> >  | constant:*x* | operator:>> ');
+});
+
+test('a quoted fence splits its runs where each prefix goes back in', function () {
+    expect(runs('markdown', "> ```php\n> \$a = 'x\n> y';\n> ```"))->toBe([
+        'operator:> ',
+        'punctuation:```',
+        'type:php',
+        "plain:\n",
+        'operator:> ',
+        'variable:$a',
+        'plain: ',
+        'operator:=',
+        'plain: ',
+        "string:'x\n",
+        'operator:> ',
+        "string:y'",
+        'punctuation:;',
+        "plain:\n",
+        'operator:> ',
+        'punctuation:```',
+    ]);
+});
+
+test('quoted fences with irregular prefixes are lossless', function (string $code) {
+    expect(implode('', array_map(static fn (string $run): string => substr($run, (int) strpos($run, ':') + 1), runs('markdown', $code))))->toBe($code);
+})->with([
+    'lazy markers' => [">```php\n>echo 1;\n>\n> ```"],
+    'tabs and indents' => ["  >\t```php\n  >\techo 1;\n >  ```"],
+    'a prefix with nothing after it at the end' => ["> ```php\n> echo 1;\n>"],
+    'an opener at the end' => ['> ```php'],
+    'a line outside the quote' => ["> ```php\n> a\nb\n> ```"],
+    'carriage returns' => ["> ```php\r\n> echo 1;\r\n> ```\r\n"],
+    'fewer levels than the opener' => ["> > ```php\n> echo 1;\n> > ```"],
+]);
+
+test('HTML comments are comments', function (string $code, string $expected) {
+    expect(tokens('markdown', $code))->toBe($expected);
+})->with([
+    'inline' => ['a <!-- note --> b', 'comment:<!-- note -->'],
+    'the shortest forms, and one left open' => ['a <!--> b <!---> c <!-- open', 'comment:<!--> | comment:<!--->'],
+    'a block over lines; the rest of its last line is raw HTML' => ["<!--\nhidden *x*\n--> tail *z*\n*y*", "comment:<!--\nhidden *x*\n--> | constant:*y*"],
+    'an unterminated block runs to the end' => ["x\n<!-- never closed\n*y*", "comment:<!-- never closed\n*y*"],
+    'in a blockquote' => ['> a <!-- c --> b', 'operator:>  | comment:<!-- c -->'],
+]);
+
+test('quoted fences and HTML comments scale linearly', function (string $unit) {
+    $highlighter = new Highlighter();
+    // Best of three, so a busy machine does not turn into a false alarm.
+    $time = static function (string $input) use ($highlighter): float {
+        $best = INF;
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $start = hrtime(true);
+            (void) $highlighter->tokens($input, 'markdown');
+            $best = min($best, (hrtime(true) - $start) / 1e6);
+        }
+
+        return $best;
+    };
+
+    // 4x the input: linear work takes ~4x the time, quadratic ~16x.
+    $small = $time(str_repeat($unit, (int) (8_192 / strlen($unit))));
+    $large = $time(str_repeat($unit, (int) (32_768 / strlen($unit))));
+
+    expect($large)->toBeLessThan(max(1.0, $small * 10), "{$small} ms at 8 KB, {$large} ms at 32 KB");
+})->with([
+    'quoted fence openers' => ["> ```php\n"],
+    'nested quoted markdown fences' => ["> ```md\n> "],
+    'quoted fences that close' => ["> ```php\n> a\n> ```\n"],
+    'quoted fences ended by a blank line' => ["> ```php\n> 'a\n\n"],
+    'deep quotes' => ['> > > > '],
+    'comment openers on one line' => ['a <!-- '],
+    'comment openers, a line each' => ["<!--\n"],
+    'closed comments' => ['<!-- a --> '],
+]);

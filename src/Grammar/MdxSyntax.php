@@ -67,6 +67,15 @@ final class MdxSyntax
     }
 
     /**
+     * The end of the MDX expression (`{…}`) or JSX tag (`<…>`) starting at $at if a
+     * complete one ends by $limit, or -1. Nothing is written.
+     */
+    public function inlineEnd(int $at, int $limit): int
+    {
+        return $this->code[$at] === '{' ? $this->expressionEnd($at, $limit) : $this->tagEnd($at, $limit);
+    }
+
+    /**
      * Write an MDX expression (`{…}`) or JSX tag (`<…>`) starting at $at if a
      * complete one ends by $limit.
      *
@@ -74,23 +83,22 @@ final class MdxSyntax
      */
     public function writeInline(int $at, int $limit, Renderer $out): int
     {
-        if ($this->code[$at] === '{') {
-            $end = $this->expressionEnd($at, $limit);
-            if ($end < 0) {
-                return -1;
-            }
-            $this->writeExpression($at, $end, $out);
-
-            return $end;
+        $end = $this->inlineEnd($at, $limit);
+        if ($end >= 0) {
+            $this->writeConstruct($at, $end, $out);
         }
-
-        $end = $this->tagEnd($at, $limit);
-        if ($end < 0) {
-            return -1;
-        }
-        $this->writeTag($at, $end, $out);
 
         return $end;
+    }
+
+    /** The expression or tag from $at to $end, as {@see inlineEnd()} found it. */
+    private function writeConstruct(int $at, int $end, Renderer $out): void
+    {
+        if ($this->code[$at] === '{') {
+            $this->writeExpression($at, $end, $out);
+        } else {
+            $this->writeTag($at, $end, $out);
+        }
     }
 
     /**
@@ -257,42 +265,34 @@ final class MdxSyntax
     }
 
     /**
-     * An ATX heading from $base: its text one keyword run as in Markdown, broken only
-     * where an expression or a tag sits in it. An escaped `\{` stays text.
+     * Text from $base that Markdown colours as one run of $kind — an ATX heading, an
+     * emphasis span — broken only where an expression or a tag sits in it. An escaped
+     * `\{` stays text.
      */
-    public function writeHeading(string $line, int $base, Renderer $out): void
+    public function writeRun(string $text, int $base, TokenKind $kind, Renderer $out): void
     {
-        $len = strlen($line);
-        $from = 0; // start of the heading text not yet written
+        $len = strlen($text);
+        $from = 0; // start of the text not yet written
         $at = 0;
         while (true) {
-            $at += strcspn($line, '{<', $at);
+            $at += strcspn($text, '{<', $at);
             if ($at >= $len) {
                 break;
             }
-            $brace = $line[$at] === '{';
-            $end = match (true) {
-                $at > 0 && $line[$at - 1] === '\\' => -1,
-                $brace => $this->expressionEnd($base + $at, $base + $len),
-                default => $this->tagEnd($base + $at, $base + $len),
-            };
+            $end = $at > 0 && $text[$at - 1] === '\\' ? -1 : $this->inlineEnd($base + $at, $base + $len);
             if ($end < 0) {
                 $at++;
                 continue;
             }
             if ($at > $from) {
-                $out->write(TokenKind::Keyword, substr($line, $from, $at - $from));
+                $out->write($kind, substr($text, $from, $at - $from));
             }
-            if ($brace) {
-                $this->writeExpression($base + $at, $end, $out);
-            } else {
-                $this->writeTag($base + $at, $end, $out);
-            }
+            $this->writeConstruct($base + $at, $end, $out);
             $at = $end - $base;
             $from = $at;
         }
         if ($from < $len) {
-            $out->write(TokenKind::Keyword, substr($line, $from));
+            $out->write($kind, substr($text, $from));
         }
     }
 

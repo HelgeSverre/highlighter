@@ -117,6 +117,29 @@ test('mdx tokenizes', function (string $code, string $expected) {
     'front matter still goes to YAML' => ["---\na: b\n---\n{x}", 'punctuation:--- | property:a | punctuation:: | string:b | punctuation:--- | punctuation:{ | punctuation:}'],
 ]);
 
+test('an expression or tag in emphasis keeps its colours, with the emphasis around it', function (string $code, string $expected) {
+    expect(mdx_tokens($code))->toBe($expected);
+})->with([
+    'an expression in emphasis' => ['*hello {user.name}*', 'constant:*hello  | punctuation:{ | punctuation:. | property:name | punctuation:} | constant:*'],
+    'an expression in strong' => ['**strong {x}** after', 'type:**strong  | punctuation:{ | punctuation:} | type:**'],
+    'an expression in underscore emphasis' => ['_x {y}_', 'constant:_x  | punctuation:{ | punctuation:} | constant:_'],
+    'an expression alone in emphasis' => ['*{x}*', 'constant:* | punctuation:{ | punctuation:} | constant:*'],
+    'a marker inside an expression closes nothing' => ['*a {b*c}* d', 'constant:*a  | punctuation:{ | operator:* | punctuation:} | constant:*'],
+    'a tag in emphasis' => ['*a <B>c</B>*', 'constant:*a  | punctuation:< | tag:B | punctuation:> | constant:c | punctuation:</ | tag:B | punctuation:> | constant:*'],
+    'emphasis in link text' => ['[*a {b}*](u)', 'punctuation:[ | constant:*a  | punctuation:{ | punctuation:} | constant:* | punctuation:]( | string:u | punctuation:)'],
+    'an expression that runs past the line leaves the marker text' => ["*a {\n}* b", 'punctuation:{ | punctuation:}'],
+    'an escaped brace stays emphasis' => ['*a \\{b}*', 'constant:*a \\{b}*'],
+]);
+
+test('a fence in a blockquote stays code', function () {
+    expect(mdx_tokens("> ```js\n> {x}\n> ```\n{y}"))
+        ->toBe('operator:>  | punctuation:``` | type:js | operator:>  | punctuation:{ | punctuation:} | operator:>  | punctuation:``` | punctuation:{ | punctuation:}');
+});
+
+test('emphasis in markdown without the mdx flag is unchanged', function () {
+    expect(tokens('markdown', '*hello {user.name}* **s {x}** _a <b>c</b>_'))->toBe('constant:*hello {user.name}* | type:**s {x}** | constant:_a <b>c</b>_');
+});
+
 test('fenced code stays code, whatever it contains', function (string $code, string $expected) {
     expect(mdx_tokens($code))->toBe($expected);
 })->with([
@@ -133,6 +156,7 @@ test('what MDX does not colour', function (string $code) {
     expect(mdx_tokens($code))->toBe('');
 })->with([
     'an HTML comment' => ['<!-- not a comment -->'],
+    'an HTML comment over lines' => ["<!--\nnot a comment\n-->"],
     'an autolink' => ['<https://example.com>'],
     'a less-than sign in prose' => ['a < b and 1<2'],
     'a less-than before a word that is no tag' => ['if a <b, then c'],
@@ -277,4 +301,9 @@ test('adversarial input scales linearly', function (string $unit) {
     'exports after blank lines' => ["export a\n\n"],
     'expressions over lines' => ["{\n}\n"],
     'apostrophes in an expression' => ["{it's "],
+    'emphasis openers before braces' => ['*a {'],
+    'emphasis openers before tags' => ['*a <A '],
+    'emphasis around expressions' => ['*{a}'],
+    'strong openers before closed expressions' => ['**a {b} '],
+    'quoted fence openers' => ["> ```js\n"],
 ]);
