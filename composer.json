@@ -62,6 +62,7 @@
         "test": "pest",
         "bench": "phpbench run --report=default",
         "compare": "@php bench/compare.php",
+        "figures": "@php bench/figures.php",
         "gallery": "@php docs/gallery/build.php",
         "format": "mago fmt",
         "format:check": "mago fmt --check",
