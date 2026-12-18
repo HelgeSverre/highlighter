@@ -59,7 +59,9 @@ function classes(string $html): array
             array_pop($stack);
             continue;
         }
-        preg_match('/class="(?:(?:hljs|hl)-)?([^"]*)"/', $part, $match);
+        // A span without a token class colors nothing: highlight.php wraps an embedded
+        // language in one (`<span class="xml">`), with the colored tokens inside it.
+        preg_match('/class="(?:hljs|hl)-([^"]*)"/', $part, $match);
         $stack[] = $match[1] ?? '';
     }
 
