@@ -68,7 +68,7 @@ final class LanguageRegistry
         $this->register('blade', fn () => new BladeLexer($this), [], ['blade.php']);
         $this->register('twig', fn () => new TwigLexer($this), [], ['twig']);
         $this->register('html', fn () => new MarkupLexer($this), ['htm'], ['html', 'htm']);
-        $this->register('xml', static fn () => new MarkupLexer(), ['svg'], ['xml', 'svg', 'xhtml']);
+        $this->register('xml', fn () => new MarkupLexer($this, MarkupFlavor::Xml), ['svg'], ['xml', 'svg', 'xhtml']);
         $this->register('css', static fn () => new KeywordGrammar(Configs::css()), [], ['css']);
         $this->register('scss', static fn () => new KeywordGrammar(Configs::scss()), ['sass'], ['scss']);
         $this->register('js', fn () => new KeywordGrammar(Configs::javascript(), $this), ['javascript', 'node'], ['js', 'mjs', 'cjs']);

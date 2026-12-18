@@ -54,6 +54,9 @@ final class ComponentSyntax
     /** The `lang` attribute of the tag {@see consumeTag()} read last. */
     private ?string $lang = null;
 
+    /** Default script language for template expressions (`ts` when a Vue/Svelte document has `<script lang="ts">`). */
+    private string $expressionLang = 'js';
+
     /** @var int offset from which Vue's `}}` no longer occurs, so a failed search is never repeated */
     private int $noCloserFrom = PHP_INT_MAX;
 
@@ -67,6 +70,28 @@ final class ComponentSyntax
     }
 
     /**
+     * Whether a `<script lang="ts">` (or `typescript`) is anywhere in the document: then
+     * Vue and Svelte read template expressions as TypeScript too. Each tag is read to
+     * its `>` once and the search goes on after it, so the scan stays linear.
+     */
+    private static function hasTypeScriptScript(string $code): bool
+    {
+        $at = stripos($code, '<script');
+        while ($at !== false) {
+            $end = strpos($code, '>', $at);
+            if ($end === false) {
+                return false; // no tag after this one closes either
+            }
+            if (preg_match('/^<script\b[^>]*\blang\s*=\s*["\']?(?:ts|typescript)\b/i', substr($code, $at, $end - $at)) === 1) {
+                return true;
+            }
+            $at = stripos($code, '<script', $end);
+        }
+
+        return false;
+    }
+
+    /**
      * Start of a document: Astro's `---` front matter, written whole, or nothing.
      *
      * @return int where the markup begins
@@ -76,6 +101,8 @@ final class ComponentSyntax
         $this->noCloserFrom = PHP_INT_MAX;
         $this->lang = null;
         if ($this->flavor !== MarkupFlavor::Astro) {
+            $this->expressionLang = self::hasTypeScriptScript($code) ? 'ts' : 'js';
+
             return 0;
         }
 
@@ -234,7 +261,7 @@ final class ComponentSyntax
         $quote = $code[$pos];
         if ($quote !== '"' && $quote !== "'") {
             $end = $pos + strcspn($code, " \t\r\n>", $pos);
-            $this->code(substr($code, $pos, $end - $pos), 'js', $out);
+            $this->code(substr($code, $pos, $end - $pos), $this->expressionLang, $out);
 
             return $end;
         }
@@ -242,7 +269,7 @@ final class ComponentSyntax
         $out->write(TokenKind::AttributeValue, $quote);
         $close = strpos($code, $quote, $pos + 1);
         $end = $close === false ? $len : $close;
-        $this->code(substr($code, $pos + 1, $end - $pos - 1), 'js', $out);
+        $this->code(substr($code, $pos + 1, $end - $pos - 1), $this->expressionLang, $out);
         if ($close === false) {
             return $len;
         }
@@ -308,7 +335,7 @@ final class ComponentSyntax
         }
 
         $out->write(TokenKind::Punctuation, '{{');
-        $this->code(substr($code, $pos + 2, $close - $pos - 2), 'js', $out);
+        $this->code(substr($code, $pos + 2, $close - $pos - 2), $this->expressionLang, $out);
         $out->write(TokenKind::Punctuation, '}}');
 
         return $close + 2;
@@ -331,7 +358,7 @@ final class ComponentSyntax
         if ($this->flavor === MarkupFlavor::Svelte && strspn($code, self::BLOCK_SIGILS, $at, 1) === 1 && strspn($code, self::LETTERS, $at + 1, 1) === 1) {
             $at = $this->blockTag($code, $at, $end, $out);
         }
-        $this->code(substr($code, $at, $end - $at), $this->flavor === MarkupFlavor::Astro ? 'jsx' : 'js', $out);
+        $this->code(substr($code, $at, $end - $at), $this->flavor === MarkupFlavor::Astro ? 'jsx' : $this->expressionLang, $out);
 
         if ($close < 0) {
             return $len;
@@ -364,7 +391,7 @@ final class ComponentSyntax
             return $at;
         }
 
-        $this->code($m[1], 'js', $out);
+        $this->code($m[1], $this->expressionLang, $out);
         $out->write(TokenKind::Keyword, $m[2]);
 
         return $at + strlen($m[1]) + strlen($m[2]);

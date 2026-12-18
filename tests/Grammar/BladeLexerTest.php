@@ -51,7 +51,7 @@ test('blade tokenizes', function (string $code, string $expected) {
     ],
     'a JSON-LD key is a string, not a directive' => [
         '<script type="application/ld+json">{"@context": "https://schema.org", "n": @json($n)}</script>',
-        'punctuation:< | tag:script | attr-name:type | operator:= | attr-value:"application/ld+json" | punctuation:> | punctuation:{ | string:"@context" | operator:: | string:"https://schema.org" | punctuation:, | string:"n" | operator:: | keyword:@json | punctuation:( | variable:$n | punctuation:) | punctuation:} | punctuation:< | punctuation:/ | tag:script | punctuation:>',
+        'punctuation:< | tag:script | attr-name:type | operator:= | attr-value:"application/ld+json" | punctuation:> | punctuation:{ | property:"@context" | operator:: | string:"https://schema.org" | punctuation:, | property:"n" | operator:: | keyword:@json | punctuation:( | variable:$n | punctuation:) | punctuation:} | punctuation:< | punctuation:/ | tag:script | punctuation:>',
     ],
     'an attribute value continues after an echo; constructs at tag level sit between the attributes' => [
         '<x-alert :type="$t" class="a {{ $b }} c" {{ $attributes->merge() }} @disabled($off) id="x">',

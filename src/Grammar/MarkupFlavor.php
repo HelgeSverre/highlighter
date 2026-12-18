@@ -10,8 +10,14 @@ namespace HelgeSverre\Highlighter\Grammar;
  */
 enum MarkupFlavor: string
 {
-    /** HTML, or XML when the lexer has no languages to delegate to. */
+    /** HTML, or plain markup when the lexer has no languages to delegate to. */
     case Html = 'html';
+
+    /**
+     * XML and SVG: tag names are case-sensitive, and `<script>` and `<style>` bodies are
+     * parsed text, where a CDATA section is markup around the code.
+     */
+    case Xml = 'xml';
 
     /** Vue single-file components: `{{ }}` in text, script in directive attribute values. */
     case Vue = 'vue';

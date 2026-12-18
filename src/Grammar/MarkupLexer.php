@@ -16,7 +16,9 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  * Given a {@see LanguageRegistry} (the HTML flavor), the bodies of `<script>` and
  * `<style>` are raw text handed to the `js` and `css` grammars, so a `<` inside a
- * script is never mistaken for a tag.
+ * script is never mistaken for a tag. The XML flavor hands them over too, but there
+ * the body is parsed text: a `<![CDATA[ … ]]>` section in it stays markup around the
+ * code, and a closing tag inside one does not end the element.
  *
  * A component flavor ({@see MarkupFlavor}) adds what Vue, Svelte and Astro put into
  * HTML, through {@see ComponentSyntax}: expressions in text and attributes, a `lang`
@@ -39,11 +41,18 @@ final class MarkupLexer implements Grammar
     /** Bytes that interrupt text. */
     private readonly string $textStops;
 
+    /** The `type` attribute of the tag {@see consumeTag()} read last (for `<script type="application/json">`). */
+    private ?string $scriptType = null;
+
+    /** XML: names are case-sensitive and raw-text bodies may hold CDATA sections. */
+    private readonly bool $xml;
+
     public function __construct(
         private readonly ?LanguageRegistry $embedded = null,
         MarkupFlavor $flavor = MarkupFlavor::Html,
     ) {
-        $this->component = $flavor === MarkupFlavor::Html ? null : new ComponentSyntax($flavor, $embedded);
+        $this->xml = $flavor === MarkupFlavor::Xml;
+        $this->component = $flavor === MarkupFlavor::Html || $this->xml ? null : new ComponentSyntax($flavor, $embedded);
         $this->textStops = $this->component === null ? '<&' : '<&{';
     }
 
@@ -102,13 +111,14 @@ final class MarkupLexer implements Grammar
                 continue;
             }
 
-            $name = strtolower(substr($code, $nameAt, strspn($code, self::NAME_CHARS, $nameAt)));
+            $name = substr($code, $nameAt, strspn($code, self::NAME_CHARS, $nameAt));
+            $name = $this->xml ? $name : strtolower($name);
             $pos = $component === null ? $this->consumeTag($code, $pos, $len, $out) : $component->consumeTag($code, $pos, $len, $out);
 
             $language = self::RAW_TEXT[$name] ?? null;
             if ($language !== null && ($this->embedded !== null || $component !== null) && $next !== '/' && substr_compare($code, '/>', $pos - 2, 2) !== 0) {
-                $language = $component?->rawTextLanguage($name) ?? $language;
-                $pos = $this->consumeRawText($code, $pos, $len, $name, $language, $out);
+                $language = $component?->rawTextLanguage($name) ?? ($name === 'script' && $this->isJsonScriptType() ? 'json' : $language);
+                $pos = $this->xml ? $this->consumeXmlText($code, $pos, $len, $name, $language, $out) : $this->consumeRawText($code, $pos, $len, $name, $language, $out);
             }
         }
     }
@@ -116,7 +126,7 @@ final class MarkupLexer implements Grammar
     /** The body of a `<script>`/`<style>` element, up to (not including) its closing tag. */
     private function consumeRawText(string $code, int $pos, int $len, string $name, string $language, Renderer $out): int
     {
-        $closeAt = stripos($code, '</' . $name, $pos);
+        $closeAt = $this->closingTag($code, $pos, $name);
         $end = $closeAt === false ? $len : $closeAt;
         if ($end === $pos) {
             return $pos;
@@ -131,6 +141,73 @@ final class MarkupLexer implements Grammar
         }
 
         return $end;
+    }
+
+    /**
+     * The body of an XML `<script>`/`<style>` element, up to (not including) its closing
+     * tag: the text around CDATA sections and the content of each section are code in
+     * $language, the section markers are strings as anywhere else in XML. Both searches
+     * only move forward, so the body is read once however many sections it has.
+     */
+    private function consumeXmlText(string $code, int $pos, int $len, string $name, string $language, Renderer $out): int
+    {
+        $grammar = $this->embedded?->tryGet($language);
+        $closeAt = $this->closingTag($code, $pos, $name);
+        $cdataAt = strpos($code, '<![CDATA[', $pos);
+        while (true) {
+            $end = $closeAt === false ? $len : $closeAt;
+            $stop = $cdataAt !== false && $cdataAt < $end ? $cdataAt : $end;
+            $this->writeCode($grammar, substr($code, $pos, $stop - $pos), $out);
+            if ($stop === $end) {
+                return $end;
+            }
+
+            $out->write(TokenKind::String, '<![CDATA[');
+            $from = $stop + 9;
+            $sectionEnd = strpos($code, ']]>', $from);
+            $to = $sectionEnd === false ? $len : $sectionEnd;
+            $this->writeCode($grammar, substr($code, $from, $to - $from), $out);
+            if ($sectionEnd === false) {
+                return $len;
+            }
+            $out->write(TokenKind::String, ']]>');
+            $pos = $to + 3;
+
+            // A closing tag inside the section was text; look past it.
+            if ($closeAt !== false && $closeAt < $pos) {
+                $closeAt = $this->closingTag($code, $pos, $name);
+            }
+            $cdataAt = $cdataAt === false ? false : strpos($code, '<![CDATA[', $pos);
+        }
+    }
+
+    /** Code in $grammar, or plain text without one. */
+    private function writeCode(?Grammar $grammar, string $body, Renderer $out): void
+    {
+        if ($body === '') {
+            return;
+        }
+        if ($grammar !== null) {
+            $grammar->tokenize($body, $out);
+        } else {
+            $out->write(TokenKind::Plain, $body);
+        }
+    }
+
+    /** Where the first `</name` from $pos that ends the name stands; case-insensitive outside XML. */
+    private function closingTag(string $code, int $pos, string $name): int|false
+    {
+        $needle = '</' . $name;
+        $needleLen = strlen($needle);
+        while (($found = $this->xml ? strpos($code, $needle, $pos) : stripos($code, $needle, $pos)) !== false) {
+            $after = $code[$found + $needleLen] ?? '';
+            if ($after === '' || strspn($after, self::NAME_CHARS) === 0) {
+                return $found;
+            }
+            $pos = $found + $needleLen;
+        }
+
+        return false;
     }
 
     /** A tag from its '<' through its '>' (or the end of input). */
@@ -150,6 +227,8 @@ final class MarkupLexer implements Grammar
         // Attributes until '>' (or end). $expectValue is set right after '=' so the
         // next run (quoted or bare) is colored as a value rather than a name.
         $expectValue = false;
+        $isType = false;
+        $this->scriptType = null;
         while ($pos < $len) {
             $ws = strspn($code, " \t\r\n", $pos);
             if ($ws > 0) {
@@ -166,17 +245,27 @@ final class MarkupLexer implements Grammar
             if ($char === '"' || $char === "'") {
                 $closeAt = strpos($code, $char, $pos + 1);
                 $end = $closeAt === false ? $len : $closeAt + 1;
-                $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
+                $raw = substr($code, $pos, $end - $pos);
+                $out->write(TokenKind::AttributeValue, $raw);
+                if ($expectValue && $isType) {
+                    $this->scriptType = strtolower(trim($raw, "\"' \t\r\n"));
+                }
                 $pos = $end;
                 $expectValue = false;
+                $isType = false;
                 continue;
             }
             if ($expectValue) {
                 // An unquoted value runs to whitespace or '>' — it may contain '/' and '='.
                 $run = strcspn($code, " \t\r\n>", $pos);
-                $out->write(TokenKind::AttributeValue, substr($code, $pos, $run));
+                $raw = substr($code, $pos, $run);
+                $out->write(TokenKind::AttributeValue, $raw);
+                if ($isType) {
+                    $this->scriptType = strtolower($raw);
+                }
                 $pos += $run;
                 $expectValue = false;
+                $isType = false;
                 continue;
             }
             if ($char === '/') {
@@ -191,11 +280,25 @@ final class MarkupLexer implements Grammar
                 continue;
             }
             $run = strcspn($code, " \t\r\n=>\"'/", $pos);
-            $out->write(TokenKind::AttributeName, substr($code, $pos, $run));
+            $attrName = substr($code, $pos, $run);
+            $out->write(TokenKind::AttributeName, $attrName);
+            $isType = strcasecmp($attrName, 'type') === 0;
             $pos += $run;
         }
 
         return $pos;
+    }
+
+    private function isJsonScriptType(): bool
+    {
+        return (
+            $this->scriptType === 'application/json'
+            || $this->scriptType === 'application/ld+json'
+            || $this->scriptType === 'importmap'
+            || $this->scriptType === 'speculationrules'
+            || $this->scriptType !== null
+            && str_ends_with($this->scriptType, '+json')
+        );
     }
 
     /** `&name;`, `&#123;` or `&#x1F600;` — otherwise a bare ampersand. */

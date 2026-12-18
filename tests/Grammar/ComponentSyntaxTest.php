@@ -91,6 +91,14 @@ test('vue tokenizes', function (string $code, string $expected) {
         '<script>const t = "{{ a }}"</script>',
         'punctuation:< | tag:script | punctuation:> | keyword:const | operator:= | string:"{{ a }}" | punctuation:< | punctuation:/ | tag:script | punctuation:>',
     ],
+    'with <script lang="ts"> the template expressions are TypeScript' => [
+        "<p :title=\"x as string\">{{ n satisfies number }}</p>\n<script setup lang=\"ts\">let a = 1</script>",
+        'punctuation:< | tag:p | attr-name::title | operator:= | attr-value:" | keyword:as | type:string | attr-value:" | punctuation:> | punctuation:{{ | keyword:satisfies | type:number | punctuation:}} | punctuation:< | punctuation:/ | tag:p | punctuation:> | punctuation:< | tag:script | attr-name:setup | attr-name:lang | operator:= | attr-value:"ts" | punctuation:> | keyword:let | operator:= | number:1 | punctuation:< | punctuation:/ | tag:script | punctuation:>',
+    ],
+    'without it they are JavaScript' => [
+        '<p>{{ x as string }}</p>',
+        'punctuation:< | tag:p | punctuation:> | punctuation:{{ | keyword:as | punctuation:}} | punctuation:< | punctuation:/ | tag:p | punctuation:>',
+    ],
 ]);
 
 test('svelte tokenizes', function (string $code, string $expected) {
@@ -135,6 +143,10 @@ test('svelte tokenizes', function (string $code, string $expected) {
     'an expression without its closing brace is the rest of the input' => [
         '<p>{a <b>c</b>',
         'punctuation:< | tag:p | punctuation:> | punctuation:{ | operator:< | operator:> | operator:< | operator:/ | operator:>',
+    ],
+    'with <script lang="ts"> the template expressions are TypeScript' => [
+        "<script lang=\"ts\">let n = 1</script>\n<p on:click={() => go(n as number)}>{n as number}</p>",
+        'punctuation:< | tag:script | attr-name:lang | operator:= | attr-value:"ts" | punctuation:> | keyword:let | operator:= | number:1 | punctuation:< | punctuation:/ | tag:script | punctuation:> | punctuation:< | tag:p | attr-name:on:click | operator:= | punctuation:{ | punctuation:( | punctuation:) | operator:=> | function:go | punctuation:( | keyword:as | type:number | punctuation:) | punctuation:} | punctuation:> | punctuation:{ | keyword:as | type:number | punctuation:} | punctuation:< | punctuation:/ | tag:p | punctuation:>',
     ],
 ]);
 
@@ -274,6 +286,8 @@ test('adversarial input scales linearly', function (MarkupFlavor $flavor, string
     'vue: single braces' => [MarkupFlavor::Vue, '{ '],
     'vue: unclosed directive values' => [MarkupFlavor::Vue, '<a :b="'],
     'vue: closed interpolations' => [MarkupFlavor::Vue, '{{ a }}'],
+    'vue: script tags that never close' => [MarkupFlavor::Vue, '<script '],
+    'svelte: script tags with a lang that is not ts' => [MarkupFlavor::Svelte, '<script lang=x>'],
     'svelte: unclosed braces' => [MarkupFlavor::Svelte, '{'],
     'svelte: closing braces' => [MarkupFlavor::Svelte, '}'],
     'svelte: closed expressions' => [MarkupFlavor::Svelte, '{a}'],
