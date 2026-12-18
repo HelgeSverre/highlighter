@@ -57,9 +57,9 @@ Line numbers in ranges are the numbers in the gutter: with `firstLine: 10`, `hig
 
 Options set once (in a constructor or a config file) apply to every block, and a block's own options win. They are configuration, so they are checked strictly when they are set, in every mode, and a typo fails at once: an unknown name, a value that cannot be read (`'3-4,6,-8'` included) or collapse ranges that overlap all throw `InvalidOptionException`, which names the option and the whole value. `BlockOptions::validate()` does this for the bridges.
 
-Code and language are read the same forgiving way in every bridge: `null` is empty, a number or a Stringable is text, and anything else (an array from a misconfigured field) is nothing. The language name is read as people write it: surrounding whitespace and newlines, case, a leading `language-` or `lang-` and a leading `.` do not matter, so `' PHP '`, `"php\n"`, `language-php` and `.php` are all `php`. A language the highlighter does not know renders as plain, escaped text in the same block markup, as the `text` language (`data-lang="text"`), rather than failing the page. The exception is CommonMark (and Parsedown), which hands such a block back to its own renderer. A _default_ language given to a constructor is configuration: one the highlighter does not know throws there.
+Code and language are read the same forgiving way in every bridge: `null` is empty, a number or a Stringable is text, and anything else (an array from a misconfigured field) is nothing. The language name is read as people write it: surrounding whitespace and newlines, case, a leading `language-` or `lang-` and a leading `.` do not matter, so `' PHP '`, `"php\n"`, `language-php` and `.php` are all `php`. A registered file extension names its language too: `.blade.php` is Blade, `mjs` JavaScript and `hpp` C++ (`LanguageRegistry::resolve()` reads a name this way). A language the highlighter does not know renders as plain, escaped text in the same block markup, as the `text` language (`data-lang="text"`), rather than failing the page. The exception is CommonMark (and Parsedown), which hands such a block back to its own renderer. A _default_ language given to a constructor is configuration: one the highlighter does not know throws there.
 
-`Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true], strict: true)`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`. `->withTheme($theme)` gives the same blocks, default options and strictness included, in another theme, `->knows($language)` says whether a language name is highlighted, and `CodeBlocks::language($name)` reads a name the way `block()` does.
+`Bridge\CodeBlocks` is what the bridges share and can be used directly: `new CodeBlocks($highlighter, options: ['lineNumbers' => true], strict: true)`, then `->block($code, 'php', ['highlight' => '2'])`, `->css()` and `->styleTag()`. `->withTheme($theme)` gives the same blocks, default options and strictness included, in another theme, `->knows($language)` says whether a language name is highlighted, `CodeBlocks::language($name)` reads a name the way `block()` does, and `CodeBlocks::inline($highlighter, $literal)` highlights inline code that ends in a `{:language}` marker (null when it has none, or names a language the highlighter does not know).
 
 ## Copy button
 
@@ -94,7 +94,7 @@ echo $highlighter->styleTag(), new MarkdownConverter($environment)->convert($mar
 - An unknown language falls back to CommonMark's own output (`<pre><code class="language-x">`).
 - With `$inlineCode`, inline code that ends in a `{:language}` marker (read as a fence language is, so `{:language-php}` works) is highlighted: `` `composer install{:bash}` `` renders `<code class="hl-inline" data-lang="bash">…</code>`. Without a marker, with an unknown language, or with only the marker, inline code renders as CommonMark renders it.
 - The renderers register above CommonMark's own, so the order of `addExtension()` calls does not matter.
-- Highlighted inline code always uses span HTML, even when the highlighter's default renderer is ANSI.
+- Highlighted inline code always uses span HTML, even when the highlighter's default renderer is ANSI. `Highlighter::inline($code, $language)` renders the same element without Markdown.
 
 ### Fence info strings
 
@@ -371,7 +371,7 @@ use HelgeSverre\Highlighter\Bridge\Parsedown\HighlightedParsedownExtra;
 echo $highlighter->styleTag(), new HighlightedParsedown($highlighter, options: ['copyButton' => true])->text($markdown);
 ```
 
-`HighlightedParsedown` and `HighlightedParsedownExtra` take `(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null)`. Fenced code takes its language and options from the info string, as in [CommonMark](#fence-info-strings); indented code and fences without a language use `$defaultLanguage`. An unknown or missing language renders as Parsedown renders it. Highlighted blocks pass through safe mode, which still escapes the author's own HTML. For a Parsedown subclass of your own, `use HighlightsCodeBlocks` and call `$this->highlightCodeWith(new CodeBlocks(…))` in its constructor.
+`HighlightedParsedown` and `HighlightedParsedownExtra` take `(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null, bool $inlineCode = true)`. Fenced code takes its language and options from the info string, as in [CommonMark](#fence-info-strings); indented code and fences without a language use `$defaultLanguage`. With `$inlineCode`, inline code that ends in a `{:language}` marker is highlighted as in CommonMark. An unknown or missing language renders as Parsedown renders it. Highlighted blocks pass through safe mode, which still escapes the author's own HTML. For a Parsedown subclass of your own, `use HighlightsCodeBlocks` and call `$this->highlightCodeWith(new CodeBlocks(…), $defaultLanguage, $inlineCode)` in its constructor.
 
 Kirby 5 parses Markdown with `new Parsedown()` or `new ParsedownExtra()` inside its `markdown` component, so a plugin replaces the component (run in Kirby 5.6):
 
@@ -582,4 +582,4 @@ Left out:
 - Bard code blocks take no options: Bard stores only a language.
 - league/commonmark throws on Markdown that is not valid UTF-8 before the extension runs.
 - A `{:php}` marker in inline code inside a heading stays in the heading's slug and table-of-contents text, which other extensions build from the raw text.
-- Parsedown inline code is not highlighted (`{:lang}` is CommonMark only), and the Parsedown bridge needs Parsedown 1.8.
+- The Parsedown bridge needs Parsedown 1.8.

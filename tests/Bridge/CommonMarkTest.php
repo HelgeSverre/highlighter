@@ -340,3 +340,20 @@ test('a hostile document renders without errors and keeps every code byte', func
 
     expect(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5))->toContain(rtrim($code));
 });
+
+test('a diff block reads its language and inline changes with or without block options', function () {
+    $code = "-echo 41;\n+echo 42;";
+    $body = static function (string $html): string {
+        preg_match('~<code class="hl-code">.*</code>~s', $html, $m);
+
+        return $m[0] ?? '';
+    };
+    $bare = $body(commonmark_html("```diff-php\n{$code}\n```"));
+
+    expect($bare)
+        ->toContain('<span class="hl-keyword">echo</span>', 'hl-line hl-removed', 'hl-line hl-added')
+        ->and($body(commonmark_html("```diff-php title=\"source\"\n{$code}\n```")))
+        ->toBe($bare)
+        ->and($body(new Highlighter()->block($code, 'diff-php')))
+        ->toBe($bare);
+});

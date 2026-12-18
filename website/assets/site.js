@@ -5,16 +5,16 @@
 if (navigator.clipboard && !window.hlCopyButtons) {
   window.hlCopyButtons = true;
   document.addEventListener("click", async (event) => {
-    const button = event.target.closest(".hl-copy-button");
+    const button = event.target.closest(".hl-copy-button, .pg-copy-button");
     if (!button) return;
-    await navigator.clipboard.writeText(
-      button.closest(".hl-block").querySelector(".hl-code").textContent,
-    );
+    const code = button.closest(".hl-block, .pg-block")?.querySelector(".hl-code, .pg-code");
+    if (!code) return;
+    await navigator.clipboard.writeText(code.textContent);
     button.dataset.copied = "";
     setTimeout(() => delete button.dataset.copied, 1500);
   });
   const show = () => {
-    for (const button of document.querySelectorAll(".hl-copy-button[hidden]"))
+    for (const button of document.querySelectorAll(".hl-copy-button[hidden], .pg-copy-button[hidden]"))
       button.hidden = false;
   };
   show();
@@ -147,9 +147,14 @@ for (const form of document.querySelectorAll("form[data-playground]")) {
     next.focus();
   });
 
+  // The code is the sample until someone edits it; a sample follows the language, edited code stays.
+  let pristine = "sample" in form.dataset;
   const run = (load = false) => {
     const body = new URLSearchParams(new FormData(form));
-    if (load) body.set("load", "1");
+    if (load) {
+      body.set("load", "1");
+      pristine = true;
+    }
     send(output, {
       url: form.action,
       method: "POST",
@@ -172,7 +177,10 @@ for (const form of document.querySelectorAll("form[data-playground]")) {
   });
   form.addEventListener("change", (event) => {
     if (event.target === textarea) return;
-    run(event.target.name === "lang");
+    run(event.target.name === "lang" && (pristine || textarea.value.trim() === ""));
+  });
+  textarea.addEventListener("input", () => {
+    pristine = false;
   });
   textarea.addEventListener("input", debounce(() => run(), 350));
   showPane();

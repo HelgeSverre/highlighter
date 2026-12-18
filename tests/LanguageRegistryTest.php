@@ -210,3 +210,36 @@ test('text is plain text: one run, under the names people write for it, and no r
         ->and($highlighter->highlight("<?php \$a = <<<TEXT\nhello\nTEXT;", 'php'))
         ->toContain('<span class="hl-string">');
 });
+
+test('a language label resolves as people write it: id, alias, derived diff id, class name or file extension', function (string $label, ?string $id) {
+    expect(new LanguageRegistry()->resolve($label))->toBe($id);
+})->with([
+    'an id' => ['php', 'php'],
+    'an alias, with whitespace and capitals' => [' JavaScript ', 'js'],
+    'a class name' => ['language-ts', 'ts'],
+    'a short class name' => ['LANG-jsonc', 'json5'],
+    'a dotted extension' => ['.mjs', 'js'],
+    'a compound extension' => ['.Blade.PHP', 'blade'],
+    'an extension without its dot' => ['hpp', 'cpp'],
+    'a template extension' => ['phtml', 'php'],
+    'a derived diff id' => ['diff-javascript', 'diff-js'],
+    'an unknown name' => ['nope', null],
+    'nothing' => ['', null],
+    'a prefix alone' => ['language-', null],
+    'a dot alone' => ['.', null],
+]);
+
+test('the catalog lists every language, in order, with its aliases, extensions and file names', function () {
+    $registry = new LanguageRegistry();
+    $registry->register('acme', grammar_of(TokenKind::Keyword), ['acme-lang'], ['.acm'], ['Acmefile']);
+    $catalog = $registry->catalog();
+
+    expect(array_keys($catalog))
+        ->toBe($registry->ids())
+        ->and($catalog['js'])
+        ->toBe(['aliases' => ['javascript', 'node'], 'extensions' => ['js', 'mjs', 'cjs'], 'filenames' => []])
+        ->and($catalog['blade']['extensions'])
+        ->toBe(['blade.php'])
+        ->and($catalog['acme'])
+        ->toBe(['aliases' => ['acme-lang'], 'extensions' => ['acm'], 'filenames' => ['acmefile']]);
+});

@@ -9,19 +9,19 @@ use HelgeSverre\Highlighter\Renderer\RenderOptions;
 $highlighter = new Highlighter();
 
 echo $highlighter->block($diff, 'diff', new RenderOptions(diffStats: true));
-echo $highlighter->block($hunk, 'diff-php', new RenderOptions());   // read every line as PHP
+echo $highlighter->block($hunk, 'diff-php');   // read every line as PHP
 ```
 
 ## Line mode and flat mode
 
-The extra work needs line mode, that is, any `RenderOptions`:
+The extra work needs line mode. `block()` renders a `diff` or `diff-<lang>` block in line mode with or without `RenderOptions`, so a bare fence in Markdown gets the same detail as one with a title:
 
 - **Line states.** A line takes its state from the token kind of its first run, so a diff needs no `add` or `remove` lists: an added line (`hl-added`), a removed line (`hl-removed`), a file header line (`hl-file-header`) and a hunk header line (`hl-hunk-header`). Lines listed in `add` and `remove` keep those states too.
 - **Inline changes.** When a run of removed lines is followed by a run of added lines, they pair by position, and the words that differ in each pair are wrapped in `hl-inline-change`. Words are compared, not characters, and changed words separated only by whitespace form one change. A pair that shares less than a quarter of its non-blank text gets none, nor does a line over 1,000 bytes; the work per pair is bounded, so a diff of any size renders in linear time.
 - **The file's own language.** When the language of a file is known, its lines are highlighted in that language and only the `+` or `-` marker carries the inserted or deleted colour. The old side (context and removed lines) and the new side of each hunk are each read as a whole, so a comment or string that spans lines is highlighted as one. The section text after a hunk header is highlighted in the language too.
 - **Diff stats.** `diffStats: true` puts `+N -M` in the block header, counted from the line states.
 
-In flat mode (`block()` without options, or `highlight()`), and with the ANSI, JSON, font, SVG and PNG renderers, a diff renders plain: each changed line is one `inserted` or `deleted` run, with no inline changes and no file language. A renderer that cannot show a line state would otherwise lose the difference between an added and a removed line.
+In flat mode (`highlight()` with the default renderer), and with the ANSI, JSON, font, SVG and PNG renderers, a diff renders plain: each changed line is one `inserted` or `deleted` run, with no inline changes and no file language. A renderer that cannot show a line state would otherwise lose the difference between an added and a removed line.
 
 ## A change without headers
 

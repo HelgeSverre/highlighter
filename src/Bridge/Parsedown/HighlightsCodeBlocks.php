@@ -17,7 +17,8 @@ use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
  *
  *  - fenced blocks: the info string picks the language and options, in the
  *    notation the CommonMark bridge reads ({@see FenceInfo});
- *  - indented blocks, and fences without a language: $defaultLanguage.
+ *  - indented blocks, and fences without a language: $defaultLanguage;
+ *  - inline code ending in `{:php}`, when $inlineCode is on ({@see CodeBlocks::inline()}).
  *
  * A block with no language that applies, or with one the highlighter does not
  * know, renders as Parsedown renders it, `<pre><code class="language-…">`.
@@ -32,16 +33,19 @@ trait HighlightsCodeBlocks
 
     private ?string $highlighterDefaultLanguage = null;
 
+    private bool $highlighterInlineCode = true;
+
     /**
      * Start highlighting with $blocks; until this is called, code renders as
      * Parsedown renders it.
      *
      * @throws InvalidOptionException for a default language the highlighter does not know
      */
-    public function highlightCodeWith(CodeBlocks $blocks, ?string $defaultLanguage = null): static
+    public function highlightCodeWith(CodeBlocks $blocks, ?string $defaultLanguage = null, bool $inlineCode = true): static
     {
         $this->highlighterDefaultLanguage = $blocks->defaultLanguage($defaultLanguage);
         $this->highlighterBlocks = $blocks;
+        $this->highlighterInlineCode = $inlineCode;
 
         return $this;
     }
@@ -77,6 +81,27 @@ trait HighlightsCodeBlocks
         }
 
         return $this->highlighterBlock($Block, FenceInfo::parse((string) ($Block['highlighterInfo'] ?? '')));
+    }
+
+    /**
+     * @param array<string, mixed> $Excerpt
+     * @return array<string, mixed>|null
+     */
+    protected function inlineCode($Excerpt)
+    {
+        $inline = parent::inlineCode($Excerpt);
+        if (! is_array($inline) || $this->highlighterBlocks === null || ! $this->highlighterInlineCode) {
+            return $inline;
+        }
+        $literal = $inline['element']['text'] ?? null;
+        $html = is_string($literal) ? CodeBlocks::inline($this->highlighterBlocks->highlighter, $literal) : null;
+        if ($html === null) {
+            return $inline;
+        }
+
+        $inline['element'] = ['rawHtml' => $html, 'allowRawHtmlInSafeMode' => true];
+
+        return $inline;
     }
 
     /**

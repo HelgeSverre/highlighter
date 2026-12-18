@@ -104,10 +104,11 @@ final class Highlighter
         // Always this theme's own span renderer, whatever the default renderer is, so
         // the block and the stylesheet agree.
         $normalized = Source::normalize($code);
-        $renderer = $options === null ? $this->spanRenderer : new SpanRenderer($this->theme, $options);
+        $id = $this->languages->idOf($language) ?? $language;
+        $renderOptions = $options ?? ($id === 'diff' || str_starts_with($id, 'diff-') ? new RenderOptions() : null);
+        $renderer = $renderOptions === null ? $this->spanRenderer : new SpanRenderer($this->theme, $renderOptions);
         $p = $this->theme->classPrefix;
         $html = '<code class="' . $p . 'code">' . $this->renderNormalized($normalized, $language, $renderer) . '</code>';
-        $id = $this->languages->idOf($language) ?? $language;
         $data = ' data-lang="' . self::escape($id) . '"';
         if ($options === null) {
             return '<pre class="' . $p . 'block ' . $p . 'scroll"' . $data . '>' . $html . '</pre>';
@@ -139,6 +140,21 @@ final class Highlighter
         }
 
         return '<figure class="' . $p . 'block"' . $data . '>' . $header . '<pre class="' . $scroll . '">' . $html . '</pre></figure>';
+    }
+
+    /**
+     * Highlight a short inline code fragment as `<code class="hl-inline" data-lang="…">…</code>`.
+     * Uses this highlighter's theme span renderer so inline code matches {@see css()}.
+     *
+     * @throws Exception\UnknownLanguageException
+     */
+    #[NoDiscard('this returns the highlighted inline code')]
+    public function inline(string $code, string $language): string
+    {
+        $id = $this->languages->idOf($language) ?? $language;
+        $html = $this->renderNormalized(Source::normalize($code), $language, $this->spanRenderer);
+
+        return '<code class="' . $this->theme->classPrefix . 'inline" data-lang="' . self::escape($id) . '">' . $html . '</code>';
     }
 
     /**

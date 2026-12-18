@@ -80,3 +80,33 @@ test('the trait highlights code in a Parsedown subclass of your own once it is g
 test('an unclosed fence at the end of the document is highlighted too', function () {
     expect(new HighlightedParsedown()->text("```js\nlet a;"))->toBe(new Highlighter()->block('let a;', 'js'));
 });
+
+test('inline code ending in a language marker is highlighted as the CommonMark bridge highlights it', function () {
+    $inline = new Highlighter()->inline('$user->save()', 'php');
+
+    expect(new HighlightedParsedown()->text('Call `$user->save(){:php}` now.'))
+        ->toBe("<p>Call {$inline} now.</p>")
+        ->and(new HighlightedParsedownExtra()->text('Call `$user->save(){:language-php}` now.'))
+        ->toBe("<p>Call {$inline} now.</p>")
+        ->and(new HighlightedParsedown()->text('A `$a{:klingon}` and a `$b`.'))
+        ->toBe('<p>A <code>$a{:klingon}</code> and a <code>$b</code>.</p>')
+        ->and(new HighlightedParsedown(inlineCode: false)->text('Call `$a{:php}` now.'))
+        ->toBe('<p>Call <code>$a{:php}</code> now.</p>');
+});
+
+test('a diff block reads its language and inline changes with or without block options, as Highlighter::block() does', function () {
+    $code = "-echo 41;\n+echo 42;";
+    $body = static function (string $html): string {
+        preg_match('~<code class="hl-code">.*</code>~s', $html, $m);
+
+        return $m[0] ?? '';
+    };
+    $bare = $body(new HighlightedParsedown()->text("```diff-php\n{$code}\n```"));
+
+    expect($bare)
+        ->toContain('<span class="hl-keyword">echo</span>', 'hl-line hl-removed', 'hl-line hl-added')
+        ->and($body(new HighlightedParsedown()->text("```diff-php title=\"source\"\n{$code}\n```")))
+        ->toBe($bare)
+        ->and($body(new Highlighter()->block($code, 'diff-php')))
+        ->toBe($bare);
+});

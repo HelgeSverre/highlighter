@@ -204,3 +204,12 @@ test('highlight() opens the renderer first, so runs written to it earlier are no
 
     expect(new Highlighter()->highlight('1', 'json', $renderer))->toBe('[{"kind":"number","text":"1"}]');
 });
+
+test('inline() highlights a fragment in an inline element named by the canonical id', function () {
+    expect(new Highlighter()->inline('$a <b>', 'PHP'))
+        ->toBe('<code class="hl-inline" data-lang="php"><span class="hl-variable">$a</span> <span class="hl-operator">&lt;</span>b<span class="hl-operator">&gt;</span></code>')
+        ->and(new Highlighter(theme: Themes::githubDark()->withClassPrefix('x-'))->inline('1', 'javascript'))
+        ->toBe('<code class="x-inline" data-lang="js"><span class="x-number">1</span></code>')
+        ->and(fn () => new Highlighter()->inline('a', 'klingon'))
+        ->toThrow(UnknownLanguageException::class);
+});

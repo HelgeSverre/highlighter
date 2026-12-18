@@ -211,6 +211,39 @@ final class LanguageRegistry
         return $inner === null ? $this->ids[$name] ?? null : 'diff-' . $inner;
     }
 
+    /**
+     * The canonical id behind a language label as people write it, or null if unknown:
+     * an id or alias as {@see idOf()} reads it, then a registered file extension. The
+     * label is read by {@see label()} first, so `PHP`, `language-php`, `.php`, `mjs`,
+     * `.blade.php` and `diff-javascript` all resolve.
+     */
+    public function resolve(string $label): ?string
+    {
+        $name = self::label($label);
+        if ($name === '') {
+            return null;
+        }
+
+        return $this->idOf($name) ?? $this->extensions[$name] ?? null;
+    }
+
+    /**
+     * A language label without what surrounds the name: whitespace (newlines too), a
+     * leading `language-` or `lang-` (a CSS class) and a leading `.` (a file extension),
+     * in any case. So `' PHP '`, `"php\n"`, `language-php` and `.php` are all `php`.
+     */
+    public static function label(string $label): string
+    {
+        $name = strtolower(trim($label));
+        $name = match (true) {
+            str_starts_with($name, 'language-') => substr($name, 9),
+            str_starts_with($name, 'lang-') => substr($name, 5),
+            default => $name,
+        };
+
+        return str_starts_with($name, '.') ? substr($name, 1) : $name;
+    }
+
     public function has(string $idOrAlias): bool
     {
         $name = strtolower($idOrAlias);
@@ -265,5 +298,42 @@ final class LanguageRegistry
     public function ids(): array
     {
         return array_map(strval(...), array_keys($this->grammars));
+    }
+
+    /**
+     * Every registered language with its aliases, file extensions and file names,
+     * in registration order.
+     *
+     * @return array<string, array{aliases: list<string>, extensions: list<string>, filenames: list<string>}>
+     */
+    public function catalog(): array
+    {
+        $catalog = [];
+        foreach (array_keys($this->grammars) as $id) {
+            $catalog[(string) $id] = ['aliases' => [], 'extensions' => [], 'filenames' => []];
+        }
+        foreach ($this->ids as $name => $id) {
+            if (! ($name !== $id && array_key_exists($id, $catalog))) {
+                continue;
+            }
+
+            $catalog[$id]['aliases'][] = (string) $name;
+        }
+        foreach ($this->extensions as $extension => $id) {
+            if (! array_key_exists($id, $catalog)) {
+                continue;
+            }
+
+            $catalog[$id]['extensions'][] = (string) $extension;
+        }
+        foreach ($this->filenames as $filename => $id) {
+            if (! array_key_exists($id, $catalog)) {
+                continue;
+            }
+
+            $catalog[$id]['filenames'][] = (string) $filename;
+        }
+
+        return $catalog;
     }
 }

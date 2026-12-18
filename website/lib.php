@@ -11,7 +11,6 @@ use HelgeSverre\Highlighter\Bridge\BlockOptions;
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Cli\Command;
 use HelgeSverre\Highlighter\Highlighter;
-use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\AnsiRenderer;
 use HelgeSverre\Highlighter\Renderer\FontRenderer;
 use HelgeSverre\Highlighter\Renderer\JsonRenderer;
@@ -56,6 +55,7 @@ const BLOCK_FLAGS = [
     'copyButton' => 'copy button',
     'bracketPairs' => 'bracket pairs',
     'indentGuides' => 'indent guides',
+    'diffStats' => 'diff stats',
 ];
 
 const BLOCK_TEXTS = [
@@ -64,6 +64,10 @@ const BLOCK_TEXTS = [
     'highlight' => 'highlight',
     'focus' => 'focus',
     'collapse' => 'collapse',
+    'add' => 'added',
+    'remove' => 'removed',
+    'firstLine' => 'first line',
+    'tabSize' => 'tab size',
 ];
 
 /** The site's highlighter: the `auto` theme, so blocks follow the reader's colour scheme as the page does. */
@@ -132,9 +136,6 @@ function php_value(mixed $value): string
 /**
  * Every language the registry knows, read at request time.
  *
- * LanguageRegistry has no public listing of aliases, extensions and file names, so this
- * reads its private maps; the ids and grammars come from its public API.
- *
  * @return array<string, array{aliases: list<string>, extensions: list<string>, filenames: list<string>, grammar: string, sample: ?string}>
  */
 function languages(): array
@@ -145,32 +146,17 @@ function languages(): array
     }
 
     $registry = highlighter()->languages();
-    $read = static fn (string $property): array => new ReflectionProperty(LanguageRegistry::class, $property)->getValue($registry);
     $samples = samples();
 
     $languages = [];
-    foreach ($registry->ids() as $id) {
+    foreach ($registry->catalog() as $id => $meta) {
         $languages[$id] = [
-            'aliases' => [],
-            'extensions' => [],
-            'filenames' => [],
+            'aliases' => $meta['aliases'],
+            'extensions' => $meta['extensions'],
+            'filenames' => $meta['filenames'],
             'grammar' => new ReflectionClass($registry->get($id))->getShortName(),
             'sample' => $samples[$id] ?? null,
         ];
-    }
-    foreach ($read('ids') as $name => $id) {
-        if ($name === $id || ! array_key_exists($id, $languages)) {
-            continue;
-        }
-        $languages[$id]['aliases'][] = (string) $name;
-    }
-    foreach (['extensions', 'filenames'] as $property) {
-        foreach ($read($property) as $name => $id) {
-            if (! array_key_exists($id, $languages)) {
-                continue;
-            }
-            $languages[$id][$property][] = (string) $name;
-        }
     }
 
     return $languages;
@@ -308,11 +294,11 @@ function block_given(array $state): array
 function playground_input(array $input): array
 {
     $pick = static fn (mixed $value, array $allowed, string $fallback): string => is_string($value) && in_array($value, $allowed, true) ? $value : $fallback;
-    $lang = $pick($input['lang'] ?? null, highlighter()->languages()->ids(), 'php');
+    $lang = is_string($input['lang'] ?? null) ? highlighter()->languages()->resolve($input['lang']) ?? 'php' : 'php';
     $code = is_string($input['code'] ?? null) ? $input['code'] : null;
     $load = $code === null || ($input['load'] ?? null) === '1';
     if ($load) {
-        $sample = samples()[$lang] ?? null;
+        $sample = samples()[$lang] ?? (str_starts_with($lang, 'diff-') ? samples()['diff'] ?? null : null);
         $code = $sample !== null ? (string) file_get_contents($sample) : '';
     }
 

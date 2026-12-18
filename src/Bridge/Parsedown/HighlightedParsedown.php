@@ -29,8 +29,8 @@ final class HighlightedParsedown extends Parsedown
      * @param array<array-key, mixed> $options defaults for every block
      * @throws InvalidOptionException
      */
-    public function __construct(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null)
+    public function __construct(?Highlighter $highlighter = null, array $options = [], ?string $defaultLanguage = null, bool $inlineCode = true)
     {
-        $this->highlightCodeWith(new CodeBlocks($highlighter ?? new Highlighter(), $options), $defaultLanguage);
+        $this->highlightCodeWith(new CodeBlocks($highlighter ?? new Highlighter(), $options), $defaultLanguage, $inlineCode);
     }
 }

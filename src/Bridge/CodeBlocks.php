@@ -99,12 +99,33 @@ final class CodeBlocks
     #[NoDiscard('this returns the highlighted block')]
     public function blockIfKnown(mixed $code, mixed $language = null, array $options = []): ?string
     {
-        $language = self::language($language);
-        if ($language === '' || ! $this->highlighter->languages()->has($language)) {
+        $resolved = $this->resolveLanguage($language);
+        if ($resolved === null) {
             return null;
         }
 
-        return $this->renderBlock($code, $language, $options, $this->highlighter);
+        return $this->renderBlock($code, $resolved, $options, $this->highlighter);
+    }
+
+    /**
+     * Inline code that ends in a `{:language}` marker (the rehype-pretty-code notation)
+     * as `<code class="hl-inline">`, the marker removed; null when there is no marker,
+     * the marker holds whitespace, or the highlighter does not know the language, so the
+     * host parser renders the code as it would. The language is read like a fence's.
+     */
+    public static function inline(Highlighter $highlighter, string $literal): ?string
+    {
+        $marker = str_ends_with($literal, '}') ? strrpos($literal, '{:') : false;
+        if ($marker === false || $marker === 0) {
+            return null;
+        }
+        $label = substr($literal, $marker + 2, -1);
+        if (strcspn($label, " \t") !== strlen($label)) {
+            return null;
+        }
+        $id = $highlighter->languages()->resolve($label);
+
+        return $id === null ? null : $highlighter->inline(substr($literal, 0, $marker), $id);
     }
 
     /** @param array<array-key, mixed> $options */
@@ -116,12 +137,10 @@ final class CodeBlocks
         return $highlighter->block($code, $language, BlockOptions::resolve($options, $lineCount, $this->defaults, $this->strict));
     }
 
-    /** Whether the highlighter knows $language, read as {@see language()} reads it. */
+    /** Whether the highlighter knows $language, read as {@see language()} reads it (including registered file extensions). */
     public function knows(mixed $language): bool
     {
-        $language = self::language($language);
-
-        return $language !== '' && $this->highlighter->languages()->has($language);
+        return $this->resolveLanguage($language) !== null;
     }
 
     /**
@@ -138,7 +157,13 @@ final class CodeBlocks
             return null;
         }
 
-        return $this->knows($name) ? $name : throw InvalidOptionException::defaultLanguage($language ?? '');
+        return $this->resolveLanguage($name) ?? throw InvalidOptionException::defaultLanguage($language ?? '');
+    }
+
+    /** The canonical id of $language as {@see LanguageRegistry::resolve()} reads it, or null when unknown. */
+    private function resolveLanguage(mixed $language): ?string
+    {
+        return $this->highlighter->languages()->resolve(self::text($language));
     }
 
     /**
@@ -150,16 +175,7 @@ final class CodeBlocks
      */
     public static function language(mixed $language): string
     {
-        $name = strtolower(trim(self::text($language)));
-        foreach (['language-', 'lang-'] as $prefix) {
-            if (! str_starts_with($name, $prefix)) {
-                continue;
-            }
-            $name = substr($name, strlen($prefix));
-            break;
-        }
-
-        return str_starts_with($name, '.') ? substr($name, 1) : $name;
+        return LanguageRegistry::label(self::text($language));
     }
 
     /** Text, a number or a Stringable as a string; anything else (null, a bool, an array) as ''. */

@@ -42,7 +42,12 @@ test('a diff in a language reads its files in their own colours, with line state
         ->toContain('<span class="hl-line hl-added" data-line="3"><span class="hl-inserted">+</span>    <span class="hl-keyword">return</span>')
         ->and(html_entity_decode(strip_tags($block)))
         ->toBe(rtrim($code))
-        // Without line mode nothing would show the line states, so the diff stays plain.
+        // Even without options, block() renders diffs in line mode with language syntax and inline changes.
         ->and(new Highlighter($registry)->block($code, 'diff-php'))
+        ->toContain('<span class="hl-line hl-removed"><span class="hl-deleted">-</span>    <span class="hl-keyword">return</span>')
+        ->and(new Highlighter($registry)->block($code, 'diff-php', new RenderOptions(title: 'source')))
+        ->toContain('<span class="hl-line hl-removed"><span class="hl-deleted">-</span>    <span class="hl-keyword">return</span>')
+        // Direct highlight() with a flat renderer still stays flat.
+        ->and(new Highlighter($registry)->highlight($code, 'diff-php'))
         ->toContain('<span class="hl-deleted">-    return $a + 1;</span>');
 });

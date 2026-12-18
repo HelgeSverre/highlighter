@@ -438,3 +438,30 @@ test('a collapsed range of one line says line, not lines', function () {
             '--hl-collapsible-summary-label-one:" line"',
         );
 });
+
+test('a file extension names a language too, with or without its dot', function (string $label, string $id) {
+    expect(new CodeBlocks()->block('$a = 1', $label))->toBe(new Highlighter()->block('$a = 1', $id));
+})->with([
+    'a compound extension' => ['.blade.php', 'blade'],
+    'a module extension' => ['.mjs', 'js'],
+    'a header extension' => ['hpp', 'cpp'],
+    'a variables file' => ['.tfvars', 'hcl'],
+    'a template' => ['.phtml', 'php'],
+]);
+
+test('inline code ending in a language marker is highlighted; without one, or for an unknown language, it is left alone', function () {
+    $highlighter = new Highlighter();
+
+    expect(CodeBlocks::inline($highlighter, '$a{:.php}'))
+        ->toBe('<code class="hl-inline" data-lang="php"><span class="hl-variable">$a</span></code>')
+        ->and(CodeBlocks::inline($highlighter, 'let a{:mjs}'))
+        ->toBe($highlighter->inline('let a', 'js'))
+        ->and(CodeBlocks::inline($highlighter, '$a'))
+        ->toBeNull()
+        ->and(CodeBlocks::inline($highlighter, '{:php}'))
+        ->toBeNull()
+        ->and(CodeBlocks::inline($highlighter, '$a{:no such}'))
+        ->toBeNull()
+        ->and(CodeBlocks::inline($highlighter, '$a{:klingon}'))
+        ->toBeNull();
+});

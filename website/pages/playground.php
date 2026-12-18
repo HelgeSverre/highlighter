@@ -13,12 +13,12 @@ $state = $playground['block'];
 ?>
 <article class="playground">
   <h1 class="visually-hidden">Playground</h1>
-  <form class="pg" method="post" action="/playground" data-playground>
+  <form class="pg" method="post" action="/playground" data-playground<?= $playground['loaded'] ? ' data-sample' : '' ?>>
     <div class="form-box pg-controls">
       <div class="bar">
         <label>Language
           <select name="lang">
-<?php foreach (highlighter()->languages()->ids() as $id): ?>
+<?php foreach (array_unique([...highlighter()->languages()->ids(), $playground['lang']]) as $id): ?>
             <option value="<?= e($id) ?>"<?= $id === $playground['lang'] ? ' selected' : '' ?>><?= e($id) ?></option>
 <?php endforeach ?>
           </select>

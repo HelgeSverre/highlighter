@@ -35,6 +35,7 @@ Need the pieces instead?
 
 ```php
 $highlighter->highlight($code, 'php');    // just the inner HTML, for your own <pre><code>
+$highlighter->inline('$user->name', 'php');   // <code class="hl-inline" data-lang="php">…</code>, inside prose
 $highlighter->css();                      // the raw stylesheet, for your asset pipeline
 ```
 
@@ -182,7 +183,7 @@ Coming from an earlier build: the `<pre>` was `hl-code` and is now `hl-block hl-
 
 ### Diffs
 
-`block($diff, 'diff', new RenderOptions())` marks the lines itself: added, removed, file header and hunk header lines get their own classes, the words that changed between a removed and an added line are wrapped in `hl-inline-change`, and each file's lines are highlighted in that file's language, detected from its `---`/`+++` paths. `diff-php` (any `diff-<lang>`) reads the whole diff as one language. The header text has its own token kinds: `diff-header`, `diff-path` and `diff-range`. In flat mode and in the other renderers a diff is coloured line by line as before. See [Diffs](docs/diffs.md).
+`block($diff, 'diff')` marks the lines itself: added, removed, file header and hunk header lines get their own classes, the words that changed between a removed and an added line are wrapped in `hl-inline-change`, and each file's lines are highlighted in that file's language, detected from its `---`/`+++` paths. `diff-php` (any `diff-<lang>`) reads the whole diff as one language. The header text has its own token kinds: `diff-header`, `diff-path` and `diff-range`. Through `highlight()` and the other renderers a diff is coloured line by line. See [Diffs](docs/diffs.md).
 
 ### Images
 
@@ -298,6 +299,8 @@ echo $highlighter->highlight($rustCode, 'rust');
 $highlighter->languages()->detect('src/main.rs'); // 'rust'
 $highlighter->languages()->detect('Dockerfile.dev'); // 'dockerfile' (by name; also Makefile, .env.local, .htaccess)
 $highlighter->languages()->idOf('rs');             // 'rust'
+$highlighter->languages()->resolve('language-rs');  // 'rust' (as a Markdown fence or bridge reads a label: alias, class name or extension)
+$highlighter->languages()->catalog();               // every language with its aliases, extensions and file names
 ```
 
 Grammars may also be registered as a factory (`fn () => new MyLexer()`), built on first use; the built-ins are, so a new `Highlighter` costs nothing for languages a request never touches. [Adding a language](docs/adding-a-language.md) has the full `GrammarConfig` reference.
@@ -346,7 +349,7 @@ echo new Highlighter(theme: $theme)->styleTag(); // base rules + a dark override
 | Craft CMS  | `\Craft::$app->getView()->registerTwigExtension(new HighlighterExtension())`                                                                                       |
 | Statamic   | auto-discovered: `{{ highlight:php }}…{{ /highlight:php }}`, `{{ code \| highlight:php }}`, `{{ highlight:styles }}`, Markdown fields and Bard code blocks         |
 | Latte      | `$latte->addExtension(new HighlighterExtension())`: `\|highlight: php`, `{highlight php}…{/highlight}`, `{highlightStyles()}`                                      |
-| Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`; also for Kirby and Pico                                                             |
+| Parsedown  | `new HighlightedParsedown()->text($markdown)`, or `HighlightedParsedownExtra`: fenced, indented and `` `inline{:php}` `` code; also for Kirby and Pico               |
 | Fluid      | `{namespace hl=HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers}`: `<hl:highlight language="php">`, `<hl:styles />`, `<hl:css />` (no `<style>`, for TYPO3 assets) |
 
 Fence info strings use the common notation, for example ` ```php {3-5} title="Create a user" showLineNumbers `. Every bridge takes the `RenderOptions` names as its options; a value typed as a string is read as content, so a typo drops that part instead of failing the page. [Framework bridges](docs/bridges.md) has install steps for each bridge, the setup, the info-string table, the limits, and recipes for other systems (Drupal, Hyde, Jigsaw, Winter, Filament, spatie/laravel-markdown, Sulu and more), and says which applications each was run in. The framework packages are not dependencies: require the one you use.
