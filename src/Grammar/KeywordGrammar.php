@@ -59,6 +59,9 @@ final class KeywordGrammar implements Grammar
 {
     private const string LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_';
 
+    /** UTF-8 lead bytes for Latin/Greek/Cyrillic/Arabic/Hebrew/CJK letters (excluding 0xE2 punctuation/arrows). */
+    private const string UTF8_LEAD = "\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef";
+
     private const string DIGITS = '0123456789';
 
     /** UTF-8 continuation bytes. */
@@ -79,6 +82,9 @@ final class KeywordGrammar implements Grammar
     /** Keywords after which `|` opens a block's or closure's parameters: Ruby `do |x|`, Rust `move |x|`. */
     private const array PIPE_KEYWORDS = ['do' => true, 'move' => true, 'return' => true];
 
+    /** Keywords whose braces hold branches, not a closure: Kotlin `when (x) { a -> … }`. */
+    private const array BRANCH_KEYWORDS = ['when' => true];
+
     /** Keywords whose `:name` operand is a label. */
     private const array LABEL_JUMPS = ['break', 'continue'];
 
@@ -92,6 +98,15 @@ final class KeywordGrammar implements Grammar
 
     /** The closing delimiter of a percent literal, by its opening one. */
     private const array PERCENT_CLOSERS = ['(' => ')', '[' => ']', '{' => '}', '<' => '>', '|' => '|', '!' => '!', '/' => '/'];
+
+    /** The prefixes of a raw string with a delimiter of its own: plain, and with an encoding (C++). */
+    private const array RAW_STRING_PREFIXES = ['R', 'u8R', 'uR', 'UR', 'LR'];
+
+    /** Words a `$$` stands after as MySQL's statement delimiter, not as a PostgreSQL quote. */
+    private const array STATEMENT_DELIMITER_WORDS = ['delimiter', 'end'];
+
+    /** The longest delimiter such a raw string may have. */
+    private const int MAX_RAW_DELIMITER = 16;
 
     /** Longest operator run emitted as one token; bounds the work per token on pathological input. */
     private const int MAX_OPERATOR_RUN = 32;
@@ -127,8 +142,8 @@ final class KeywordGrammar implements Grammar
         private readonly GrammarConfig $config,
         private readonly ?LanguageRegistry $languages = null,
     ) {
-        $this->identChars = self::LETTERS . self::DIGITS . $config->extraIdentifierChars;
-        $this->identStart = self::LETTERS . $config->extraIdentifierChars;
+        $this->identChars = self::LETTERS . self::DIGITS . self::UTF8_LEAD . self::CONTINUATION . $config->extraIdentifierChars;
+        $this->identStart = self::LETTERS . self::UTF8_LEAD . $config->extraIdentifierChars;
 
         $openers = $config->lineComments;
         foreach ($config->blockComments as [$open]) {
@@ -144,6 +159,7 @@ final class KeywordGrammar implements Grammar
             . ($config->lifetimes ? "'" : '')
             . ($config->heredocs ? '<' : '')
             . ($config->percentLiterals ? '%' : '')
+            . ($config->dollarQuotes ? '$' : '')
             . $config->quotedIdentifiers;
         foreach ([
             ...$openers,
@@ -247,7 +263,8 @@ final class KeywordGrammar implements Grammar
         $prefixes = $cfg->stringPrefixes;
         $interpolatorPrefixes = $cfg->interpolatorPrefixes;
         $backtickNames = $cfg->backtickNames;
-        $wordHooks = $prefixes !== '' || $backtickNames;
+        $delimitedRaw = $cfg->delimitedRawStrings;
+        $wordHooks = $prefixes !== '' || $backtickNames || $delimitedRaw;
         $regexMethods = $cfg->regexMethods;
         $regexCalls = $regexMethods !== [] && $this->languages !== null;
         // The string a comment or a call marks as code: [grammar, from, until], the offsets where it may open.
@@ -269,6 +286,9 @@ final class KeywordGrammar implements Grammar
         $nextArrow = $arrows ? -1 : PHP_INT_MAX;
         $nextSemicolon = -1;
         $pipes = $cfg->pipeParameters;
+        // A closure's parameters stand at the head of its braces: `{ a, b in`, `{ x: Int ->`.
+        $closureEnd = $cfg->closureParameters;
+        $closureBrace = $closureEnd !== '' ? '{' : '';
         $listAt = -1;
         $receiverAt = -1;
         $reader = null;
@@ -284,6 +304,11 @@ final class KeywordGrammar implements Grammar
             // Skip the boring stretch up to the next byte that could start a token.
             $plain = strcspn($code, $stop, $pos);
             if ($plain !== 0) {
+                // A character no identifier takes (`→`, `—`) stays in the run, though its continuation bytes are stop bytes.
+                while (($code[$pos + $plain] ?? '') >= "\x80" && $code[$pos + $plain] < "\xc0") {
+                    $plain += strspn($code, self::CONTINUATION, $pos + $plain);
+                    $plain += strcspn($code, $stop, $pos + $plain);
+                }
                 $out->write(TokenKind::Plain, substr($code, $pos, $plain));
                 $pos += $plain;
                 if ($pos >= $len) {
@@ -296,7 +321,14 @@ final class KeywordGrammar implements Grammar
 
             if (! str_contains($wordOnly, $char)) {
                 if (str_contains($punctuationOnly, $char)) {
-                    if ($pos === $listAt || $char === $arrowParen) {
+                    if ($char === $closureBrace) {
+                        $reader ??= $this->parameterScan();
+                        $head = $this->closureHead($code, $pos, $reader);
+                        $found = $head < 0 ? null : $reader->read($code, $head, 'C', 'last', $closureEnd);
+                        if ($found !== null && $found !== []) {
+                            $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
+                        }
+                    } elseif ($pos === $listAt || $char === $arrowParen) {
                         $reader ??= $this->parameterScan();
                         $found = null;
                         if ($pos === $listAt) {
@@ -386,6 +418,15 @@ final class KeywordGrammar implements Grammar
                         $pos = $this->consumePrefixed($code, $pos, $len, $word, $out, $tag === null ? null : self::tagged($tag, $pos));
                         continue;
                     }
+                    // `R"tag(…)tag"`, `u8R"(…)"`: a raw string closed by its own delimiter.
+                    if ($delimitedRaw && ($code[$pos + $wordLen] ?? '') === '"' && in_array($word, self::RAW_STRING_PREFIXES, true)) {
+                        $end = self::delimitedRawEnd($code, $pos + $wordLen + 1, $len);
+                        if ($end > 0) {
+                            $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+                            $pos = $end;
+                            continue;
+                        }
+                    }
                 } else {
                     $wordLen = strspn($code, $ident, $pos);
                     $word = substr($code, $pos, $wordLen);
@@ -415,6 +456,21 @@ final class KeywordGrammar implements Grammar
                             => TokenKind::Type,
                         default => $this->classify($word, $code, $pos, $pos + $wordLen, $isMember, $pos === $modifierEnd, $pos < $caseUntil),
                     };
+                    // Class methods (`greet(name) {}`, `load(path: string) {}`) and C-family
+                    // definitions (`int add(int a, int b) {}`) have no keyword declarator.
+                    if ($kind === TokenKind::Function && ! $isMember && $cfg->braceDefinitions && $cfg->parameterNames !== '') {
+                        $found = $this->braceDefinition($code, $pos + $wordLen, $reader);
+                        if ($found !== null) {
+                            $kind = TokenKind::FunctionDefinition;
+                            $parameterAt = $found !== [] ? self::enqueue($parameters, $parameterIndex, $found) : $parameterAt;
+                        }
+                    }
+                }
+                if ($pos === $functionAt && $listAt < 0 && $cfg->functionDeclarators === ['def'] && ($cfg->lookup['end'] ?? null) === TokenKind::Keyword) {
+                    $found = $this->bareRubyParameters($code, $pos + $wordLen);
+                    if ($found !== []) {
+                        $parameterAt = self::enqueue($parameters, $parameterIndex, $found);
+                    }
                 }
                 if ($pos >= $parameterAt) {
                     if ($pos === $parameterAt) {
@@ -475,7 +531,7 @@ final class KeywordGrammar implements Grammar
                         $keywordEnd = $pos;
                     }
                     // A stale position matches no later word, so only a declarator sets it.
-                    $role = $keywordRoles === [] ? null : $keywordRoles[$word] ?? null;
+                    $role = $keywordRoles === [] ? null : $keywordRoles[$fold ? strtolower($word) : $word] ?? null;
                     if ($role === true) {
                         $functionAt = $this->definitionName($code, $pos + strspn($code, " \t", $pos));
                         if ($cfg->parameterNames !== '' && ($code[$functionAt] ?? '') === '(') {
@@ -751,6 +807,147 @@ final class KeywordGrammar implements Grammar
     }
 
     /**
+     * Whether `(` at $open opens a method or C-family function definition: the list
+     * balances and is followed (after optional return type / qualifiers) by `{`.
+     * Returns the parameter offsets when it is a definition, or null otherwise.
+     *
+     * @return list<int>|null
+     */
+    private function braceDefinition(string $code, int $afterName, ?ParameterScan &$reader): ?array
+    {
+        $open = $afterName + strspn($code, " \t", $afterName);
+        if (($code[$open] ?? '') !== '(') {
+            return null;
+        }
+        $reader ??= $this->parameterScan();
+        $found = $reader->read($code, $open, '(', $this->config->parameterNames);
+        if ($found === null || $reader->closedAt < 0) {
+            return null;
+        }
+        $len = strlen($code);
+        $at = $reader->closedAt + 1;
+        $limit = min($len, $at + 128);
+        $depth = 0;
+        while ($at < $limit) {
+            $at += strspn($code, " \t\r\n", $at, $limit - $at);
+            if ($at >= $limit) {
+                return null;
+            }
+            $ch = $code[$at];
+            if ($ch === '{' && $depth === 0) {
+                return $found;
+            }
+            if ($depth === 0 && ($ch === ';' || $ch === ')' || $ch === '=' && ($code[$at + 1] ?? '') !== '>')) {
+                return null;
+            }
+            if ($ch === '<' || $ch === '(' || $ch === '[') {
+                $depth++;
+                $at++;
+                continue;
+            }
+            if ($ch === '>' || $ch === ')' || $ch === ']') {
+                if ($depth > 0) {
+                    $depth--;
+                }
+                $at++;
+                continue;
+            }
+            if (str_contains($this->identChars . ':|&?*.->,', $ch)) {
+                $at++;
+                continue;
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Where the parameters of a closure whose `{` is at $brace may start, as the
+     * offset before them, or -1 when its head is no list: past line breaks and a
+     * capture list (Swift `{ [weak self] a in`), a `(` or a name that is not a listed
+     * word, followed by a comma, a colon or the end of the list (`{ a, b in`,
+     * `{ x: Int ->`). A `when`'s braces hold branches (`when (x) { a -> 1 }`).
+     */
+    private function closureHead(string $code, int $brace, ParameterScan $reader): int
+    {
+        $cfg = $this->config;
+        $at = $brace + 1 + strspn($code, " \t\r\n", $brace + 1);
+        if (($code[$at] ?? '') === '[') {
+            $close = $at + strcspn($code, "]\n", $at, 256);
+            if (($code[$close] ?? '') !== ']') {
+                return -1;
+            }
+            $at = $close + 1 + strspn($code, " \t", $close + 1);
+        }
+        $byte = $code[$at] ?? ' ';
+        if ($byte !== '(') {
+            if (! str_contains($this->identStart, $byte)) {
+                return -1;
+            }
+            $end = $at + strspn($code, $this->identChars, $at);
+            $word = substr($code, $at, $end - $at);
+            $listed = $cfg->lookup[$cfg->caseSensitive ? $word : strtolower($word)] ?? null;
+            $next = $end + strspn($code, " \t", $end);
+            $after = $code[$next] ?? '';
+            if (
+                $listed !== null && $listed !== TokenKind::Function
+                || ! ($after === ',' || $after === ':' && ($code[$next + 1] ?? '') !== ':' || $reader->endsClosure($code, $next, $cfg->closureParameters))
+            ) {
+                return -1;
+            }
+        }
+        $subject = $brace;
+        $before = $this->previousSignificant($code, $brace);
+        if ($before >= 0 && $code[$before] === ')') {
+            $subject = $this->callOpener($code, $before);
+        }
+        if ($subject >= 0) {
+            $begin = $this->wordBefore($code, $subject);
+            $end = $this->previousSignificant($code, $subject) + 1;
+            if ($begin < $subject && array_key_exists(substr($code, $begin, $end - $begin), self::BRANCH_KEYWORDS)) {
+                return -1;
+            }
+        }
+
+        return $at - 1;
+    }
+
+    /**
+     * Ruby parentheseless method parameters on the same line after `def name `:
+     * `def greet name`, `def add a, b = 1`.
+     *
+     * @return list<int>
+     */
+    private function bareRubyParameters(string $code, int $after): array
+    {
+        $at = $after + strspn($code, " \t", $after);
+        if ($at === $after) {
+            return [];
+        }
+        $lineEnd = $at + strcspn($code, "\n;#", $at);
+        $params = [];
+        while ($at < $lineEnd) {
+            $at += strspn($code, " \t*&", $at, $lineEnd - $at);
+            if ($at >= $lineEnd || ! str_contains($this->identStart, $code[$at])) {
+                break;
+            }
+            $nameLen = strspn($code, $this->identChars, $at, $lineEnd - $at);
+            $params[] = $at;
+            $at += $nameLen;
+            // Skip optional `: default` or `= default` until the next comma at top level.
+            $comma = strpos($code, ',', $at);
+            if ($comma === false || $comma >= $lineEnd) {
+                break;
+            }
+            $at = $comma + 1;
+        }
+
+        return $params;
+    }
+
+    /**
      * After a definition's list closed at $close: the receiver of a Go method is
      * followed by the method's name (`func (s *Server) Handle(`), and a list directly
      * followed by another continues the definition (Scala `def f(a: A)(b: B)`).
@@ -935,6 +1132,13 @@ final class KeywordGrammar implements Grammar
         }
         if ($cfg->percentLiterals && $code[$pos] === '%') {
             $end = $this->consumePercent($code, $pos, $len, $keywordEnd, $out);
+            if ($end !== $pos) {
+                return $end;
+            }
+        }
+
+        if ($cfg->dollarQuotes && $code[$pos] === '$') {
+            $end = $this->consumeDollar($code, $pos, $len, $out);
             if ($end !== $pos) {
                 return $end;
             }
@@ -2504,6 +2708,54 @@ final class KeywordGrammar implements Grammar
         return $end;
     }
 
+    /**
+     * PostgreSQL's dollar forms, where no name runs into the `$`: `$$…$$` and
+     * `$tag$…$tag$` are strings without escapes, left open to the end of the input,
+     * and `$1` is a parameter of the statement. Returns $pos when neither starts here.
+     */
+    private function consumeDollar(string $code, int $pos, int $len, Renderer $out): int
+    {
+        // `a$b` is one name in PostgreSQL, and a `$` inside one starts nothing.
+        if ($pos > 0 && (str_contains($this->identChars, $code[$pos - 1]) || $code[$pos - 1] === '$')) {
+            return $pos;
+        }
+        $digits = strspn($code, self::DIGITS, $pos + 1);
+        if ($digits > 0) {
+            $out->write(TokenKind::Variable, substr($code, $pos, $digits + 1));
+
+            return $pos + 1 + $digits;
+        }
+        $tag = strspn($code, $this->identChars, $pos + 1);
+        if (($code[$pos + 1 + $tag] ?? '') !== '$' || $tag > 0 && ! str_contains($this->identStart, $code[$pos + 1])) {
+            return $pos;
+        }
+        // MySQL's `DELIMITER $$ … END $$` ends statements with it.
+        $word = $this->wordBefore($code, $pos);
+        if ($word < $pos && in_array(strtolower(substr($code, $word, $this->previousSignificant($code, $pos) + 1 - $word)), self::STATEMENT_DELIMITER_WORDS, true)) {
+            return $pos;
+        }
+
+        return $this->consumeDelimited($code, $pos, $len, $tag + 2, substr($code, $pos, $tag + 2), '', TokenKind::String, $out);
+    }
+
+    /**
+     * The end of a raw string whose delimiter starts at $at, after the quote:
+     * `R"tag(a "b" )" c)tag"` closes at `)tag"`, and left open runs to the end of
+     * the input. -1 when no `(` ends a delimiter of the bytes one may hold within
+     * {@see MAX_RAW_DELIMITER} of the quote.
+     */
+    private static function delimitedRawEnd(string $code, int $at, int $len): int
+    {
+        $delimiter = strcspn($code, " ()\\\t\v\f\r\n", $at, self::MAX_RAW_DELIMITER + 1);
+        if ($delimiter > self::MAX_RAW_DELIMITER || ($code[$at + $delimiter] ?? '') !== '(') {
+            return -1;
+        }
+        $close = ')' . substr($code, $at, $delimiter) . '"';
+        $closeAt = strpos($code, $close, $at + $delimiter + 1);
+
+        return $closeAt === false ? $len : $closeAt + strlen($close);
+    }
+
     /** A single-line string. Left open, it stops at the newline so it never runs away. */
     private function consumeString(string $code, int $pos, int $len, string $delimiter, Renderer $out): int
     {
@@ -2624,8 +2876,22 @@ final class KeywordGrammar implements Grammar
                 default => null,
             };
             if ($radix !== null && strspn($code, $radix, $i + 2) !== 0) {
+                $hex = $code[$i + 1] === 'x' || $code[$i + 1] === 'X';
                 $i += 2;
                 $i += strspn($code, $radix, $i);
+                // Hexadecimal floating-point literals: `0x1.fp3`, `0x1.8p-2` (C, C++, Go, Zig, Java, Swift).
+                if ($hex && $i < $len && $code[$i] === '.' && strspn($code, $radix, $i + 1) > 0) {
+                    $i += 1 + strspn($code, $radix, $i + 1);
+                }
+                if ($hex && $i < $len && ($code[$i] === 'p' || $code[$i] === 'P')) {
+                    $j = $i + 1;
+                    if ($j < $len && ($code[$j] === '+' || $code[$j] === '-')) {
+                        $j++;
+                    }
+                    if ($j < $len && self::isDigit($code[$j])) {
+                        $i = $j + strspn($code, '0123456789_', $j);
+                    }
+                }
                 $i += strspn($code, $this->config->numberSuffixes, $i); // 0xFFn, 0xFF_u32
 
                 return $i - $pos;

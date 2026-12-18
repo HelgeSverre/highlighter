@@ -21,7 +21,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: capitalized names are types; a member named like a keyword is not one' => [
         'js',
         'new Widget(); map.get(k); get x() {}',
-        'keyword:new | type:Widget | punctuation:( | punctuation:) | punctuation:; | punctuation:. | function:get | punctuation:( | punctuation:) | punctuation:; | keyword:get | function:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+        'keyword:new | type:Widget | punctuation:( | punctuation:) | punctuation:; | punctuation:. | function:get | punctuation:( | punctuation:) | punctuation:; | keyword:get | function-definition:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
     ],
     'js: regex literals versus division' => [
         'js',
@@ -131,7 +131,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'dart: doc lines and triple-quoted strings' => [
         'dart',
         "/// doc\nvoid main() { var s = '''multi\nit's'''; final w = Widget(key: null); }",
-        "comment:/// doc | keyword:void | function:main | punctuation:( | punctuation:) | punctuation:{ | keyword:var | operator:= | string:'''multi\nit's''' | punctuation:; | keyword:final | operator:= | type:Widget | punctuation:( | property:key | operator:: | constant:null | punctuation:) | punctuation:; | punctuation:}",
+        "comment:/// doc | keyword:void | function-definition:main | punctuation:( | punctuation:) | punctuation:{ | keyword:var | operator:= | string:'''multi\nit's''' | punctuation:; | keyword:final | operator:= | type:Widget | punctuation:( | property:key | operator:: | constant:null | punctuation:) | punctuation:; | punctuation:}",
     ],
     'python: decorators, docstrings, string prefixes, builtins and number forms' => [
         'python',
@@ -251,7 +251,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'ts: a parameter decorator; a capitalized member is still a type' => [
         'ts',
         'constructor(@Inject(T) private x: X) { this.x.y = p.length; A.B.c }',
-        'function:constructor | punctuation:( | annotation:@Inject | punctuation:( | type:T | punctuation:) | keyword:private | property:x | operator:: | type:X | punctuation:) | punctuation:{ | keyword:this | punctuation:. | property:x | punctuation:. | property:y | operator:= | punctuation:. | property:length | punctuation:; | type:A | punctuation:. | type:B | punctuation:. | property:c | punctuation:}',
+        'function-definition:constructor | punctuation:( | annotation:@Inject | punctuation:( | type:T | punctuation:) | keyword:private | parameter:x | operator:: | type:X | punctuation:) | punctuation:{ | keyword:this | punctuation:. | property:x | punctuation:. | property:y | operator:= | punctuation:. | property:length | punctuation:; | type:A | punctuation:. | type:B | punctuation:. | property:c | punctuation:}',
     ],
     'dart: annotations and properties' => [
         'dart',
@@ -306,7 +306,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'js: object keys, also when the key is a keyword; a shorthand key and a method are not' => [
         'js',
         "const o = {\n  a: 1,\n  b,\n  get: 3,\n  d() {},\n};",
-        'keyword:const | operator:= | punctuation:{ | property:a | operator:: | number:1 | punctuation:, | punctuation:, | property:get | operator:: | number:3 | punctuation:, | function:d | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:, | punctuation:} | punctuation:;',
+        'keyword:const | operator:= | punctuation:{ | property:a | operator:: | number:1 | punctuation:, | punctuation:, | property:get | operator:: | number:3 | punctuation:, | function-definition:d | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | punctuation:, | punctuation:} | punctuation:;',
     ],
     'dart: named arguments and map keys; a case label is not one' => [
         'dart',
@@ -406,7 +406,7 @@ test('config-driven languages tokenize', function (string $language, string $cod
     'c: preprocessor lines, a header in angle brackets, arrow members, struct names and macros' => [
         'c',
         "#include <stdio.h>\n#include \"ring.h\"\n#define RING_SIZE 64\nstruct ring { uint8_t data[RING_SIZE]; };\nstatic int push(struct ring *r) { return r->count == 0UL ? -1 : r->data[0]; }",
-        'keyword:#include | string:<stdio.h> | keyword:#include | string:"ring.h" | keyword:#define | constant:RING_SIZE | number:64 | keyword:struct | type:ring | punctuation:{ | type:uint8_t | punctuation:[ | constant:RING_SIZE | punctuation:] | punctuation:; | punctuation:} | punctuation:; | keyword:static | type:int | function:push | punctuation:( | keyword:struct | type:ring | operator:* | punctuation:) | punctuation:{ | keyword:return | operator:-> | property:count | operator:== | number:0UL | operator:? | operator:- | number:1 | operator:: | operator:-> | property:data | punctuation:[ | number:0 | punctuation:] | punctuation:; | punctuation:}',
+        'keyword:#include | string:<stdio.h> | keyword:#include | string:"ring.h" | keyword:#define | constant:RING_SIZE | number:64 | keyword:struct | type:ring | punctuation:{ | type:uint8_t | punctuation:[ | constant:RING_SIZE | punctuation:] | punctuation:; | punctuation:} | punctuation:; | keyword:static | type:int | function-definition:push | punctuation:( | keyword:struct | type:ring | operator:* | parameter:r | punctuation:) | punctuation:{ | keyword:return | operator:-> | property:count | operator:== | number:0UL | operator:? | operator:- | number:1 | operator:: | operator:-> | property:data | punctuation:[ | number:0 | punctuation:] | punctuation:; | punctuation:}',
     ],
     'cpp: templates, namespaces and paths, classes, nullptr' => [
         'cpp',
@@ -508,6 +508,36 @@ test('config-driven languages tokenize', function (string $language, string $cod
         '/* a /* b */ c */ fn x() {} /** d /* e */ f */ let y; /* open /* closed */',
         'comment:/* a /* b */ c */ | keyword:fn | function-definition:x | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | doc-comment:/** d /* e */ f */ | keyword:let | punctuation:; | comment:/* open /* closed */',
     ],
+    'cpp: a raw string is one string to its own delimiter, behind any encoding prefix; left open it runs to the end' => [
+        'cpp',
+        "auto s = R\"tag(a \"quoted\" )\" b)tag\"; int x;\nauto m = u8R\"(one\n\"two\")\"; auto w = LR\"-(z)-\"; auto n = R\"no space(x)\"; auto o = R\"(open",
+        "keyword:auto | operator:= | string:R\"tag(a \"quoted\" )\" b)tag\" | punctuation:; | type:int | punctuation:; | keyword:auto | operator:= | string:u8R\"(one\n\"two\")\" | punctuation:; | keyword:auto | operator:= | string:LR\"-(z)-\" | punctuation:; | keyword:auto | operator:= | type:R | string:\"no space(x)\" | punctuation:; | keyword:auto | operator:= | string:R\"(open",
+    ],
+    'c: a raw string prefix is only C++' => [
+        'c',
+        'auto s = R"(a)";',
+        'keyword:auto | operator:= | string:"(a)" | punctuation:;',
+    ],
+    'sql: a declared function, dollar-quoted strings with and without a tag, and positional parameters' => [
+        'sql',
+        "CREATE OR REPLACE FUNCTION public.total(a integer) RETURNS integer AS \$\$\n  SELECT a + 1;\n\$\$ LANGUAGE sql;\nselect \$q\$it's\$q\$ where id = \$1 and a\$b = \$2; do \$\$ open",
+        "keyword:CREATE | keyword:OR | keyword:REPLACE | keyword:FUNCTION | type:public | punctuation:. | function-definition:total | punctuation:( | property:a | type:integer | punctuation:) | keyword:RETURNS | type:integer | keyword:AS | string:\$\$\n  SELECT a + 1;\n\$\$ | property:LANGUAGE | property:sql | punctuation:; | keyword:select | string:\$q\$it's\$q\$ | keyword:where | property:id | operator:= | variable:\$1 | keyword:and | property:a | property:b | operator:= | variable:\$2 | punctuation:; | keyword:do | string:\$\$ open",
+    ],
+    'sql: the dollar signs of MySQL\'s statement delimiter quote nothing' => [
+        'sql',
+        "DELIMITER \$\$\nCREATE PROCEDURE p() BEGIN SELECT 1; END \$\$\nDELIMITER ;",
+        'property:DELIMITER | keyword:CREATE | keyword:PROCEDURE | function-definition:p | punctuation:( | punctuation:) | keyword:BEGIN | keyword:SELECT | number:1 | punctuation:; | keyword:END | property:DELIMITER | punctuation:;',
+    ],
+    'go: a hex float is one number; a regexp call\'s raw string is a pattern' => [
+        'go',
+        'x := 0x1.fp3; regexp.Match(`^a+$`, b)',
+        'operator::= | number:0x1.fp3 | punctuation:; | punctuation:. | function:Match | punctuation:( | string:` | keyword:^ | operator:+ | keyword:$ | string:` | punctuation:, | punctuation:)',
+    ],
+    'zig: a hex float is one number' => [
+        'zig',
+        'const a = 0x1.8p3;',
+        'keyword:const | operator:= | number:0x1.8p3 | punctuation:;',
+    ],
 ]);
 
 test('a language can be added from plain data, with every option honored', function () {
@@ -549,6 +579,24 @@ test('jsx element text is plain, and an unclosed element runs to the end without
         ->and(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), runs('jsx', '<div>unclosed {a <b'))))
         ->toBe('<div>unclosed {a <b');
 });
+
+test('a character no identifier takes stays whole in the plain text around it', function (string $language, string $code, array $expected) {
+    $runs = [];
+    foreach (new Highlighter()->tokens($code, $language) as $token) {
+        expect(mb_check_encoding($token->text, 'UTF-8'))->toBeTrue();
+        $runs[] = $token->kind->value . ':' . $token->text;
+    }
+
+    expect($runs)->toBe($expected);
+})->with([
+    'js: an arrow' => ['js', 'x → y', ['plain:x', 'plain: → ', 'plain:y']],
+    'js: an em dash, an arrow between names, and an emoji' => [
+        'js',
+        'a — b; déjà→π 😀',
+        ['plain:a', 'plain: — ', 'plain:b', 'punctuation:;', 'plain: ', 'plain:déjà', 'plain:→', 'plain:π', 'plain: 😀'],
+    ],
+    'go: an arrow between operands' => ['go', 'x := a → b', ['plain:x', 'plain: ', 'operator::=', 'plain: ', 'plain:a', 'plain: → ', 'plain:b']],
+]);
 
 test('definitions, calls and parameters are told apart', function (string $language, string $code, string $expected) {
     expect(tokens($language, $code))->toBe($expected);
@@ -718,6 +766,111 @@ test('definitions, calls and parameters are told apart', function (string $langu
         'fn apply(f: fn(x: i32) -> i32) {}',
         'keyword:fn | function-definition:apply | punctuation:( | parameter:f | operator:: | keyword:fn | punctuation:( | parameter:x | operator:: | type:i32 | punctuation:) | operator:-> | type:i32 | punctuation:) | punctuation:{ | punctuation:}',
     ],
+    'swift: closure parameters before in, bare, in parentheses and typed; their uses stay plain' => [
+        'swift',
+        'let f = { (a, b) in a + b }; let g = { a, b in a + b }; let h = { (a: Int, b: Int) -> Int in a + b }',
+        'keyword:let | operator:= | punctuation:{ | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | keyword:in | operator:+ | punctuation:} | punctuation:; | keyword:let | operator:= | punctuation:{ | parameter:a | punctuation:, | parameter:b | keyword:in | operator:+ | punctuation:} | punctuation:; | keyword:let | operator:= | punctuation:{ | punctuation:( | parameter:a | operator:: | type:Int | punctuation:, | parameter:b | operator:: | type:Int | punctuation:) | operator:-> | type:Int | keyword:in | operator:+ | punctuation:}',
+    ],
+    'swift: a capture list, a return type, a blank name, and a body that only uses in' => [
+        'swift',
+        'xs.map { [weak self] (item: Item) async throws -> result in item }; ys.map { [weak self] in self.go() }; zs.map { _, v in v }; for x in xs { run { print(x) } }',
+        'punctuation:. | property:map | punctuation:{ | punctuation:[ | keyword:weak | keyword:self | punctuation:] | punctuation:( | parameter:item | operator:: | type:Item | punctuation:) | keyword:async | keyword:throws | operator:-> | keyword:in | punctuation:} | punctuation:; | punctuation:. | property:map | punctuation:{ | punctuation:[ | keyword:weak | keyword:self | punctuation:] | keyword:in | keyword:self | punctuation:. | function:go | punctuation:( | punctuation:) | punctuation:} | punctuation:; | punctuation:. | property:map | punctuation:{ | punctuation:, | parameter:v | keyword:in | punctuation:} | punctuation:; | keyword:for | keyword:in | punctuation:{ | punctuation:{ | function:print | punctuation:( | punctuation:) | punctuation:} | punctuation:}',
+    ],
+    'swift: a closure head on the line after its brace' => [
+        'swift',
+        "let f = {\n    (a: Int) -> Int in\n    return a\n}",
+        'keyword:let | operator:= | punctuation:{ | punctuation:( | parameter:a | operator:: | type:Int | punctuation:) | operator:-> | type:Int | keyword:in | keyword:return | punctuation:}',
+    ],
+    'kotlin: lambda parameters before the arrow, typed, bare and destructured' => [
+        'kotlin',
+        'val f = { x: Int, y: Int -> x + y }; val g = { x -> x * 2 }; m.forEach { (k, v), i -> k }',
+        'keyword:val | operator:= | punctuation:{ | parameter:x | operator:: | type:Int | punctuation:, | parameter:y | operator:: | type:Int | operator:-> | operator:+ | punctuation:} | punctuation:; | keyword:val | operator:= | punctuation:{ | parameter:x | operator:-> | operator:* | number:2 | punctuation:} | punctuation:; | punctuation:. | property:forEach | punctuation:{ | punctuation:( | parameter:k | punctuation:, | parameter:v | punctuation:) | punctuation:, | parameter:i | operator:-> | punctuation:}',
+    ],
+    'kotlin: when branches, named arguments and a lambda without parameters hold none' => [
+        'kotlin',
+        'when (x) { a -> "a"; 1 -> "b" }; when { flag -> 1 }; foo(a = 1) { it }; val m = mapOf(a to 1)',
+        'keyword:when | punctuation:( | punctuation:) | punctuation:{ | operator:-> | string:"a" | punctuation:; | number:1 | operator:-> | string:"b" | punctuation:} | punctuation:; | keyword:when | punctuation:{ | operator:-> | number:1 | punctuation:} | punctuation:; | function:foo | punctuation:( | operator:= | number:1 | punctuation:) | punctuation:{ | punctuation:} | punctuation:; | keyword:val | operator:= | function:mapOf | punctuation:( | number:1 | punctuation:)',
+    ],
+    'js: a class method is a definition without a keyword' => [
+        'js',
+        'class User { greet(name) { return name } }',
+        'keyword:class | type:User | punctuation:{ | function-definition:greet | punctuation:( | parameter:name | punctuation:) | punctuation:{ | keyword:return | punctuation:} | punctuation:}',
+    ],
+    'ts: a typed class method with a return type' => [
+        'ts',
+        'class U { load(path: string): void {} }',
+        'keyword:class | type:U | punctuation:{ | function-definition:load | punctuation:( | parameter:path | operator:: | type:string | punctuation:) | operator:: | type:void | punctuation:{ | punctuation:} | punctuation:}',
+    ],
+    'c: a function definition; a call and a condition are none' => [
+        'c',
+        'int add(int a, int b) { return a + b; } foo(a, b); if (x) { }',
+        'type:int | function-definition:add | punctuation:( | type:int | parameter:a | punctuation:, | type:int | parameter:b | punctuation:) | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:} | function:foo | punctuation:( | punctuation:, | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'cpp: a function definition; a call and a condition are none' => [
+        'cpp',
+        'int add(int a, int b) { return a + b; } foo(a, b); if (x) { }',
+        'type:int | function-definition:add | punctuation:( | type:int | parameter:a | punctuation:, | type:int | parameter:b | punctuation:) | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:} | function:foo | punctuation:( | punctuation:, | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'java: a method definition; a call and a condition are none' => [
+        'java',
+        'int add(int a, int b) { return a + b; } foo(a, b); if (x) { }',
+        'type:int | function-definition:add | punctuation:( | type:int | parameter:a | punctuation:, | type:int | parameter:b | punctuation:) | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:} | function:foo | punctuation:( | punctuation:, | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'csharp: a method definition; a call and a condition are none' => [
+        'csharp',
+        'int add(int a, int b) { return a + b; } foo(a, b); if (x) { }',
+        'type:int | function-definition:add | punctuation:( | type:int | parameter:a | punctuation:, | type:int | parameter:b | punctuation:) | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:} | function:foo | punctuation:( | punctuation:, | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'dart: a function definition; a call and a condition are none' => [
+        'dart',
+        'int add(int a, int b) { return a + b; } foo(a, b); if (x) { }',
+        'type:int | function-definition:add | punctuation:( | type:int | parameter:a | punctuation:, | type:int | parameter:b | punctuation:) | punctuation:{ | keyword:return | operator:+ | punctuation:; | punctuation:} | function:foo | punctuation:( | punctuation:, | punctuation:) | punctuation:; | keyword:if | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'rust and go: a call before a block in a condition is no definition' => [
+        'rust',
+        'while check(x) { } match f(x) { }',
+        'keyword:while | function:check | punctuation:( | punctuation:) | punctuation:{ | punctuation:} | keyword:match | function:f | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'go: a call in a condition is no definition' => [
+        'go',
+        'if ok(x) { }',
+        'keyword:if | function:ok | punctuation:( | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'ruby: a call with a block is no definition' => [
+        'ruby',
+        'foo(a) { |x| x }',
+        'function:foo | punctuation:( | punctuation:) | punctuation:{ | operator:| | parameter:x | operator:| | punctuation:}',
+    ],
+    'swift: a call with a trailing closure is no definition' => [
+        'swift',
+        'foo(a) { x in x }',
+        'function:foo | punctuation:( | punctuation:) | punctuation:{ | parameter:x | keyword:in | punctuation:}',
+    ],
+    'kotlin: a call with a trailing lambda is no definition' => [
+        'kotlin',
+        'run(a) { x -> x }',
+        'function:run | punctuation:( | punctuation:) | punctuation:{ | parameter:x | operator:-> | punctuation:}',
+    ],
+    'ruby: parameters without parentheses' => [
+        'ruby',
+        "def greet name\n  puts name\nend",
+        'keyword:def | function-definition:greet | parameter:name | function:puts | keyword:end',
+    ],
+    'js: a name with letters outside ASCII is one name' => [
+        'js',
+        'function déjà(x) {}',
+        'keyword:function | function-definition:déjà | punctuation:( | parameter:x | punctuation:) | punctuation:{ | punctuation:}',
+    ],
+    'python: a parameter with a letter outside ASCII' => [
+        'python',
+        'def test(π): return π',
+        'keyword:def | function-definition:test | punctuation:( | parameter:π | punctuation:) | operator:: | keyword:return',
+    ],
+    'rust: a definition and a parameter with letters outside ASCII' => [
+        'rust',
+        'fn café(π: i32) -> i32 { π }',
+        'keyword:fn | function-definition:café | punctuation:( | parameter:π | operator:: | type:i32 | punctuation:) | operator:-> | type:i32 | punctuation:{ | punctuation:}',
+    ],
 ]);
 
 test('a stretch of lists that never close delays the parameters after it, and never turns them off', function () {
@@ -869,6 +1022,36 @@ test('each shared option does what it documents, and nothing of it happens when 
         'punctuation:{ | operator:| | parameter:a | punctuation:, | parameter:b | operator:| | punctuation:} | operator:|',
         'punctuation:{ | operator:| | punctuation:, | operator:| | punctuation:} | operator:|',
     ],
+    'closureParameters in: the names at the head of a closure, up to in' => [
+        ['keywords' => ['in'], 'closureParameters' => 'in'],
+        '{ a, b in a } { (c) in c } { d }',
+        'punctuation:{ | parameter:a | punctuation:, | parameter:b | keyword:in | punctuation:} | punctuation:{ | punctuation:( | parameter:c | punctuation:) | keyword:in | punctuation:} | punctuation:{ | punctuation:}',
+        'punctuation:{ | punctuation:, | punctuation:} | punctuation:{ | punctuation:( | punctuation:) | punctuation:} | punctuation:{ | punctuation:}',
+    ],
+    'closureParameters ->: the names at the head of a closure, up to the arrow, not in a when' => [
+        ['keywords' => ['when'], 'closureParameters' => '->'],
+        '{ a, b -> a } when (x) { c -> c }',
+        'punctuation:{ | parameter:a | punctuation:, | parameter:b | operator:-> | punctuation:} | keyword:when | punctuation:( | punctuation:) | punctuation:{ | operator:-> | punctuation:}',
+        'punctuation:{ | punctuation:, | operator:-> | punctuation:} | function:when | punctuation:( | punctuation:) | punctuation:{ | operator:-> | punctuation:}',
+    ],
+    'delimitedRawStrings: a raw string ends at its own delimiter' => [
+        ['delimitedRawStrings' => true],
+        'R"x(a ")" b)x" + 1',
+        'string:R"x(a ")" b)x" | operator:+ | number:1',
+        'string:"x(a " | punctuation:) | string:" b)x" | operator:+ | number:1',
+    ],
+    'dollarQuotes: dollar-quoted strings and positional parameters' => [
+        ['dollarQuotes' => true],
+        "\$\$a\nb\$\$ \$t\$c\$t\$ \$1",
+        "string:\$\$a\nb\$\$ | string:\$t\$c\$t\$ | variable:\$1",
+        'number:1',
+    ],
+    'braceDefinitions: a called name whose list a brace follows is a definition' => [
+        ['braceDefinitions' => true, 'parameterNames' => 'last'],
+        'add(a, b) { } add(a, b);',
+        'function-definition:add | punctuation:( | parameter:a | punctuation:, | parameter:b | punctuation:) | punctuation:{ | punctuation:} | function:add | punctuation:( | punctuation:, | punctuation:) | punctuation:;',
+        'function:add | punctuation:( | punctuation:, | punctuation:) | punctuation:{ | punctuation:} | function:add | punctuation:( | punctuation:, | punctuation:) | punctuation:;',
+    ],
     'rawStrings: a closer of three equal bytes ends at the last of a longer run' => [
         ['rawStrings' => ['"""']],
         '"""a "b"""" + 1',
@@ -933,6 +1116,11 @@ test('parameter lists that never close, nest or repeat scale linearly', function
     'go: function types in a list' => ['go', 'func f(g func(a, b '],
     'rust: array types in a list' => ['rust', 'fn f(a: [u8; '],
     'rust: closures of blank names' => ['rust', '= |_| '],
+    'swift: closure heads that never reach in' => ['swift', '{ a, '],
+    'swift: closure heads in parentheses that never close' => ['swift', '{ (a, '],
+    'swift: capture lists that never close' => ['swift', '{ [a '],
+    'kotlin: lambda heads that never reach the arrow' => ['kotlin', '{ a: Int, '],
+    'kotlin: when branches' => ['kotlin', 'when (x) { a -> '],
 ]);
 
 test('names before colons, case lists, interpolations, heredocs and equals names scale linearly at sizes where a search to the end shows', function (string $method, string $unit) {
@@ -975,4 +1163,10 @@ test('names before colons, case lists, interpolations, heredocs and equals names
     'python: f-string fields on one line' => ['python', 'f"{}'],
     'ruby: heredoc openers on a last line' => ['ruby', '<<A '],
     'hcl: names before equals signs' => ['hcl', 'x = '],
+    'cpp: raw string prefixes without a delimiter' => ['cpp', 'R"abc '],
+    'cpp: unclosed raw strings' => ['cpp', 'R"x('],
+    'sql: dollar quotes with distinct tags' => ['sql', '$a$ $b$ '],
+    'sql: unclosed dollar quotes' => ['sql', '$$ '],
+    'sql: positional parameters and lone dollar signs' => ['sql', '$1 $ '],
+    'js: characters no identifier takes' => ['javascript', 'a → b — '],
 ]);

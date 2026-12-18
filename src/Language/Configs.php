@@ -66,6 +66,8 @@ final class Configs
             colonNames: true,
             interpolation: ['${', '}'],
             parameterNames: 'last',
+            // class methods: greet(name) { … }
+            braceDefinitions: true,
             arrowParameters: '=>',
             // @param {string} name
             docTags: 'jsdoc',
@@ -115,6 +117,8 @@ final class Configs
             interpolation: ['${', '}'],
             // (a: number, b = 1, ...rest), ({ id }: Props) => …
             parameterNames: 'last',
+            // class methods: load(path: string): void { … }
+            braceDefinitions: true,
             arrowParameters: '=>',
             // TSDoc: @param name, @returns {Type}
             docTags: 'jsdoc',
@@ -212,6 +216,9 @@ final class Configs
             capitalizedTypes: true,
             decorators: true,
             colonNames: true,
+            parameterNames: 'last',
+            // int add(int a, int b) { … }
+            braceDefinitions: true,
             // 'total: ${order.total}'
             interpolation: ['${', '}'],
             interpolatedStrings: ['"', "'"],
@@ -295,7 +302,7 @@ final class Configs
             // func (s *Server) Handle(w http.ResponseWriter, a, b int)
             parameterNames: 'first',
             // regexp.MustCompile(`^\d+$`)
-            regexCalls: ['regexp.MustCompile', 'regexp.Compile', 'regexp.MustCompilePOSIX', 'regexp.CompilePOSIX', 'regexp.MatchString'],
+            regexCalls: ['regexp.MustCompile', 'regexp.Compile', 'regexp.MustCompilePOSIX', 'regexp.CompilePOSIX', 'regexp.Match', 'regexp.MatchString'],
         );
     }
 
@@ -354,7 +361,7 @@ final class Configs
                 outer over partition primary references returning revoke right rollback select
                 set table then to transaction trigger truncate union unique update using values
                 view when where window with recursive lateral ilike replace temporary
-                conflict duplicate do nothing only if exists
+                conflict duplicate do nothing only if exists function procedure returns
             '),
             types: self::words('
                 bigint binary bit blob boolean bool char date datetime decimal double enum
@@ -380,6 +387,10 @@ final class Configs
             qualifierTypes: true,
             // What no rule above claims is a column, or the name a column is given.
             bareNamesAreProperties: true,
+            // create function total(…) returns int
+            functionDeclarators: ['function', 'procedure'],
+            // PostgreSQL: as $$ select 1 $$, as $body$ … $body$, where id = $1
+            dollarQuotes: true,
         );
     }
 
@@ -406,6 +417,9 @@ final class Configs
             upperCaseConstants: true,
             // @Override, @Test
             decorators: true,
+            parameterNames: 'last',
+            // int add(int a, int b) { … }
+            braceDefinitions: true,
             // @param name, @throws IOException, {@link Foo}
             docTags: 'javadoc',
             // IntelliJ's `// language=SQL` before a text block
@@ -439,6 +453,8 @@ final class Configs
             // val name: String, fun f(count: Int)
             colonNames: true,
             parameterNames: 'colon',
+            // xs.map { x -> x * 2 }, { a: Int, b: Int -> a + b }
+            closureParameters: '->',
             // "total: ${order.total}"
             interpolation: ['${', '}'],
             interpolatedStrings: ['"'],
@@ -483,6 +499,8 @@ final class Configs
             colonNames: true,
             // func move(to point: Point): the label `to` is not the parameter
             parameterNames: 'colon',
+            // xs.map { x in x * 2 }, { [weak self] (a: Int, b: Int) -> Int in a + b }
+            closureParameters: 'in',
             lineComments: ['///', '//'],
             lineDocComments: ['///'],
             // - Parameter name:, - Returns:
@@ -535,6 +553,8 @@ final class Configs
             typeDeclarators: $cpp ? ['struct', 'enum', 'union', 'class', 'namespace'] : ['struct', 'enum', 'union'],
             // std::string
             pathQualifiers: $cpp,
+            // R"sql(SELECT "a")sql"
+            delimitedRawStrings: $cpp,
             // #include, #define, #ifdef
             sigils: ['#' => 'keyword'],
             // typedef struct { … } point; using size_type = …; and the _t convention
@@ -544,6 +564,9 @@ final class Configs
             lineDocComments: ['///', '//!'],
             // \param[in] name, @return
             docTags: 'doxygen',
+            parameterNames: 'last',
+            // int add(int a, int b) { … }
+            braceDefinitions: true,
         );
     }
 
@@ -579,6 +602,9 @@ final class Configs
             lineDocComments: ['///'],
             // /// <param name="x">
             docTags: 'xmldoc',
+            parameterNames: 'last',
+            // int Add(int a, int b) { … }
+            braceDefinitions: true,
         );
     }
 

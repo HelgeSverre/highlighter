@@ -25,7 +25,8 @@ use function substr_compare;
  * where its parameters start: the scan then needs one comparison per name.
  *
  * A list is the `(` after a definition's name, the `(` before an arrow function's
- * arrow, a lambda's parameters up to its colon, or a block's `|…|`. Every bracket
+ * arrow, a lambda's parameters up to its colon, a block's `|…|`, or the head of a
+ * closure's braces up to its `in` or `->`. Every bracket
  * in it opens a frame; each frame is split into slots by its commas, and a slot
  * reads as a pattern until a `:` starts its type or a `=` its default. A name is
  * a parameter only where every frame from the list up to the name is in its
@@ -123,8 +124,10 @@ final class ParameterScan
      * The offsets where the list opening at $open starts its parameters, in order,
      * or null when it does not close within reach, is not a list (a `;` outside braces and brackets), or,
      * with $arrow, is not followed by that arrow. $root is the list's bracket: `(`,
-     * `|`, or `L` for a lambda's list, which starts after its keyword at $open and
-     * ends at a colon. {@see $closedAt} is set to where the list closed.
+     * `|`, `L` for a lambda's list, which starts after its keyword at $open and
+     * ends at a colon, or `C` for a closure's, which starts after $open and ends
+     * on the same line at $arrow, the closure's `in` or `->`. {@see $closedAt} is
+     * set to where the list closed.
      *
      * @return list<int>|null
      */
@@ -135,6 +138,10 @@ final class ParameterScan
         }
         $len = strlen($code);
         $limit = min($len, $open + self::MAX_LIST);
+        $closure = $root === 'C';
+        if ($closure) {
+            $limit = $open + 1 + strcspn($code, "\n", $open + 1, $limit - $open - 1);
+        }
         $stops = $this->stops;
         $identChars = $this->identChars;
         $lookup = $this->lookup;
@@ -163,6 +170,10 @@ final class ParameterScan
             if (str_contains($this->identStart, $byte)) {
                 $start = $i;
                 $i += strspn($code, $identChars, $i);
+                // Swift's `in` ends the closure's list.
+                if ($closure && $top === 0 && ($i - $start) === 2 && $arrow === 'in' && substr_compare($code, 'in', $start, 2) === 0) {
+                    return $this->closeAt($start, $open, $starts);
+                }
                 if ($broken[$top] >= 0) {
                     continue;
                 }
@@ -212,9 +223,9 @@ final class ParameterScan
                             '}' => $char === '{',
                             '|' => $char === '|' && $following !== '|',
                             '=' => $following !== '=' && $following !== '>' && $char !== '<',
-                            ':' => ($char === '(' || $char === '|' || $char === 'L') && $following !== ':',
+                            ':' => ($char === '(' || $char === '|' || $char === 'L' || $char === 'C') && $following !== ':',
                             '?' => $char === '(' && ($following === ':' || $following === ',' || $following === ')' || $following === '='),
-                            default => false,
+                            default => $char === 'C' && $this->endsClosure($code, $next, $arrow),
                         };
                     }
                     if (! $is) {
@@ -314,7 +325,7 @@ final class ParameterScan
                         $this->spent += $i - $open;
 
                         return $starts;
-                    } elseif ($chars[$top] === '(' || $chars[$top] === '|' || $chars[$top] === 'L') {
+                    } elseif ($chars[$top] === '(' || $chars[$top] === '|' || $chars[$top] === 'L' || $chars[$top] === 'C') {
                         // In braces a colon follows a key; in a list it starts the type.
                         $regions[$top] = self::TYPE;
                         $broken[$top] = $top;
@@ -339,6 +350,13 @@ final class ParameterScan
                 case '>':
                     if ($chars[$top] === '<' && ! str_contains('-=', $code[$i - 1])) {
                         $top--;
+                    } elseif ($closure && $top === 0 && $code[$i - 1] === '-') {
+                        // Kotlin's `->` ends the closure's list; in Swift a return type follows it.
+                        if ($arrow === '->') {
+                            return $this->closeAt($i - 1, $open, $starts);
+                        }
+                        $regions[0] = self::TYPE;
+                        $broken[0] = 0;
                     }
                     break;
                 case ';':
@@ -358,6 +376,34 @@ final class ParameterScan
         }
 
         return $this->giveUp($limit - $open);
+    }
+
+    /**
+     * Whether the closure list's $terminator starts at $at: the arrow `->`, or the
+     * word `in`.
+     */
+    public function endsClosure(string $code, int $at, string $terminator): bool
+    {
+        if ($terminator === 'in') {
+            return substr_compare($code, 'in', $at, 2) === 0 && ! str_contains($this->identChars, $code[$at + 2] ?? ' ');
+        }
+
+        return $terminator !== '' && substr_compare($code, $terminator, $at, strlen($terminator)) === 0;
+    }
+
+    /**
+     * A closure's list that ended at $at: where it closed is set, what it cost
+     * counted, and its parameters returned.
+     *
+     * @param list<int> $starts
+     * @return list<int>
+     */
+    private function closeAt(int $at, int $open, array $starts): array
+    {
+        $this->closedAt = $at;
+        $this->spent += $at - $open;
+
+        return $starts;
     }
 
     /** Whether the arrow follows the list's closer at $at, directly or after a return type on the same line (`): T =>`). */

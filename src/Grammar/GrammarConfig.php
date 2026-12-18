@@ -91,6 +91,10 @@ final readonly class GrammarConfig
         'templateComments' => false,
         'languageComments' => false,
         'regexCalls' => [],
+        'closureParameters' => '',
+        'delimitedRawStrings' => false,
+        'dollarQuotes' => false,
+        'braceDefinitions' => false,
     ];
 
     /** The shapes {@see $parameterNames} accepts. */
@@ -217,6 +221,10 @@ final readonly class GrammarConfig
      * @param bool                       $languageComments a comment reading `language=ID` (IntelliJ's `// language=SQL`) makes the first string that opens after it, on its line or the next, code in that language
      * @param list<string>               $regexCalls       calls whose first argument, a string that is the first thing after the parenthesis, is a regular expression: ['re.compile', 're.match'] (Python), ['regexp.MustCompile'] (Go). Best with a raw string, whose bytes are the pattern's
      * @param bool                       $pipeParameters   `|a, b|` opens a block's or closure's parameters where a value can start: after `{`, `(`, `,`, `=`, `;`, `:`, `=>`, `do`, `move` or `return` (Ruby `do |x|`, Rust `|a, b| a + b`)
+     * @param string                     $closureParameters what ends a closure's parameters at the head of its braces, on the line they start: 'in' (Swift `{ a, b in …}`, `{ [weak self] (a: Int) -> Int in …}`) or '->' (Kotlin `{ x: Int, y -> …}`), or '' for none. Not the braces of a `when` (`when (x) { a -> … }`)
+     * @param bool                       $delimitedRawStrings `R"tag(…)tag"` is one string without escapes that may span lines, also behind an encoding prefix (`u8R`, `uR`, `UR`, `LR`); the tag is at most 16 bytes (C++)
+     * @param bool                       $braceDefinitions with $parameterNames: a called name whose parameter list is followed by `{`, past a return type or qualifiers, is a definition without a declarator keyword: C-family functions (`int add(int a, int b) {`) and class methods (`greet(name) {`). Not for a language whose calls take a trailing block (`run(a) { … }`)
+     * @param bool                       $dollarQuotes     `$$…$$` and `$tag$…$tag$` are strings that span lines and have no escapes, and `$1` is a variable, a statement's parameter (PostgreSQL)
      */
     public function __construct(
         array $keywords = self::DEFAULTS['keywords'],
@@ -289,6 +297,10 @@ final readonly class GrammarConfig
         public bool $templateComments = self::DEFAULTS['templateComments'],
         public bool $languageComments = self::DEFAULTS['languageComments'],
         public array $regexCalls = self::DEFAULTS['regexCalls'],
+        public string $closureParameters = self::DEFAULTS['closureParameters'],
+        public bool $delimitedRawStrings = self::DEFAULTS['delimitedRawStrings'],
+        public bool $dollarQuotes = self::DEFAULTS['dollarQuotes'],
+        public bool $braceDefinitions = self::DEFAULTS['braceDefinitions'],
     ) {
         self::assertTokens('rawArguments', $rawArguments);
         self::assertTokens('lineComments', $lineComments);
@@ -336,6 +348,9 @@ final readonly class GrammarConfig
         }
         if (! in_array($arrowParameters, ['', '=>', '->'], true)) {
             throw InvalidGrammarConfigException::wrongType('arrowParameters', "'=>', '->' or ''");
+        }
+        if (! in_array($closureParameters, ['', 'in', '->'], true)) {
+            throw InvalidGrammarConfigException::wrongType('closureParameters', "'in', '->' or ''");
         }
         self::assertTokens('attributeOpeners', $attributeOpeners);
         self::assertTokens('typeSuffixes', $typeSuffixes);
