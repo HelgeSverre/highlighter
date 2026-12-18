@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Highlighter;
+use Highlight\Highlighter as HighlightPhp;
 use Tempest\Highlight\Highlighter as Tempest;
 
 $started = hrtime(true);
@@ -76,12 +77,13 @@ unlink($cached);
 $small = substr($php, 0, (int) strrpos(substr($php, 0, 640), "\n"));
 $cold = best(static fn () => new Highlighter()->highlight($small, 'php'), 500);
 $tempestCold = class_exists(Tempest::class) ? best(static fn () => new Tempest()->parse($small, 'php'), 500) : NAN;
+$highlightPhpCold = class_exists(HighlightPhp::class) ? best(static fn () => new HighlightPhp()->highlight('php', $small)->value, 500) : NAN;
 
 printf("first block in a fresh process (class loading included): %.2f ms\n", $first);
 printf("%d-line PHP snippet as a block:                          %.3f ms\n", substr_count($snippet, "\n") + 1, $snippetTime);
 printf("40 fenced blocks of 5 lines:                             %.3f ms (%.4f ms a block)\n", $pageTime, $pageTime / 40);
 printf("reading one cached block from disk:                      %.4f ms\n", $readTime);
-printf("cold start, %d-byte PHP snippet:                        %.3f ms (tempest: %.3f ms)\n\n", strlen($small), $cold, $tempestCold);
+printf("cold start, %d-byte PHP snippet:                        %.3f ms (tempest: %.3f ms, highlight.php: %.3f ms)\n\n", strlen($small), $cold, $tempestCold, $highlightPhpCold);
 
 // About 30 KB of every sample, as bench/compare.php times the languages it compares.
 $compared = ['php', 'blade', 'twig', 'html', 'xml', 'css', 'js', 'ts', 'jsx', 'json', 'yaml', 'markdown', 'python', 'go', 'rust', 'sql', 'bash', 'sema'];

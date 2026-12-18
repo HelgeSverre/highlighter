@@ -443,28 +443,28 @@ $html = Cache::rememberForever($key, fn () => $highlighter->highlight($code, $la
 | F# lexer                      | 1 KB   | ~0.11 ms | —          |
 | Markdown (with embedded code) | 0.6 KB | ~0.08 ms | —          |
 
-Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the same machine, ~30 KB of each `examples/` sample (`composer compare`; best of several runs). The two libraries tokenize to different granularity, so treat the times as an order of magnitude, not a ranking. The last column is the share of non-whitespace characters inside a token span on the sample itself: it measures coverage, not correctness, and tempest's Go and Rust figures include brackets, commas and dots, which this library emits as punctuation and the default themes leave uncolored. `composer compare -- css go` lists the text only one of the two colors:
+Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 and [highlight.php](https://github.com/scrivo/highlight.php) 9.18.1.10 on the same machine, ~30 KB of each `examples/` sample (`composer compare`; best of several runs). The libraries tokenize to different granularity, so treat the times as an order of magnitude, not a ranking. The last column is the share of non-whitespace characters inside a token span on the sample itself: it measures coverage, not correctness, and tempest's Go and Rust figures include brackets, commas and dots, which this library emits as punctuation and the default themes leave uncolored. highlight.php has no grammar for blade or sema, so those show `n/a`, and its twig output does not reproduce the source (`alters text`). `composer compare -- css go` lists the text that only one of the three colors:
 
-| Language | This library | tempest/highlight | Spans (this / tempest) | Characters colored (this / tempest) |
-| -------- | ------------ | ----------------- | ---------------------- | ----------------------------------- |
-| php      | 3.6 ms       | 16.0 ms           | 3,431 / 2,538          | 89% / 86%                           |
-| blade    | 4.9 ms       | 20.6 ms           | 3,341 / 2,526          | 76% / 65%                           |
-| twig     | 7.1 ms       | 29.1 ms           | 3,672 / 3,599          | n/a (tempest alters the text)       |
-| html     | 2.5 ms       | 3.4 ms            | 3,619 / 2,079          | 70% / 35%                           |
-| xml      | 1.5 ms       | 2.6 ms            | 2,025 / 1,500          | 84% / 56%                           |
-| css      | 4.4 ms       | 4.0 ms            | 3,225 / 1,650          | 84% / 63%                           |
-| js       | 5.8 ms       | 5.9 ms            | 3,328 / 2,028          | 73% / 59%                           |
-| ts       | 7.2 ms       | 8.5 ms            | 4,944 / 3,408          | 79% / 70%                           |
-| jsx      | 5.3 ms       | 6.9 ms            | 3,024 / 1,944          | 65% / 55%                           |
-| json     | 3.2 ms       | 4.8 ms            | 4,368 / 2,821          | 91% / 75%                           |
-| yaml     | 2.3 ms       | 4.3 ms            | 2,331 / 2,730          | 91% / 53%                           |
-| markdown | 2.2 ms       | 1.9 ms            | 1,556 / 1,034          | 51% / 32%                           |
-| python   | 5.9 ms       | 9.1 ms            | 3,978 / 2,358          | 70% / 55%                           |
-| go       | 6.2 ms       | 10.8 ms           | 2,982 / 5,586          | 67% / 68%                           |
-| rust     | 5.2 ms       | 12.5 ms           | 3,406 / 6,175          | 72% / 81%                           |
-| sql      | 4.9 ms       | 7.0 ms            | 3,906 / 2,358          | 92% / 61%                           |
-| bash     | 5.9 ms       | 6.5 ms            | 5,415 / 2,812          | 90% / 69%                           |
-| sema     | 4.4 ms       | 12.9 ms           | 2,582 / 2,292          | 74% / 76%                           |
+| Language | This library | tempest/highlight | highlight.php | Spans (this / tempest / highlight.php) | Characters colored (this / tempest / highlight.php) |
+| -------- | ------------ | ----------------- | ------------- | -------------------------------------- | --------------------------------------------------- |
+| php      | 3.5 ms       | 15.9 ms           | 32.7 ms       | 3,431 / 2,538 / 2,350                  | 89% / 86% / 73%                                     |
+| blade    | 4.9 ms       | 20.6 ms           | n/a           | 3,341 / 2,526 / —                      | 76% / 65% / n/a                                     |
+| twig     | 7.1 ms       | 29.7 ms           | 844.4 ms      | 3,672 / 3,599 / 3,348                  | 76% / alters text / 100%                            |
+| html     | 2.5 ms       | 3.7 ms            | 48.3 ms       | 3,619 / 2,079 / 4,466                  | 70% / 35% / 84%                                     |
+| xml      | 1.5 ms       | 2.7 ms            | 27.5 ms       | 2,025 / 1,500 / 2,550                  | 84% / 56% / 82%                                     |
+| css      | 4.5 ms       | 4.2 ms            | 43.0 ms       | 3,225 / 1,650 / 2,775                  | 84% / 63% / 75%                                     |
+| js       | 5.8 ms       | 6.1 ms            | 70.1 ms       | 3,328 / 2,028 / 2,132                  | 73% / 59% / 58%                                     |
+| ts       | 7.3 ms       | 9.2 ms            | 66.9 ms       | 4,944 / 3,408 / 2,256                  | 79% / 70% / 57%                                     |
+| jsx      | 5.3 ms       | 6.9 ms            | 130.4 ms      | 3,024 / 1,944 / 2,880                  | 65% / 55% / 73%                                     |
+| json     | 3.3 ms       | 5.2 ms            | 46.3 ms       | 4,368 / 2,821 / 2,639                  | 91% / 75% / 86%                                     |
+| yaml     | 2.4 ms       | 4.4 ms            | 35.1 ms       | 2,331 / 2,730 / 2,688                  | 91% / 53% / 100%                                    |
+| markdown | 2.2 ms       | 1.9 ms            | 15.6 ms       | 1,556 / 1,034 / 897                    | 51% / 32% / 53%                                     |
+| python   | 6.0 ms       | 9.0 ms            | 51.2 ms       | 3,978 / 2,358 / 1,764                  | 70% / 55% / 49%                                     |
+| go       | 6.3 ms       | 11.4 ms           | 22.3 ms       | 2,982 / 5,586 / 1,659                  | 67% / 68% / 51%                                     |
+| rust     | 5.4 ms       | 13.9 ms           | 29.0 ms       | 3,406 / 6,175 / 1,495                  | 72% / 81% / 42%                                     |
+| sql      | 4.9 ms       | 7.5 ms            | 17.3 ms       | 3,906 / 2,358 / 2,664                  | 92% / 61% / 63%                                     |
+| bash     | 6.0 ms       | 7.0 ms            | 24.4 ms       | 5,415 / 2,812 / 2,280                  | 90% / 69% / 60%                                     |
+| sema     | 4.7 ms       | 14.1 ms           | n/a           | 2,582 / 2,292 / —                      | 74% / 76% / n/a                                     |
 
 The other languages are not compared; on the same ~30 KB they take:
 
@@ -481,16 +481,16 @@ The other languages are not compared; on the same ~30 KB they take:
 | regex    | 6.4 ms | nginx      | 2.4 ms | apache     | 2.0 ms | http     | 2.5 ms |
 | scala    | 6.9 ms | nix        | 6.2 ms | latex      | 3.1 ms |          |        |
 
-A cold start — construct a highlighter and highlight one 616-byte PHP snippet — takes ~0.12 ms (tempest: ~0.43 ms). `composer figures` prints these and the caching figures above.
+A cold start — construct a highlighter and highlight one 616-byte PHP snippet — takes ~0.12 ms (tempest: ~0.43 ms, highlight.php: ~1.40 ms, which scans its bundled language definitions on construction). `composer figures` prints these and the caching figures above.
 
-In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout, `bench/browser.php`): 21 ms flat and 45 ms with line numbers, against 13 ms and 23 ms for tempest's output, which carries fewer token classes. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
+In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout, `bench/browser.php`): 21 ms flat and 45 ms with line numbers, against 13 ms and 23 ms for tempest's output, which carries fewer token classes, and 14 ms for highlight.php. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
 
 ## Testing
 
 ```sh
 composer test     # Pest
 composer bench    # phpbench
-composer compare  # time and coverage against tempest/highlight
+composer compare  # time and coverage against tempest/highlight and highlight.php
 composer figures  # the caching, cold-start and per-language figures above
 ```
 

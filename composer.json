@@ -25,6 +25,7 @@
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^3.0",
         "phpbench/phpbench": "^1.2",
+        "scrivo/highlight.php": "^9.18",
         "statamic/cms": "^6.0",
         "symfony/config": "^7.3 || ^8.0",
         "symfony/dependency-injection": "^7.3 || ^8.0",
