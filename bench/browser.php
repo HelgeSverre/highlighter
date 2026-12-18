@@ -12,6 +12,7 @@ declare(strict_types=1);
  *
  *   /?v=flat      this library, block() without options
  *   /?v=lines     this library, block() with line numbers
+ *   /?v=mode      this library, block() in line mode without line numbers
  *   /?v=tempest   tempest/highlight in a <pre>
  *   /?v=gutter    tempest/highlight with its gutter
  *
@@ -33,6 +34,7 @@ $highlighter = new Highlighter();
 $tempestCss = dirname(__DIR__) . '/vendor/tempest/highlight/src/Themes/Css/github-dark-default.css';
 [$css, $html] = match ($variant) {
     'lines' => [$highlighter->css(), $highlighter->block($code, 'php', new RenderOptions(lineNumbers: true))],
+    'mode' => [$highlighter->css(), $highlighter->block($code, 'php', new RenderOptions())],
     'tempest' => [(string) file_get_contents($tempestCss), '<pre>' . new Tempest()->parse($code, 'php') . '</pre>'],
     'gutter' => [
         (string) file_get_contents($tempestCss),

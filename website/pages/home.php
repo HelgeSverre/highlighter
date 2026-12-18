@@ -95,7 +95,7 @@ $head = '<style>' . $rules . '</style>';
         <dt>One pass</dt>
         <dd>A grammar scans the source once, in whole runs (<code>strcspn</code>, <code>strspn</code>), and writes each run straight to the renderer. No token objects are built in between. Every input byte comes out exactly once, and broken or mislabelled code never throws.</dd>
         <dt>Speed</dt>
-        <dd>About 0.1 ms for a 40-line snippet and 4.9 ms for 30 KB of JavaScript, on PHP 8.5 without OPcache on Apple Silicon (<code>composer bench</code>).</dd>
+        <dd>About 0.08 ms for a 40-line snippet and 5.7 ms for 29 KB of JavaScript, on PHP 8.5 without OPcache on Apple Silicon (<code>composer bench</code>).</dd>
         <dt>Requires</dt>
         <dd>PHP 8.5 and nothing else. The SVG and PNG renderers also use ext-mbstring, and PNG uses ext-gd with FreeType and a font file you pass.</dd>
         <dt>Renderers</dt>

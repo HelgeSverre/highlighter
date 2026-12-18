@@ -409,9 +409,9 @@ The one deliberate cost is a single virtual call per _run_ (not per character) t
 
 ### Caching
 
-The library has no cache, on purpose. A 40-line snippet highlights in about 0.1 ms and a Markdown page with 40 fenced blocks in about 0.35 ms, which is close to what reading a cached copy from disk costs (about 0.01 ms per block). Turn on OPcache first: without it, loading the classes costs more than the highlighting.
+The library has no cache, on purpose. A 40-line snippet highlights as a block in about 0.08 ms, and a page of 40 fenced blocks of five lines in about 1.3 ms: 0.03 ms a block, against 0.01 ms to read a cached copy of one from disk. Turn on OPcache first: without it, loading the classes for the first block takes about 2.3 ms, far more than the highlighting.
 
-Caching pays off only when whole source files are rendered on every request: 30 KB takes 3 to 6 ms. Wrap the call in the cache you already have, with a key made of everything that changes the output (language, code, theme, options, and the library version, since output changes between releases):
+Caching pays off only when whole source files are rendered on every request: 30 KB takes 1 to 7 ms, depending on the language. Wrap the call in the cache you already have, with a key made of everything that changes the output (language, code, theme, options, and the library version, since output changes between releases):
 
 ```php
 $key = 'hl:' . hash('xxh3', implode("\0", [$version, 'github-dark', $language, $code]));
@@ -434,56 +434,56 @@ $html = Cache::rememberForever($key, fn () => $highlighter->highlight($code, $la
 
 ## Benchmarks
 
-`composer bench` (PHP 8.5.13 CLI, no OPcache/JIT, Apple Silicon):
+`composer bench` (PHP 8.5.13 CLI, no OPcache/JIT, Apple M2 Max; every figure below is the best of several runs on an idle machine):
 
 | Benchmark                     | Input  | Time     | Throughput |
 | ----------------------------- | ------ | -------- | ---------- |
-| Config grammar (JS)           | 29 KB  | ~4.9 ms  | ~5.9 MB/s  |
-| PHP lexer (`token_get_all`)   | 0.6 KB | ~0.08 ms | —          |
+| Config grammar (JS)           | 29 KB  | ~5.7 ms  | ~5.1 MB/s  |
+| PHP lexer (`token_get_all`)   | 0.6 KB | ~0.10 ms | —          |
 | F# lexer                      | 1 KB   | ~0.11 ms | —          |
-| Markdown (with embedded code) | 0.6 KB | ~0.05 ms | —          |
+| Markdown (with embedded code) | 0.6 KB | ~0.08 ms | —          |
 
 Against [tempest/highlight](https://github.com/tempestphp/highlight) 2.30 on the same machine, ~30 KB of each `examples/` sample (`composer compare`; best of several runs). The two libraries tokenize to different granularity, so treat the times as an order of magnitude, not a ranking. The last column is the share of non-whitespace characters inside a token span on the sample itself: it measures coverage, not correctness, and tempest's Go and Rust figures include brackets, commas and dots, which this library emits as punctuation and the default themes leave uncolored. `composer compare -- css go` lists the text only one of the two colors:
 
 | Language | This library | tempest/highlight | Spans (this / tempest) | Characters colored (this / tempest) |
 | -------- | ------------ | ----------------- | ---------------------- | ----------------------------------- |
-| php      | 3.6 ms       | 17.0 ms           | 3,431 / 2,538          | 89% / 86%                           |
-| blade    | 5.2 ms       | 23.0 ms           | 3,341 / 2,526          | 76% / 65%                           |
-| twig     | 7.5 ms       | 31.0 ms           | 3,672 / 3,599          | n/a (tempest alters the text)       |
-| html     | 2.7 ms       | 3.8 ms            | 3,619 / 2,079          | 70% / 35%                           |
-| xml      | 1.7 ms       | 2.9 ms            | 2,025 / 1,500          | 84% / 56%                           |
-| css      | 4.6 ms       | 4.4 ms            | 3,225 / 1,650          | 84% / 63%                           |
-| js       | 5.5 ms       | 6.6 ms            | 3,276 / 2,028          | 72% / 59%                           |
-| ts       | 6.6 ms       | 9.5 ms            | 4,944 / 3,408          | 79% / 70%                           |
-| jsx      | 5.1 ms       | 7.4 ms            | 3,024 / 1,944          | 65% / 55%                           |
-| json     | 3.5 ms       | 5.4 ms            | 4,368 / 2,821          | 91% / 75%                           |
-| yaml     | 2.5 ms       | 4.7 ms            | 2,331 / 2,730          | 91% / 53%                           |
-| markdown | 2.2 ms       | 2.1 ms            | 1,556 / 1,034          | 51% / 32%                           |
-| python   | 6.0 ms       | 9.6 ms            | 3,978 / 2,358          | 70% / 55%                           |
-| go       | 6.5 ms       | 11.8 ms           | 2,982 / 5,586          | 67% / 68%                           |
-| rust     | 5.5 ms       | 13.9 ms           | 3,406 / 6,175          | 72% / 81%                           |
-| sql      | 5.1 ms       | 7.5 ms            | 3,906 / 2,358          | 92% / 61%                           |
-| bash     | 6.4 ms       | 7.0 ms            | 5,301 / 2,812          | 89% / 69%                           |
-| sema     | 4.8 ms       | 13.7 ms           | 2,495 / 2,292          | 74% / 76%                           |
+| php      | 3.6 ms       | 16.0 ms           | 3,431 / 2,538          | 89% / 86%                           |
+| blade    | 4.9 ms       | 20.6 ms           | 3,341 / 2,526          | 76% / 65%                           |
+| twig     | 7.1 ms       | 29.1 ms           | 3,672 / 3,599          | n/a (tempest alters the text)       |
+| html     | 2.5 ms       | 3.4 ms            | 3,619 / 2,079          | 70% / 35%                           |
+| xml      | 1.5 ms       | 2.6 ms            | 2,025 / 1,500          | 84% / 56%                           |
+| css      | 4.4 ms       | 4.0 ms            | 3,225 / 1,650          | 84% / 63%                           |
+| js       | 5.8 ms       | 5.9 ms            | 3,328 / 2,028          | 73% / 59%                           |
+| ts       | 7.2 ms       | 8.5 ms            | 4,944 / 3,408          | 79% / 70%                           |
+| jsx      | 5.3 ms       | 6.9 ms            | 3,024 / 1,944          | 65% / 55%                           |
+| json     | 3.2 ms       | 4.8 ms            | 4,368 / 2,821          | 91% / 75%                           |
+| yaml     | 2.3 ms       | 4.3 ms            | 2,331 / 2,730          | 91% / 53%                           |
+| markdown | 2.2 ms       | 1.9 ms            | 1,556 / 1,034          | 51% / 32%                           |
+| python   | 5.9 ms       | 9.1 ms            | 3,978 / 2,358          | 70% / 55%                           |
+| go       | 6.2 ms       | 10.8 ms           | 2,982 / 5,586          | 67% / 68%                           |
+| rust     | 5.2 ms       | 12.5 ms           | 3,406 / 6,175          | 72% / 81%                           |
+| sql      | 4.9 ms       | 7.0 ms            | 3,906 / 2,358          | 92% / 61%                           |
+| bash     | 5.9 ms       | 6.5 ms            | 5,415 / 2,812          | 90% / 69%                           |
+| sema     | 4.4 ms       | 12.9 ms           | 2,582 / 2,292          | 74% / 76%                           |
 
 The other languages are not compared; on the same ~30 KB they take:
 
 | Language | Time   | Language   | Time   | Language   | Time   | Language | Time   |
 | -------- | ------ | ---------- | ------ | ---------- | ------ | -------- | ------ |
-| scss     | 3.5 ms | toml       | 2.9 ms | ini        | 2.6 ms | env      | 1.7 ms |
-| ruby     | 5.1 ms | java       | 3.7 ms | kotlin     | 5.1 ms | swift    | 4.8 ms |
-| c        | 5.2 ms | cpp        | 5.4 ms | csharp     | 4.3 ms | lua      | 4.8 ms |
-| graphql  | 4.7 ms | dockerfile | 3.9 ms | makefile   | 5.5 ms | hcl      | 4.1 ms |
-| diff     | 1.1 ms | dart       | 4.8 ms | fsharp     | 3.0 ms | vue      | 5.4 ms |
-| svelte   | 5.9 ms | astro      | 4.2 ms | mdx        | 5.1 ms | json5    | 3.0 ms |
-| csv      | 2.8 ms | tsv        | 3.5 ms | elixir     | 5.7 ms | zig      | 5.7 ms |
-| haskell  | 4.8 ms | r          | 6.3 ms | powershell | 4.6 ms | protobuf | 4.4 ms |
-| regex    | 6.8 ms | nginx      | 2.5 ms | apache     | 2.1 ms | http     | 2.7 ms |
-| scala    | 6.1 ms | nix        | 6.4 ms | latex      | 2.7 ms |          |        |
+| scss     | 3.7 ms | toml       | 3.0 ms | ini        | 3.3 ms | env      | 1.7 ms |
+| ruby     | 6.3 ms | java       | 4.3 ms | kotlin     | 6.0 ms | swift    | 5.8 ms |
+| c        | 7.1 ms | cpp        | 6.5 ms | csharp     | 5.0 ms | lua      | 5.5 ms |
+| graphql  | 5.0 ms | dockerfile | 4.1 ms | makefile   | 5.8 ms | hcl      | 4.3 ms |
+| diff     | 1.2 ms | dart       | 5.6 ms | fsharp     | 3.1 ms | vue      | 6.4 ms |
+| svelte   | 6.8 ms | astro      | 4.8 ms | mdx        | 5.7 ms | json5    | 2.8 ms |
+| csv      | 2.7 ms | tsv        | 3.3 ms | elixir     | 6.2 ms | zig      | 5.8 ms |
+| haskell  | 4.8 ms | r          | 6.6 ms | powershell | 4.7 ms | protobuf | 4.4 ms |
+| regex    | 6.4 ms | nginx      | 2.4 ms | apache     | 2.0 ms | http     | 2.5 ms |
+| scala    | 6.9 ms | nix        | 6.2 ms | latex      | 3.1 ms |          |        |
 
-A cold start — construct a highlighter and highlight one 640-byte PHP snippet — takes ~0.10 ms (tempest: ~0.48 ms).
+A cold start — construct a highlighter and highlight one 616-byte PHP snippet — takes ~0.12 ms (tempest: ~0.43 ms). `composer figures` prints these and the caching figures above.
 
-In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout): 26 ms flat and 50 ms with line numbers, against 21 ms and 38 ms for tempest's output, which carries fewer token classes. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
+In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + layout, `bench/browser.php`): 21 ms flat and 45 ms with line numbers, against 13 ms and 23 ms for tempest's output, which carries fewer token classes. The gutter's `::before` numbers account for about 15 ms of the line-mode figure; they are what keeps line numbers out of copied text.
 
 ## Testing
 
@@ -491,6 +491,7 @@ In the browser (Chrome, 3,500 lines of PHP in one block; HTML parse + style + la
 composer test     # Pest
 composer bench    # phpbench
 composer compare  # time and coverage against tempest/highlight
+composer figures  # the caching, cold-start and per-language figures above
 ```
 
 ## License
