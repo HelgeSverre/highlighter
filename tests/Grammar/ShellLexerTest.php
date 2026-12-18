@@ -75,11 +75,11 @@ test('shell tokenizes', function (string $code, string $expected) {
     ],
     'case patterns are not commands; ;; returns to a pattern and esac closes' => [
         "case \"\$1\" in\n  start|up) run --now ;;\n  (stop) halt;;\n  -h|--help) usage ;&\n  *) echo \"?\" ;;\nesac\necho esac",
-        'keyword:case | string:" | variable:$1 | string:" | keyword:in | string:start | operator:| | string:up | punctuation:) | function:run | property:--now | operator:;; | punctuation:( | string:stop | punctuation:) | function:halt | operator:;; | property:-h | operator:| | property:--help | punctuation:) | function:usage | operator:;& | string:* | punctuation:) | function:echo | string:"?" | operator:;; | keyword:esac | function:echo',
+        'keyword:case | string:" | variable:$1 | string:" | keyword:in | string:start | operator:| | string:up | operator:) | function:run | property:--now | operator:;; | punctuation:( | string:stop | punctuation:) | function:halt | operator:;; | property:-h | operator:| | property:--help | operator:) | function:usage | operator:;& | string:* | operator:) | function:echo | string:"?" | operator:;; | keyword:esac | function:echo',
     ],
     'nested case, and case inside a command substitution' => [
         'case a in b) case c in d) e;; esac;; f) g; esac; v=$(case $x in a) echo 1;; esac)',
-        'keyword:case | keyword:in | string:b | punctuation:) | keyword:case | keyword:in | string:d | punctuation:) | function:e | operator:;; | keyword:esac | operator:;; | string:f | punctuation:) | function:g | operator:; | keyword:esac | operator:; | variable:v | operator:= | punctuation:$( | keyword:case | variable:$x | keyword:in | string:a | punctuation:) | function:echo | number:1 | operator:;; | keyword:esac | punctuation:)',
+        'keyword:case | keyword:in | string:b | operator:) | keyword:case | keyword:in | string:d | operator:) | function:e | operator:;; | keyword:esac | operator:;; | string:f | operator:) | function:g | operator:; | keyword:esac | operator:; | variable:v | operator:= | punctuation:$( | keyword:case | variable:$x | keyword:in | string:a | operator:) | function:echo | number:1 | operator:;; | keyword:esac | punctuation:)',
     ],
     'backslash escapes and line continuation' => [
         "find . -name \\*.txt -exec rm {} \\; \\\n  -print",

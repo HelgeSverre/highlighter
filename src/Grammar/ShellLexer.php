@@ -92,6 +92,8 @@ final class ShellLexer implements Grammar
     private const int OPENING = 256; // QUOTED: the opening quote has not been emitted yet
     private const int ENDLESS = 512; // HEREDOC: the body of an embedded heredoc, read without its terminator line
 
+    private const int PATTERN_PAREN = 1024; // PATTERN: an optional leading "(" opened this case pattern
+
     /** Reserved words, recognized where a command may start => what the word after them is. */
     private const array KEYWORDS = [
         'if' => self::COMMAND,
@@ -395,13 +397,16 @@ final class ShellLexer implements Grammar
                 return;
 
             case ')':
-                $this->emit(TokenKind::Punctuation, $pos + 1);
                 if ($this->expect === self::PATTERN) {
+                    $paired = ($this->flags & self::PATTERN_PAREN) !== 0;
+                    $this->flags &= ~self::PATTERN_PAREN;
+                    $this->emit($paired ? TokenKind::Punctuation : TokenKind::Operator, $pos + 1);
                     $this->startCommand(); // the end of a case pattern: a command follows
                     $this->flags |= self::WORD_START;
 
                     return;
                 }
+                $this->emit(TokenKind::Punctuation, $pos + 1);
                 if ($this->mode === self::GROUP) {
                     $this->pop();
                 }
@@ -661,6 +666,7 @@ final class ShellLexer implements Grammar
     {
         $pos = $this->pos;
         if ($this->expect === self::PATTERN) {
+            $this->flags |= self::PATTERN_PAREN;
             $this->emit(TokenKind::Punctuation, $pos + 1); // the optional "(" before a case pattern
 
             return;

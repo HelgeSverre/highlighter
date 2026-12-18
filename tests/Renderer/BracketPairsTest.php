@@ -248,3 +248,12 @@ test('a theme rejects more than six bracket colours, a non-list or a colour that
 test('bracketLevels must be 1 to 6', function (int $levels) {
     expect(fn () => new RenderOptions(bracketLevels: $levels))->toThrow(InvalidRenderOptionsException::class, 'bracketLevels must be 1 to 6');
 })->with([0, 7, -1]);
+
+test('PHP attributes, Bash case patterns and diff hunks do not produce false unmatched brackets', function () {
+    expect(bracket_depths(bracket_block('#[Route("/x")]', 'php')))
+        ->toBe('1:[ 2:( 2:) 1:]')
+        ->and(bracket_depths(bracket_block('case "$x" in y) echo y;; (z) echo z;; esac', 'bash')))
+        ->toBe('1:( 1:)')
+        ->and(bracket_depths(bracket_block("-function a() {\n+function b() {\n     return 1;\n }", 'diff-js')))
+        ->toBe('1:( 1:) 1:{ 1:( 1:) 1:{ 1:}');
+});

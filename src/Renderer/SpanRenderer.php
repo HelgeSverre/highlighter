@@ -131,7 +131,9 @@ final class SpanRenderer implements DiffRenderer
             if ($text === '') {
                 return;
             }
-            $this->lines->noteKind($kind);
+            if ($this->lines->noteKind($kind)) {
+                $this->brackets?->syncLine($kind === TokenKind::Deleted);
+            }
             if ($split) {
                 $this->segment($kind, $tag, $text);
             } else {
@@ -146,8 +148,8 @@ final class SpanRenderer implements DiffRenderer
         $segments = explode("\n", $text);
         $last = count($segments) - 1;
         foreach ($segments as $index => $segment) {
-            if ($segment !== '') {
-                $this->lines->noteKind($kind);
+            if ($segment !== '' && $this->lines->noteKind($kind)) {
+                $this->brackets?->syncLine($kind === TokenKind::Deleted);
             }
             if ($segment !== '' && $split) {
                 $this->segment($kind, $tag, $segment);
@@ -228,10 +230,19 @@ final class SpanRenderer implements DiffRenderer
                 $text = substr($text, $indent);
             }
         }
-        if ($this->brackets !== null && $kind === TokenKind::Punctuation && strpbrk($text, BracketPairs::CHARS) !== false) {
-            $this->bracketRuns($this->brackets, $tag, $text);
+        if ($this->brackets !== null) {
+            if ($kind === TokenKind::Punctuation && strpbrk($text, BracketPairs::CHARS) !== false) {
+                $this->bracketRuns($this->brackets, $tag, $text);
 
-            return;
+                return;
+            }
+            // PHP attribute opener `#[` is an annotation token while its closing `]` is punctuation.
+            if ($kind === TokenKind::Annotation && $text === '#[') {
+                $this->run($tag, '#');
+                $this->run($this->brackets->tag('['), '[');
+
+                return;
+            }
         }
         $this->run($tag, $text);
     }

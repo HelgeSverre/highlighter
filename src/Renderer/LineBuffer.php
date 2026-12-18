@@ -62,10 +62,15 @@ final class LineBuffer
         $this->firstKind = null;
     }
 
-    /** Record the kind of a non-empty run on the current line; only the first sticks. */
-    public function noteKind(TokenKind $kind): void
+    /** Record the kind of a non-empty run on the current line; returns true for the first run of the line. */
+    public function noteKind(TokenKind $kind): bool
     {
-        $this->firstKind ??= $kind;
+        if ($this->firstKind !== null) {
+            return false;
+        }
+        $this->firstKind = $kind;
+
+        return true;
     }
 
     /** @return array{lines: int, added: int, removed: int} */

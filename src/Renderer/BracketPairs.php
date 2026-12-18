@@ -34,6 +34,12 @@ final class BracketPairs
     /** @var array<string, int> open bracket => how many of it are on the stack */
     private array $open = ['(' => 0, '[' => 0, '{' => 0];
 
+    /** @var list<string>|null stack snapshot saved before entering removed diff lines */
+    private ?array $savedStack = null;
+
+    /** @var array<string, int>|null open-count snapshot saved before entering removed diff lines */
+    private ?array $savedOpen = null;
+
     /**
      * @param string $extraClass a class every bracket keeps, such as the punctuation
      *                           class of a theme that styles punctuation; '' for none
@@ -53,6 +59,30 @@ final class BracketPairs
     {
         $this->stack = [];
         $this->open = ['(' => 0, '[' => 0, '{' => 0];
+        $this->savedStack = null;
+        $this->savedOpen = null;
+    }
+
+    /**
+     * Keep removed (`-`) diff lines from shifting the bracket depth of the added (`+`)
+     * or context lines that follow them: snapshot before removed lines, restore after.
+     */
+    public function syncLine(bool $deleted): void
+    {
+        if ($deleted) {
+            if ($this->savedStack === null) {
+                $this->savedStack = $this->stack;
+                $this->savedOpen = $this->open;
+            }
+
+            return;
+        }
+        if ($this->savedStack !== null && $this->savedOpen !== null) {
+            $this->stack = $this->savedStack;
+            $this->open = $this->savedOpen;
+            $this->savedStack = null;
+            $this->savedOpen = null;
+        }
     }
 
     /** The opening tag for one bracket character, updating the nesting. */
