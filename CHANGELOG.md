@@ -2,6 +2,16 @@
 
 All notable changes to this package are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-18
+
+### Fixed
+
+- Config grammars read ASCII input as fast as before Unicode identifiers: the UTF-8 bytes they added no longer lengthen the byte sets every scan compares against. Side by side, 30 KB of JavaScript takes about 8% less time than in 0.1.0.
+
+### Changed
+
+- The README's benchmark figures are measured again on an idle machine, with highlight.php 9.18 in the comparison next to tempest/highlight. `composer figures` and `bench/browser.php` reproduce every figure the README quotes.
+
 ## [0.1.0] - 2026-12-18
 
 First public version.
@@ -80,4 +90,5 @@ These break output or code written against the unreleased builds before this ent
 - The image renderer exceptions are `HelgeSverre\Highlighter\Exception\InvalidImageOptionsException` and `HelgeSverre\Highlighter\Exception\ImageRenderException`, alongside the other exceptions.
 - `AnsiRenderer` no longer needs ext-mbstring; only the SVG and PNG renderers do.
 
+[0.1.1]: https://github.com/HelgeSverre/highlighter/releases/tag/v0.1.1
 [0.1.0]: https://github.com/HelgeSverre/highlighter/releases/tag/v0.1.0
