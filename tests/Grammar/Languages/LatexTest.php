@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use HelgeSverre\Highlighter\Grammar\LatexLexer;
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -258,6 +259,64 @@ test('latex tokenizes', function (string $code, string $expected) {
     ],
 ]);
 
+test('a listing in a known language is read by that language\'s grammar', function (string $code, string $expected) {
+    expect(tokens('latex', $code))->toBe($expected);
+})->with([
+    'a minted body' => [
+        "\\begin{minted}{python}\ndef f(x): return 1\n\\end{minted}",
+        'keyword:\begin | punctuation:{ | type:minted | punctuation:} | punctuation:{ | punctuation:} | keyword:def | function-definition:f | punctuation:( | parameter:x | punctuation:) | operator:: | keyword:return | number:1 | keyword:\end | punctuation:{ | type:minted | punctuation:}',
+    ],
+    'a minted body after options' => [
+        '\begin{minted}[linenos]{php}echo 1;\end{minted}',
+        'keyword:\begin | punctuation:{ | type:minted | punctuation:} | punctuation:[ | punctuation:] | punctuation:{ | punctuation:} | keyword:echo | number:1 | punctuation:; | keyword:\end | punctuation:{ | type:minted | punctuation:}',
+    ],
+    'a minted body in an unknown language stays raw' => [
+        '\begin{minted}{nolang}x = 1\end{minted}',
+        'keyword:\begin | punctuation:{ | type:minted | punctuation:} | punctuation:{ | punctuation:} | string:x = 1 | keyword:\end | punctuation:{ | type:minted | punctuation:}',
+    ],
+    'an lstlisting with a language option, braced or among others' => [
+        '\begin{lstlisting}[language=Python, caption=x]import os\end{lstlisting} \begin{lstlisting}[caption=y,language={C}]int x;\end{lstlisting}',
+        'keyword:\begin | punctuation:{ | type:lstlisting | punctuation:} | punctuation:[ | punctuation:] | keyword:import | keyword:\end | punctuation:{ | type:lstlisting | punctuation:} | keyword:\begin | punctuation:{ | type:lstlisting | punctuation:} | punctuation:[ | punctuation:] | type:int | punctuation:; | keyword:\end | punctuation:{ | type:lstlisting | punctuation:}',
+    ],
+    'an lstlisting without a language stays raw' => [
+        '\begin{lstlisting}[caption=x]x = 1\end{lstlisting}',
+        'keyword:\begin | punctuation:{ | type:lstlisting | punctuation:} | punctuation:[ | punctuation:] | string:x = 1 | keyword:\end | punctuation:{ | type:lstlisting | punctuation:}',
+    ],
+    'mintinline in braces or between delimiters' => [
+        '\mintinline{python}{print("x")} \mintinline[x]{js}|a + 1|',
+        'keyword:\mintinline | punctuation:{ | punctuation:} | punctuation:{ | function:print | punctuation:( | string:"x" | punctuation:) | punctuation:} | keyword:\mintinline | punctuation:[ | punctuation:] | punctuation:{ | punctuation:} | punctuation:| | operator:+ | number:1 | punctuation:|',
+    ],
+    'mintinline in an unknown language is a raw string' => [
+        '\mintinline{nolang}{a % b}',
+        'keyword:\mintinline | punctuation:{ | punctuation:} | punctuation:{ | string:a % b | punctuation:}',
+    ],
+    'mintinline with braces in its code, or unclosed on its line, is left to the text' => [
+        "\\mintinline{py}{a{b}} \\mintinline{py}|a\n|",
+        'keyword:\mintinline | punctuation:{ | punctuation:} | punctuation:{ | punctuation:{ | punctuation:} | punctuation:} | keyword:\mintinline | punctuation:{ | punctuation:}',
+    ],
+]);
+
+test('listings keep every byte with the registry', function () {
+    foreach ([
+        '\begin{minted}{python}',
+        '\begin{minted}{python}"',
+        '\begin{minted}{python}x\end{minted}',
+        '\begin{lstlisting}[language=C]/*',
+        '\mintinline{py}{',
+        '\mintinline{py}|',
+        '\mintinline{py}{"}',
+        '\mintinline{py}{{}',
+        "\\begin{minted}{latex}\\begin{minted}{python}\xff",
+    ] as $unit) {
+        foreach ([$unit, $unit . "\n", str_repeat($unit, 20), str_repeat($unit . ' x ', 20)] as $input) {
+            $runs = runs('latex', $input);
+
+            expect(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), $runs)))->toBe($input);
+            expect(array_filter($runs, static fn (string $run): bool => str_ends_with($run, ':')))->toBe([]);
+        }
+    }
+});
+
 test('every byte is emitted exactly once and no run is empty', function () {
     $sample = (string) file_get_contents(__DIR__ . '/../../../examples/sample.tex');
     $openers = [
@@ -340,7 +399,7 @@ test('the sample is highlighted without leaving math open', function () {
 });
 
 test('adversarial input scales linearly', function (string $unit) {
-    $lexer = new LatexLexer();
+    $lexer = new LatexLexer(new LanguageRegistry());
     $discard = new class implements Renderer {
         public function open(): void {}
 
@@ -378,6 +437,12 @@ test('adversarial input scales linearly', function (string $unit) {
     'verbatim openers, unclosed' => ['\\begin{verbatim}'],
     'lstlisting openers with an option bracket' => ['\\begin{lstlisting}[a'],
     'minted openers with a brace' => ['\\begin{minted}{a'],
+    'minted bodies in a known language, closed' => ['\\begin{minted}{python}x = "\\end{minted}'],
+    'minted bodies in a known language, unclosed' => ['\\begin{minted}{python}'],
+    'lstlisting bodies with a language' => ['\\begin{lstlisting}[language=C]/*\\end{lstlisting}'],
+    'mintinline openers with a brace' => ['\\mintinline{py}{'],
+    'mintinline openers with a delimiter' => ['\\mintinline{py}|'],
+    'mintinline code with a brace in it' => ['\\mintinline{py}{{}'],
     'comment environments' => ['\\begin{comment}'],
     'url openers' => ['\\url{a'],
     'href openers' => ['\\href{a'],

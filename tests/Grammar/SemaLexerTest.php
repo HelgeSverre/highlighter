@@ -27,7 +27,15 @@ test('sema tokenizes', function (string $code, string $expected) {
     ],
     'a regex literal is raw: a backslash takes the next character, even a quote or another backslash' => [
         '(regex/match? #"\\d+\\"\\\\" s) :after',
-        'punctuation:( | function:regex/match? | string:#"\\d+\\"\\\\" | punctuation:) | property::after',
+        'punctuation:( | function:regex/match? | string:#" | string-escape:\\d | operator:+ | string-escape:\\" | string-escape:\\\\ | string:" | punctuation:) | property::after',
+    ],
+    'a regex literal\'s pattern is read by the regex grammar' => [
+        '(re #"^\\d+$") #"[a-z]{2,}" #""',
+        'punctuation:( | function:re | string:#" | keyword:^ | string-escape:\\d | operator:+ | keyword:$ | string:" | punctuation:) | string:#" | punctuation:[ | operator:- | punctuation:] | operator:{2,} | string:" | string:#" | string:"',
+    ],
+    'an unclosed regex literal stays a string' => [
+        '#"open \\d',
+        'string:#"open \\d',
     ],
     'definition forms name what they define' => [
         '(define limit 10) (define (area w h) (* w h)) (defn urgent? [t] (:p t)) (deftool get-weather "doc" {:city 1})',
@@ -111,11 +119,26 @@ test('a file with the .sema extension is detected, and the bundled sample uses e
     expect($highlighter->languages()->detect('agents/triage.sema'))
         ->toBe('sema')
         ->and($kinds)
-        ->toBe(['comment', 'constant', 'function', 'function-definition', 'keyword', 'number', 'operator', 'parameter', 'plain', 'property', 'punctuation', 'string', 'variable']);
+        ->toBe([
+            'comment',
+            'constant',
+            'function',
+            'function-definition',
+            'keyword',
+            'number',
+            'operator',
+            'parameter',
+            'plain',
+            'property',
+            'punctuation',
+            'string',
+            'string-escape',
+            'variable',
+        ]);
 });
 
-test('sema scales linearly on unclosed definitions and parameter lists', function (string $unit) {
-    $lexer = new HelgeSverre\Highlighter\Grammar\SemaLexer();
+test('sema scales linearly on unclosed definitions, parameter lists and regex literals', function (string $unit) {
+    $lexer = new HelgeSverre\Highlighter\Grammar\SemaLexer(new HelgeSverre\Highlighter\Language\LanguageRegistry());
     $discard = new class implements HelgeSverre\Highlighter\Renderer\Renderer {
         public function open(): void {}
 
@@ -149,4 +172,7 @@ test('sema scales linearly on unclosed definitions and parameter lists', functio
     'unclosed function defines' => ['(define (f '],
     'unclosed lambdas' => ['(lambda (a '],
     'unclosed lets' => ['(let ((a '],
+    'unclosed regex literals' => ['#"'],
+    'regex literals' => ['#"\\d+" '],
+    'regex literals with escaped quotes' => ['#"\\"'],
 ]);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -14,6 +15,8 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  *   - sigils: `~r/…/i`, `~s(…)`, `~w[…]a`, `~S"""…"""` are strings whose delimiter is
  *     chosen by the code, and a capital letter turns escapes and interpolation off;
+ *     given the registry, the pattern of a `~r` or `~R` is read by the regex grammar,
+ *     unless it interpolates (`~r/#{x}/`), which keeps it a string around code;
  *   - strings, charlists, quoted atoms and heredocs nest: `"a #{f("b #{c}")}"` puts code
  *     inside a string inside code, so the lexer keeps a stack of frames, each either
  *     code or the inside of one string;
@@ -244,6 +247,10 @@ final class ElixirLexer implements Grammar
      * @var array{frame: int, depth: int, skip: int, guard: bool, seen: bool}
      */
     private array $headState = ['frame' => -1, 'depth' => 0, 'skip' => 0, 'guard' => false, 'seen' => false];
+
+    public function __construct(
+        private readonly ?LanguageRegistry $languages = null,
+    ) {}
 
     public function tokenize(string $code, Renderer $out): void
     {
@@ -533,9 +540,72 @@ final class ElixirLexer implements Grammar
         $opener = substr($code, $pos, $after - $pos + (strlen($closer) === 3 ? 3 : 1));
         $this->out->write($kind, $opener);
         $this->pos += strlen($opener);
-        if (count($this->frames) < self::MAX_DEPTH) {
-            $this->frames[] = $this->stringFrame($kind, $closer, ! $raw, ! $raw, true);
+        // Past the depth cap the body reads as code, so no pattern is looked for ahead either.
+        if (count($this->frames) >= self::MAX_DEPTH) {
+            return true;
         }
+        $frame = $this->stringFrame($kind, $closer, ! $raw, ! $raw, true);
+        if (($letter === 'r' || $letter === 'R') && $kind === TokenKind::String && $this->regexSigil($frame)) {
+            return true;
+        }
+        $this->frames[] = $frame;
+
+        return true;
+    }
+
+    /**
+     * At the pattern of a `~r` or `~R` whose $frame is not open yet: write the pattern
+     * with the regex grammar and the closer and modifiers as $frame's kind. False, with
+     * nothing written, without the grammar, when the sigil never closes, or when an
+     * interpolation comes first, so the frame reads it as a string around code.
+     *
+     * @param array{code: bool, depth: int, kind: TokenKind, closer: string, mask: string, interp: bool, escapes: bool, heredoc: bool, modifiers: bool} $frame
+     */
+    private function regexSigil(array $frame): bool
+    {
+        $grammar = EmbeddedCode::grammar($this->languages, 'regex');
+        if ($grammar === null) {
+            return false;
+        }
+
+        // The same walk as scanString(), stopping at the closer instead of writing.
+        $code = $this->code;
+        $closer = $frame['closer'];
+        $from = $this->pos;
+        $pos = $from;
+        while (true) {
+            $pos += strcspn($code, $frame['mask'], $pos);
+            if ($pos >= $this->len) {
+                return false;
+            }
+            $byte = $code[$pos];
+            if ($frame['heredoc'] ? $byte === "\n" : $byte === $closer) {
+                if (! $frame['heredoc']) {
+                    break;
+                }
+                $pos++;
+                $line = $pos + strspn($code, " \t", $pos);
+                if (substr_compare($code, $closer, $line, 3) === 0) {
+                    $pos = $line;
+
+                    break;
+                }
+            } elseif ($byte === '\\' && $frame['escapes']) {
+                $pos += $this->escapeLength($pos);
+            } elseif ($byte === '\\') {
+                $pos += ($code[$pos + 1] ?? '') === $closer[0] && ! $frame['heredoc'] ? 2 : 1;
+            } elseif (($code[$pos + 1] ?? '') === '{') {
+                return false;
+            } else {
+                $pos++;
+            }
+        }
+
+        EmbeddedCode::write($grammar, $code, $from, $pos, $this->out);
+        $end = $pos + strlen($closer);
+        $end += strspn($code, self::LETTERS, $end);
+        $this->out->write($frame['kind'], substr($code, $pos, $end - $pos));
+        $this->pos = $end;
 
         return true;
     }

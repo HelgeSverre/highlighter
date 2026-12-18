@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -23,6 +24,7 @@ use HelgeSverre\Highlighter\TokenKind;
  *   - the clauses of `match`, `cond` and `case` start with a pattern, not a call;
  *   - `:keyword`, `#t`/`#f`/`nil`, `#\a` characters, `#"regex"` literals, `#x1F`
  *     numbers and the short-lambda arguments `%`, `%1`, `%&` are recognized as such;
+ *     given the registry, a regex literal's pattern is read by the regex grammar;
  *   - `f"…${expr}…"` strings hand each interpolation back to this lexer.
  *
  * Single pass; runs stream straight to the renderer and every byte is emitted once.
@@ -103,8 +105,9 @@ final class SemaLexer implements Grammar
 
     private int $depth = 0;
 
-    public function __construct()
-    {
+    public function __construct(
+        private readonly ?LanguageRegistry $languages = null,
+    ) {
         $this->specialForms = array_fill_keys(explode(' ', self::SPECIAL_FORMS), true);
     }
 
@@ -518,7 +521,15 @@ final class SemaLexer implements Grammar
                 $i += $code[$i] === '\\' ? 2 : 1 + strcspn($code, "\"\\", $i + 1);
             }
             $end = min($i + 1, $len);
-            $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+            $grammar = $i < $len ? EmbeddedCode::grammar($this->languages, 'regex') : null;
+            if ($grammar === null) {
+                $out->write(TokenKind::String, substr($code, $pos, $end - $pos));
+
+                return $end;
+            }
+            $out->write(TokenKind::String, '#"');
+            EmbeddedCode::write($grammar, $code, $pos + 2, $i, $out);
+            $out->write(TokenKind::String, '"');
 
             return $end;
         }

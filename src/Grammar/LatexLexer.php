@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Grammar;
 
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -17,7 +18,9 @@ use HelgeSverre\Highlighter\TokenKind;
  *     `#1` and `##` are macro parameters;
  *   - `\begin{env}` and `\end{env}` mark the environment name as a type;
  *   - `verbatim`, `lstlisting`, `minted` and `Verbatim` bodies, and `\verb|…|`, are raw
- *     strings; a `comment` environment body is a comment;
+ *     strings; a `comment` environment body is a comment; given the registry, a `minted`
+ *     body, a `\mintinline` and an `lstlisting` with a `language=` option are read by the
+ *     grammar of the language they name, when it is a known one;
  *   - `\label`, `\ref`, `\cite` and their relatives colour the keys in their braces as
  *     constants;
  *   - `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the math environments (`equation`, `align`, …)
@@ -139,6 +142,10 @@ final class LatexLexer implements Grammar
 
     /** @var array<string, int> how many frames on the stack hold each math mode */
     private array $suspended = [];
+
+    public function __construct(
+        private readonly ?LanguageRegistry $languages = null,
+    ) {}
 
     public function tokenize(string $code, Renderer $out): void
     {
@@ -363,6 +370,10 @@ final class LatexLexer implements Grammar
             return $this->verb($code, $end, $out, $noClose);
         }
 
+        if ($name === 'mintinline') {
+            return $this->mintinline($code, $end, $out, $noClose);
+        }
+
         if (self::VERBATIM_ARGUMENT[$name] ?? false) {
             return $this->verbatimArgument($code, $end, $out);
         }
@@ -448,13 +459,17 @@ final class LatexLexer implements Grammar
             return $pos;
         }
 
+        $language = null;
         if (self::RAW_WITH_ARGS[$name] ?? false) {
-            $pos = $this->rawArguments($code, $pos, $out, $name === 'minted');
+            $pos = $this->rawArguments($code, $pos, $out, $name === 'minted', $language);
         }
 
         $stop = strpos($code, '\\end{' . $name . '}', $pos);
         $stop = $stop === false ? strlen($code) : $stop;
-        if ($stop > $pos) {
+        $grammar = $language === null ? null : EmbeddedCode::grammar($this->languages, $language);
+        if ($grammar !== null) {
+            EmbeddedCode::write($grammar, $code, $pos, $stop, $out);
+        } elseif ($stop > $pos) {
             if ($name === 'comment') {
                 CommentScan::write($out, substr($code, $pos, $stop - $pos));
             } else {
@@ -465,8 +480,12 @@ final class LatexLexer implements Grammar
         return $stop;
     }
 
-    /** The `[options]` and, for minted, the `{language}` between `\begin{…}` and the body. */
-    private function rawArguments(string $code, int $pos, Renderer $out, bool $braces): int
+    /**
+     * The `[options]` and, for minted, the `{language}` between `\begin{…}` and the body.
+     * $language is set to the language the arguments name: minted's braces, or the
+     * `language=` option of an lstlisting.
+     */
+    private function rawArguments(string $code, int $pos, Renderer $out, bool $braces, ?string &$language): int
     {
         for ($i = 0; $i < 2; $i++) {
             $open = $code[$pos] ?? '';
@@ -480,15 +499,71 @@ final class LatexLexer implements Grammar
                 break;
             }
 
+            $argument = substr($code, $pos + 1, $inner);
+            if ($open === '{') {
+                $language = trim($argument);
+            } elseif (! $braces && preg_match('/(?:^|,)\s*language\s*=\s*\{?\s*([^,{}\s]+)/', $argument, $match) === 1) {
+                $language = $match[1];
+            }
             $out->write(TokenKind::Punctuation, $open);
             if ($inner > 0) {
-                $out->write(TokenKind::Plain, substr($code, $pos + 1, $inner));
+                $out->write(TokenKind::Plain, $argument);
             }
             $out->write(TokenKind::Punctuation, $close);
             $pos += $inner + 2;
+            // The language is the last argument: a brace after it is the code of a `\mintinline`.
+            if ($open === '{') {
+                break;
+            }
         }
 
         return $pos;
+    }
+
+    /**
+     * `\mintinline[options]{language}{code}`, or with the code between two of another
+     * byte as in `\verb`: the code on one line, read by the language's grammar when it is
+     * a known one and as a raw string otherwise. A closing byte missing from the rest of
+     * the line is remembered as in verb().
+     *
+     * @param array<string, int> $noClose
+     */
+    private function mintinline(string $code, int $pos, Renderer $out, array &$noClose): int
+    {
+        $language = null;
+        $pos = $this->rawArguments($code, $pos, $out, true, $language);
+        $open = $code[$pos] ?? '';
+        if ($language === null || $open === '' || $open === ' ' || $open === "\t" || $open === "\r" || $open === "\n" || str_contains(self::LETTERS, $open)) {
+            return $pos;
+        }
+
+        $close = $open === '{' ? '}' : $open;
+        if (($noClose[$close] ?? -1) > $pos) {
+            return $pos;
+        }
+        $inner = strcspn($code, $close . "\n", $pos + 1);
+        if (($code[$pos + 1 + $inner] ?? '') !== $close) {
+            $noClose[$close] = $pos + 1 + $inner;
+
+            return $pos;
+        }
+        // Braces in braced code would need counting; leave such code to the text scan.
+        if ($open === '{' && strcspn($code, '{', $pos + 1, $inner) < $inner) {
+            return $pos;
+        }
+
+        $from = $pos + 1;
+        $to = $from + $inner;
+        $grammar = EmbeddedCode::grammar($this->languages, $language);
+        $out->write(TokenKind::Punctuation, $open);
+        if ($grammar !== null) {
+            EmbeddedCode::write($grammar, $code, $from, $to, $out);
+        } elseif ($inner > 0) {
+            $out->write(TokenKind::String, substr($code, $from, $inner));
+        }
+        $out->write(TokenKind::Punctuation, $close);
+
+        return $to + 1;
     }
 
     /**

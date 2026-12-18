@@ -132,6 +132,14 @@ test('r tokenizes', function (string $code, string $expected) {
         '1e 0x',
         'number:1 | number:0x',
     ],
+    'hex floats with a binary exponent are one number' => [
+        'x <- 0x1.8p3; 0x1p3 0x1p-2 0X1P+4L 0x.8p1 0x10i',
+        'operator:<- | number:0x1.8p3 | punctuation:; | number:0x1p3 | number:0x1p-2 | number:0X1P+4L | number:0x.8p1 | number:0x10i',
+    ],
+    'a hex fraction without an exponent, or an exponent without digits, ends the number' => [
+        '0x1.8 0x1p',
+        'number:0x1 | number:.8 | number:0x1',
+    ],
     'members after dollar and at' => [
         'obj$name obj@slot obj$fn() x$if',
         'operator:$ | property:name | operator:@ | property:slot | operator:$ | function:fn | punctuation:( | punctuation:) | operator:$ | property:if',
@@ -376,6 +384,7 @@ test('adversarial input scales linearly', function (string $unit, string $prefix
     'dots' => ['.'],
     'exponents' => ['1e'],
     'hex prefixes' => ['0x'],
+    'hex floats without exponent digits' => ['0x1.8p'],
     'named arguments' => ['f(a = ', ''],
     'comments' => ['#'],
     'long runs of blanks between names' => ['a    ', ''],

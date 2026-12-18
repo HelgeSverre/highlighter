@@ -105,7 +105,7 @@ final class LanguageRegistry
         $this->register('diff', fn () => new DiffLexer($this), ['patch'], ['diff', 'patch']);
         $this->register('dart', static fn () => new KeywordGrammar(Configs::dart()), [], ['dart']);
         $this->register('fsharp', static fn () => new FSharpLexer(), ['fs', 'f#'], ['fs', 'fsx', 'fsi']);
-        $this->register('sema', static fn () => new SemaLexer(), [], ['sema']);
+        $this->register('sema', fn () => new SemaLexer($this), [], ['sema']);
         $this->register('vue', fn () => new MarkupLexer($this, MarkupFlavor::Vue), [], ['vue']);
         $this->register('svelte', fn () => new MarkupLexer($this, MarkupFlavor::Svelte), [], ['svelte']);
         $this->register('astro', fn () => new MarkupLexer($this, MarkupFlavor::Astro), [], ['astro']);
@@ -119,7 +119,7 @@ final class LanguageRegistry
         );
         $this->register('csv', static fn () => new CsvLexer(), [], ['csv']);
         $this->register('tsv', static fn () => new CsvLexer("\t"), ['tab'], ['tsv', 'tab']);
-        $this->register('elixir', static fn () => new ElixirLexer(), ['ex', 'exs'], ['ex', 'exs']);
+        $this->register('elixir', fn () => new ElixirLexer($this), ['ex', 'exs'], ['ex', 'exs']);
         $this->register('zig', static fn () => new KeywordGrammar(Configs::zig()), [], ['zig', 'zon']);
         $this->register('haskell', static fn () => new HaskellLexer(), ['hs'], ['hs']);
         $this->register('r', static fn () => new RLexer(), ['rscript'], ['r'], ['rprofile']);
@@ -137,7 +137,7 @@ final class LanguageRegistry
         $this->register('http', fn () => new HttpLexer($this), ['rest'], ['http', 'rest']);
         $this->register('scala', fn () => new KeywordGrammar(Configs::scala(), $this), ['sc'], ['scala', 'sc']);
         $this->register('nix', static fn () => new NixLexer(), [], ['nix']);
-        $this->register('latex', static fn () => new LatexLexer(), ['tex'], ['tex', 'ltx', 'sty', 'cls']);
+        $this->register('latex', fn () => new LatexLexer($this), ['tex'], ['tex', 'ltx', 'sty', 'cls']);
         $this->register('text', static fn () => new PlainLexer(), ['plain', 'plaintext', 'txt'], ['txt', 'text', 'log']);
     }
 

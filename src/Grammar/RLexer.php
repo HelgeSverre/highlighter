@@ -339,13 +339,30 @@ final class RLexer implements Grammar
     }
 
     /**
-     * Where the number at $i ends: hex, or decimal with fraction and exponent, and an `L` or `i` suffix.
+     * Where the number at $i ends: hex with an optional binary exponent (`0x1.8p3`), or
+     * decimal with fraction and exponent, and an `L` or `i` suffix.
      */
     private function numberEnd(string $code, int $n, int $i): int
     {
         if ($code[$i] === '0' && ($code[$i + 1] ?? '') !== '' && ($code[$i + 1] === 'x' || $code[$i + 1] === 'X')) {
             $j = $i + 2;
             $j += strspn($code, self::HEX, $j);
+            // A hex fraction counts only with the `p` exponent that makes it a hex float.
+            $k = $j;
+            if (($code[$k] ?? '') === '.') {
+                $k++;
+                $k += strspn($code, self::HEX, $k);
+            }
+            if (($code[$k] ?? '') === 'p' || ($code[$k] ?? '') === 'P') {
+                $k++;
+                if (($code[$k] ?? '') === '+' || ($code[$k] ?? '') === '-') {
+                    $k++;
+                }
+                $digits = strspn($code, self::DIGITS, $k);
+                if ($digits > 0) {
+                    $j = $k + $digits;
+                }
+            }
         } else {
             $j = $i + strspn($code, self::DIGITS, $i);
             if (($code[$j] ?? '') === '.') {

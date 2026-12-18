@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use HelgeSverre\Highlighter\Grammar\ElixirLexer;
+use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
 use HelgeSverre\Highlighter\TokenKind;
 
@@ -307,6 +308,50 @@ test('elixir tokenizes', function (string $code, string $expected) {
     ],
 ]);
 
+test('the pattern of a regex sigil is read by the regex grammar', function (string $code, string $expected) {
+    expect(tokens('elixir', $code))->toBe($expected);
+})->with([
+    'a pattern with anchors, an escape, a quantifier and a modifier' => [
+        'Regex.match?(~r/^\d+$/i, s)',
+        'type:Regex | punctuation:. | function:match? | punctuation:( | string:~r/ | keyword:^ | string-escape:\d | operator:+ | keyword:$ | string:/i | punctuation:, | punctuation:)',
+    ],
+    'every delimiter, an escaped closer staying in the pattern' => [
+        '~r|a\|b| ~r"x*" ~r\'y?\' ~r(a\)) ~r[\d] ~r{a?} ~r<a+>u',
+        'string:~r| | string-escape:\| | string:| | string:~r" | operator:* | string:" | string:~r\' | operator:? | string:\' | string:~r( | string-escape:\) | string:) | string:~r[ | string-escape:\d | string:] | string:~r{ | operator:? | string:} | string:~r< | operator:+ | string:>u',
+    ],
+    'a capital sigil, where an interpolation is pattern text' => [
+        '~R/\d+\// ~R/a#{x}+/',
+        'string:~R/ | string-escape:\d | operator:+ | string-escape:\/ | string:/ | string:~R/ | operator:+ | string:/',
+    ],
+    'a heredoc pattern' => [
+        "~r\"\"\"\n^\\d+$\n\"\"\"x",
+        'string:~r""" | keyword:^ | string-escape:\d | operator:+ | keyword:$ | string:"""x',
+    ],
+    'an interpolating pattern stays a string around code' => [
+        '~r/a#{x}+/',
+        'string:~r/ | string:a | punctuation:#{ | punctuation:} | string:+ | string:/',
+    ],
+    'an unclosed pattern stays a string' => [
+        '~r/a+',
+        'string:~r/ | string:a+',
+    ],
+    'a documentation sigil stays documentation' => [
+        '@doc ~r/a+/',
+        'annotation:@doc | doc-comment:~r/ | doc-comment:a+ | doc-comment:/',
+    ],
+]);
+
+test('regex sigils keep every byte with the regex grammar', function () {
+    foreach (['~r/', '~r/\\', '~r"""', "~r\"\"\"\n\\", '~r/#{', '~R(\\)', "~r/\xff/", '~r//', '~r/a/i~r'] as $unit) {
+        foreach ([$unit, str_repeat($unit, 20), str_repeat($unit . ' x ', 20)] as $input) {
+            $runs = runs('elixir', $input);
+
+            expect(implode('', array_map(static fn (string $run): string => substr($run, strpos($run, ':') + 1), $runs)))->toBe($input);
+            expect(array_filter($runs, static fn (string $run): bool => str_ends_with($run, ':')))->toBe([]);
+        }
+    }
+});
+
 test('every byte is emitted exactly once and no run is empty', function () {
     $openers = [
         '"',
@@ -384,7 +429,7 @@ test('nesting stops at a fixed depth without losing a byte', function () {
 });
 
 test('adversarial input scales linearly', function (string $unit) {
-    $lexer = new ElixirLexer();
+    $lexer = new ElixirLexer(new LanguageRegistry());
     $discard = new class implements Renderer {
         public function open(): void {}
 
@@ -423,6 +468,11 @@ test('adversarial input scales linearly', function (string $unit) {
     'interpolation openers in a heredoc' => ["\"\"\"\n#{"],
     'sigil openers' => ['~r/'],
     'sigil openers with brackets' => ['~s('],
+    'regex sigil openers with brackets' => ['~r('],
+    'regex sigil openers before an interpolation' => ['~r/#{'],
+    'regex sigil heredoc lines' => ["~r\"\"\"\n  a\n"],
+    'closed regex sigils' => ['~r/\\d+/i '],
+    'regex sigil openers past the depth cap' => ['"#{~r('],
     'capital sigil heredocs' => ['~S"""'],
     'quoted atoms' => [':"'],
     'backslashes in a string' => ['"\\'],
