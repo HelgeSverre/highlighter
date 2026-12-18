@@ -84,16 +84,36 @@ final class CodeBlocks
     #[NoDiscard('this returns the highlighted block')]
     public function block(mixed $code, mixed $language = null, array $options = []): string
     {
-        $code = Source::normalize(self::text($code));
-        $lineCount = $code === '' ? 0 : substr_count($code, "\n") + 1;
-        $renderOptions = BlockOptions::resolve($options, $lineCount, $this->defaults, $this->strict);
+        return $this->blockIfKnown($code, $language, $options) ?? $this->renderBlock($code, 'text', $options, $this->plain());
+    }
 
+    /**
+     * $code as a highlighted `<pre>` block when the highlighter knows $language,
+     * or null so the host parser can render it as plain code itself.
+     *
+     * @param mixed                   $code     text, a number, a Stringable or null
+     * @param mixed                   $language a language name as people write it (see {@see language()})
+     * @param array<array-key, mixed> $options  this block's options; they win over the defaults
+     * @throws InvalidOptionException for an option name that does not exist, when strict
+     */
+    #[NoDiscard('this returns the highlighted block')]
+    public function blockIfKnown(mixed $code, mixed $language = null, array $options = []): ?string
+    {
         $language = self::language($language);
-        if ($language !== '' && $this->highlighter->languages()->has($language)) {
-            return $this->highlighter->block($code, $language, $renderOptions);
+        if ($language === '' || ! $this->highlighter->languages()->has($language)) {
+            return null;
         }
 
-        return $this->plain()->block($code, 'text', $renderOptions);
+        return $this->renderBlock($code, $language, $options, $this->highlighter);
+    }
+
+    /** @param array<array-key, mixed> $options */
+    private function renderBlock(mixed $code, string $language, array $options, Highlighter $highlighter): string
+    {
+        $code = Source::normalize(self::text($code));
+        $lineCount = $code === '' ? 0 : substr_count($code, "\n") + 1;
+
+        return $highlighter->block($code, $language, BlockOptions::resolve($options, $lineCount, $this->defaults, $this->strict));
     }
 
     /** Whether the highlighter knows $language, read as {@see language()} reads it. */

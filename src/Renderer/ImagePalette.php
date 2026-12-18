@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Renderer;
 
-use HelgeSverre\Highlighter\Theme\Style;
 use HelgeSverre\Highlighter\Theme\Theme;
 
 /**
@@ -24,13 +23,13 @@ final readonly class ImagePalette
     public const float DIM = 0.45;
 
     /** Opacity of a gutter number, as `[data-line]::before`. */
-    public const float GUTTER = 0.6;
+    private const float GUTTER = 0.6;
 
     /** Opacity of the window title. */
-    public const float TITLE = 0.6;
+    private const float TITLE = 0.6;
 
     /** @var array{highlight: Rgba, add: Rgba, del: Rgba} the band colors, as in the stylesheet */
-    public const array BANDS = [
+    private const array BANDS = [
         'highlight' => [127, 127, 127, 0.14],
         'add' => [46, 160, 67, 0.15],
         'del' => [248, 81, 73, 0.13],
@@ -49,20 +48,38 @@ final readonly class ImagePalette
     /** @var Rgba */
     public array $foreground;
 
+    /** @var Rgba */
+    public array $gutter;
+
+    /** @var Rgba */
+    public array $title;
+
     public function __construct(Theme $theme)
     {
         $this->background = self::rgba($theme->background);
         $this->foreground = self::rgba($theme->plain()->color);
+        $this->gutter = $this->fade($this->foreground, self::GUTTER);
+        $this->title = $this->fade($this->foreground, self::TITLE);
     }
 
     /**
-     * A style's color, optionally faded toward the background by an opacity.
+     * The highlight or diff band color for a line, or null when unbanded. Diff marks
+     * win over a plain highlight, and a removal over an addition, as in the stylesheet.
      *
-     * @return Rgba
+     * @return Rgba|null
      */
-    public function color(Style $style, float $opacity = 1.0): array
+    public static function band(?RenderOptions $options, int $line): ?array
     {
-        return $this->fade(self::rgba($style->color), $opacity);
+        if ($options === null) {
+            return null;
+        }
+
+        return match (true) {
+            $options->isRemoved($line) => self::BANDS['del'],
+            $options->isAdded($line) => self::BANDS['add'],
+            $options->isHighlighted($line) => self::BANDS['highlight'],
+            default => null,
+        };
     }
 
     /**

@@ -358,3 +358,51 @@ Figures and method are in the README "Benchmarks" section. Changes that produced
 - Line mode uses inline line elements and real newlines instead of a flex row and an inner wrapper per line: 41% fewer nodes, about 23% less parse + style + layout time.
 - Grammars are built on first use: constructing a `Highlighter` went from 0.074 ms to 0.013 ms.
 - Renderers precompute per-kind tags and escapes; the keyword scanner dispatches on the first byte before trying comments and strings; the Markdown lexer skips its block regexes by first byte.
+
+
+---
+
+## Sweep B — Module Depth Pass (December 2026)
+
+- **Baseline:** `031600e6949a4351886f7e5ac62bc8a43b05ac49` (clean working tree; pre-1.0 unreleased library with no git tags).
+- **Scope:** `src/`, `bin/highlight`, `tests/`, `docs/bridges.md`, `website/` (caller inspection). Excluded: `apps/` (gitignored), `original/` (gitignored), `vendor/`, `examples/` content, `bench/`.
+- **Sweep A:** Explicitly skipped per user request.
+- **Runtime:** PHP 8.5.13 CLI (Herd), macOS, OPcache enabled, mago 1.60.2, Pest 3.
+- **Validation stage:** **Locally verified** (no remote push or CI run authorized; Linux CI runner not executed).
+
+### Validation gates
+
+| Gate ID | Requirement source | Toolchain / platform | Command | Baseline (`031600e`) | Final (working tree on `031600e`) |
+|---|---|---|---|---|---|
+| G1 | `.github/workflows/ci.yml` (`Tests`) | PHP 8.5.13 CLI, macOS | `vendor/bin/pest` | 3,234 passed (27,378 assertions) | 3,233 passed (27,384 assertions; −2 retired `RegexLexer::pattern()` tests, +1 `EmbeddedCode` re-registration test) |
+| G2 | `.github/workflows/ci.yml` (`CLI smoke test`) | PHP 8.5.13 CLI, macOS | `php bin/highlight README.md --color=always > /dev/null` | exit 0 | exit 0 |
+| G3 | `.github/workflows/ci.yml` (`Format`) | mago 1.60.2, macOS | `vendor/bin/mago fmt --check` | clean | clean |
+| G4 | `.github/workflows/ci.yml` (`Lint`) | mago 1.60.2, macOS | `vendor/bin/mago lint` | 0 issues | 0 issues |
+
+### Three-agent rounds
+
+| Round | Snapshot | Assignments (rotated) | Outcome |
+|---|---|---|---|
+| Discover | `031600e` | R1: Core/Themes/Renderers; R2: Bridges/CLI/website; R3: Languages/Grammars | Full inventory of all 105 `src/` files; synthesized into Batches 1–3 (B13–B20) |
+| Challenge | Working tree after Batches 1–3 | R1: Behavior (Batches 2–3); R2: Callers & Retirement (Batches 1–3); R3: Depth & Scope (Batches 1–2) | 6 concrete findings: `FenceInfo` `start=0`/`start=9999999999` guard, `RenderOptions::lineClasses()` `$leadingState` leak, `ImagePalette` constant visibility, `CodeBlocks::block()`/`blockIfKnown()` dedup, `HttpLexer::body()` null-host `RegionSplicer` migration, and 2 stale docblocks (`RegexLexer`, `Cli\BlockOptions`) |
+| Verify | Working tree after Challenge fixes | R1: Callers & Retirement (delta); R2: Depth & Scope (delta); R3: Behavior (delta) | **0 findings** across all three reviewers; prior clean Challenge coverage carried forward on unchanged files |
+
+### Module decisions (B13–B20)
+
+All changed surfaces existed at baseline `031600e` (unreleased pre-1.0). Retained leaf modules (exceptions, value objects, public framework entry points, standalone lexers) passed the deletion test and were kept unchanged.
+
+| ID | Module / cluster | Caller knowledge before | Decision | Removed / changed surface | Disposition |
+|---|---|---|---|---|---|
+| B13 | `Highlighter::block()`, `SpanRenderer`, `LineBuffer`, `RenderOptions` | `Highlighter::block()` normalized `$code` twice, counted HTML newlines for gutter width, ran two `preg_match_all` passes over HTML for `diffStats`, and prechecked `hasHeader()`; `SpanRenderer` poked public mutable fields on `LineBuffer`; `LineBuffer::close()` used `substr($classes, strlen($p) + 4)` string surgery | **deepen**: `LineBuffer` tracks line/added/removed stats and builds line classes directly from `RenderOptions` predicates; `SpanRenderer` owns `$inChange` and exposes `@internal lastLineStats()`; `RenderOptions` owns `MAX_TAB_SIZE` and `LINE_ANCHOR_PATTERN` | `LineBuffer::$firstKind` → `noteKind()`; `LineBuffer::$inChange` moved to `SpanRenderer`; added `RenderOptions::MAX_TAB_SIZE`, `RenderOptions::LINE_ANCHOR_PATTERN`, `@internal SpanRenderer::lastLineStats()` | Verified |
+| B14 | `SvgRenderer`, `PngRenderer`, `CellGrid`, `ImagePalette` | Both image renderers duplicated 10-line canvas/gutter/title-bar geometry and faded gutter/title colors; `CellGrid::decoration()` returned a string key only ever indexed into `ImagePalette::BANDS`; `ImagePalette::color()` had 0 callers | **deepen**: `CellGrid::layout()` owns shared image geometry; `ImagePalette` precomputes `$gutter`/`$title`, owns `band()`, and narrows internal constants to `private` | Deleted `ImagePalette::color()` and `CellGrid::decoration()`; narrowed `ImagePalette::GUTTER`, `TITLE`, `BANDS` to `private`; added `@internal CellGrid::layout()` and `ImagePalette::band()` | Verified |
+| B15 | `Theme`, `BracketPairs`, `IndentGuides` | `Theme` computed Rec. 709 darkness in `__construct()` and discarded it, while `Cli\HtmlPage` recomputed it with Rec. 601; `SpanRenderer` hardcoded `'()[]{}'` twice; `IndentGuides` mixed public static `unit()` with a 10-line single-caller instance helper | **deepen**: expose `Theme::$isDark`; expose `BracketPairs::CHARS`; fold line-start whitespace tracking into `SpanRenderer` so `IndentGuides` is pure static `unit()` | Added `Theme::$isDark`, `BracketPairs::CHARS`; removed `IndentGuides::__construct()`, `reset()`, `split()`, `$tag` | Verified |
+| B16 | `Bridge\FenceInfo`, `Bridge\BlockOptions` | `FenceInfo` lived under `Bridge\CommonMark\` despite being imported by `Parsedown` and documented for `cebe/markdown`, and duplicated `BlockOptions` bounds, `lineAnchors` regex, range parsing/merging, and option name tables | **relocate & deepen**: move to `Bridge\FenceInfo`, derive keys from `BlockOptions::names()`, delegate coercion/bounds/range-merging to `BlockOptions::resolve()` | Relocated `Bridge\CommonMark\FenceInfo` → `Bridge\FenceInfo`; deleted `FenceInfo::renderOptions()`; unified `{0-1}` range handling with `BlockOptions` | Verified |
+| B17 | `Bridge\CodeBlocks`, `CommonMark`, `Parsedown`, `Statamic`, `Fluid` | Three bridges repeated `knows()` + `block()`; `Fluid\StylesViewHelper::theme()` instantiated `new CodeBlocks()` (full `LanguageRegistry`) just to read `Themes::default()` | **deepen**: add `CodeBlocks::blockIfKnown()` sharing private `renderBlock()` with `block()`; use `Themes::default()` directly in `StylesViewHelper` | Added `CodeBlocks::blockIfKnown()`; removed `CodeBlockRenderer::highlight()` | Verified |
+| B18 | `Cli\Render`, `Cli\HtmlPage`, `Cli\BlockOptions`, `Cli\Options` | `Cli\HtmlPage` had 1 caller (`Cli\Render`); `Cli\BlockOptions` mixed option DTO with ANSI gutter rendering (`decorateAnsi()`); `Cli\Options` duplicated `MAX_TAB_SIZE = 16` | **merge & deepen**: fold `Cli\HtmlPage` and `decorateAnsi()` into `Cli\Render`; reuse `RenderOptions::MAX_TAB_SIZE` | Deleted `src/Cli/HtmlPage.php` and `Cli\BlockOptions::decorateAnsi()` | Verified |
+| B19 | `ComponentSyntax` + `MarkupLexer`, `MdxSyntax` + `MarkdownLexer` | `MarkupLexer` held 4 component-only fields and `consumeComponentTag()` calling 9 public members on `ComponentSyntax`; `MarkdownLexer` called 8 probe/write methods on `MdxSyntax` | **deepen**: move component tag loop & `$lang` into `@internal ComponentSyntax` (12 → 4 public methods); collapse `MdxSyntax` into `writeEsm()` / `writeInline()` (8 → 3 public methods, `@internal`) | Narrowed internal surfaces of `ComponentSyntax` and `MdxSyntax` | Verified |
+| B20 | `RegionSplicer`, `RunRecorder`, `EmbeddedCode`, `ParameterScan`, `RegexLexer` | `DockerfileLexer`, `MakefileLexer`, and `HttpLexer` duplicated null-host fallbacks around `RegionSplicer`; `KeywordGrammar` owned `MAX_RECORDING`, `MAX_ARROW_REACH`, and 20 lines of `ParameterScan` unpacking; `DiffLexer` defined a 21-line anonymous `Renderer` duplicating `RunRecorder`; `EmbeddedCode` kept a redundant `WeakMap` cache that went stale on re-registration; `RegexLexer::pattern()` had 0 production callers | **deepen & delete**: `RegionSplicer::tokenize(?Grammar, ...)`; `RunRecorder::canNest()` + `$bytes`; remove `EmbeddedCode` `WeakMap` cache; `ParameterScan(GrammarConfig, ...)` + `MAX_LIST`; delete `RegexLexer::pattern()` | Deleted `RegexLexer::pattern()`, `RunRecorder::nested()`, `KeywordGrammar::MAX_RECORDING`, `MAX_ARROW_REACH`; marked `RegionSplicer`, `RunRecorder`, `EmbeddedCode` `@internal` | Verified |
+
+### Deferred / Follow-up
+
+- `LanguageRegistry` has no public catalog of aliases, extensions and file names; `website/lib.php` reflects on its private maps.
+- `AnsiRenderer::fromEnvironment()` (0 internal callers, documented in `README.md`) was retained as a documented public convenience.

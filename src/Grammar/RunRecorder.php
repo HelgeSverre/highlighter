@@ -11,23 +11,31 @@ use HelgeSverre\Highlighter\TokenKind;
  * Keeps the runs written to it, in order. A grammar writes a string here when
  * only the finished string tells which of its runs are interpolated code: those
  * runs are then handed to {@see EmbeddedCode::write()} as the string's holes.
+ *
+ * @internal
  */
 final class RunRecorder implements Renderer
 {
+    /** How many strings holding code may be recorded one inside another's interpolation. */
+    public const int MAX_DEPTH = 2;
+
     /** @var list<array{TokenKind, string}> */
     public array $runs = [];
+
+    /** Total bytes written across all non-empty runs. */
+    public int $bytes = 0;
 
     /**
      * How many strings are being recorded for their interpolations, one inside
      * another's (`` sql`${sql`…`}` ``). Each recording keeps the runs of all those
-     * inside it, so a host stops recording past a few.
+     * inside it, so a host stops recording past {@see MAX_DEPTH}.
      */
     private static int $nested = 0;
 
-    /** How many recordings are open, one inside another. */
-    public static function nested(): int
+    /** Whether another recording may open inside the current ones. */
+    public static function canNest(): bool
     {
-        return self::$nested;
+        return self::$nested < self::MAX_DEPTH;
     }
 
     /**
@@ -51,7 +59,10 @@ final class RunRecorder implements Renderer
 
     public function write(TokenKind $kind, string $text): void
     {
-        $this->runs[] = [$kind, $text];
+        if ($text !== '') {
+            $this->runs[] = [$kind, $text];
+            $this->bytes += strlen($text);
+        }
     }
 
     public function flush(): string

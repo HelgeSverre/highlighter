@@ -112,55 +112,6 @@ test('regex tokenizes', function (string $code, string $expected) {
     'each line is its own regex' => ["a+\n^b", 'operator:+ | keyword:^'],
 ]);
 
-test('regex pattern is an embeddable entry point', function () {
-    $collector = new class implements Renderer {
-        public string $text = '';
-
-        public string $kinds = '';
-
-        public function open(): void {}
-
-        public function write(TokenKind $kind, string $text): void
-        {
-            $this->text .= $text;
-            $this->kinds .= $kind->value . ':' . $text . '|';
-        }
-
-        public function flush(): string
-        {
-            return '';
-        }
-    };
-    $source = 'let r = /a+\d/g;';
-    new RegexLexer()->pattern($source, $collector, 9, 13);
-
-    expect($collector->text)->toBe('a+\d')->and($collector->kinds)->toBe('plain:a|operator:+|string-escape:\d|');
-});
-
-test('regex pattern clamps an out-of-range end and writes nothing for an empty range', function () {
-    $collector = new class implements Renderer {
-        public int $writes = 0;
-
-        public function open(): void {}
-
-        public function write(TokenKind $kind, string $text): void
-        {
-            $this->writes++;
-        }
-
-        public function flush(): string
-        {
-            return '';
-        }
-    };
-    $lexer = new RegexLexer();
-    $lexer->pattern('abc', $collector, 3);
-    $lexer->pattern('abc', $collector, 2, 1);
-    expect($collector->writes)->toBe(0);
-    $lexer->pattern('abc', $collector, 1, 99);
-    expect($collector->writes)->toBe(1);
-});
-
 test('regex sample file is lossless and has no empty runs', function () {
     $sample = (string) file_get_contents(__DIR__ . '/../../../examples/sample.regex');
     $runs = regex_runs($sample);

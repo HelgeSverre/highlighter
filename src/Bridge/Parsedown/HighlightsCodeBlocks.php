@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Bridge\Parsedown;
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
-use HelgeSverre\Highlighter\Bridge\CommonMark\FenceInfo;
+use HelgeSverre\Highlighter\Bridge\FenceInfo;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 
 /**
@@ -99,15 +99,17 @@ trait HighlightsCodeBlocks
     private function highlighterBlock(array $Block, FenceInfo $info): array
     {
         $code = $Block['element']['element']['text'] ?? null;
-        $language = $info->language ?? $this->highlighterDefaultLanguage;
-        if ($this->highlighterBlocks === null || ! is_string($code) || ! $this->highlighterBlocks->knows($language)) {
+        if ($this->highlighterBlocks === null || ! is_string($code)) {
             return $Block;
         }
 
-        // FenceInfo only produces options BlockOptions accepts, and the defaults were
-        // checked when CodeBlocks was built, so this cannot throw.
+        $html = $this->highlighterBlocks->blockIfKnown($code, $info->language ?? $this->highlighterDefaultLanguage, $info->options);
+        if ($html === null) {
+            return $Block;
+        }
+
         $Block['element'] = [
-            'rawHtml' => $this->highlighterBlocks->block($code, $language, $info->options),
+            'rawHtml' => $html,
             'allowRawHtmlInSafeMode' => true,
             'autobreak' => true,
         ];

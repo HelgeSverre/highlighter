@@ -7,6 +7,7 @@ namespace HelgeSverre\Highlighter\Bridge\Fluid\ViewHelpers;
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use HelgeSverre\Highlighter\Theme\Theme;
+use HelgeSverre\Highlighter\Theme\Themes;
 use Override;
 use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
 
@@ -51,7 +52,7 @@ final class StylesViewHelper extends AbstractViewHelper
     public static function theme(?CodeBlocks $blocks, mixed $name): Theme
     {
         if ($name === null || $name === '') {
-            return ($blocks ?? new CodeBlocks())->highlighter->theme();
+            return $blocks !== null ? $blocks->highlighter->theme() : Themes::default();
         }
 
         return CodeBlocks::theme((string) $name);

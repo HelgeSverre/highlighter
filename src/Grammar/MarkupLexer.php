@@ -34,23 +34,10 @@ final class MarkupLexer implements Grammar
     /** Elements whose content is not markup, and the language it is written in. */
     private const array RAW_TEXT = ['script' => 'js', 'style' => 'css'];
 
-    /** What ends an attribute name. */
-    private const string NAME_STOPS = " \t\r\n=>\"'/";
-
     private readonly ?ComponentSyntax $component;
 
     /** Bytes that interrupt text. */
     private readonly string $textStops;
-
-    /** Bytes that end an attribute name; in Svelte and Astro `{` too, as in `<Card {...props}>`. */
-    private readonly string $nameStops;
-
-    private readonly bool $bracesInTags;
-
-    private readonly bool $bracesInQuotes;
-
-    /** The `lang` attribute of the tag {@see consumeComponentTag()} read last. */
-    private ?string $lang = null;
 
     public function __construct(
         private readonly ?LanguageRegistry $embedded = null,
@@ -58,9 +45,6 @@ final class MarkupLexer implements Grammar
     ) {
         $this->component = $flavor === MarkupFlavor::Html ? null : new ComponentSyntax($flavor, $embedded);
         $this->textStops = $this->component === null ? '<&' : '<&{';
-        $this->bracesInTags = $this->component?->bracesInTags() ?? false;
-        $this->bracesInQuotes = $this->component?->bracesInQuotes() ?? false;
-        $this->nameStops = $this->bracesInTags ? self::NAME_STOPS . '{' : self::NAME_STOPS;
     }
 
     public function tokenize(string $code, Renderer $out): void
@@ -119,11 +103,11 @@ final class MarkupLexer implements Grammar
             }
 
             $name = strtolower(substr($code, $nameAt, strspn($code, self::NAME_CHARS, $nameAt)));
-            $pos = $component === null ? $this->consumeTag($code, $pos, $len, $out) : $this->consumeComponentTag($code, $pos, $len, $component, $out);
+            $pos = $component === null ? $this->consumeTag($code, $pos, $len, $out) : $component->consumeTag($code, $pos, $len, $out);
 
             $language = self::RAW_TEXT[$name] ?? null;
             if ($language !== null && ($this->embedded !== null || $component !== null) && $next !== '/' && substr_compare($code, '/>', $pos - 2, 2) !== 0) {
-                $language = $component?->rawTextLanguage($name, $this->lang) ?? $language;
+                $language = $component?->rawTextLanguage($name) ?? $language;
                 $pos = $this->consumeRawText($code, $pos, $len, $name, $language, $out);
             }
         }
@@ -212,98 +196,6 @@ final class MarkupLexer implements Grammar
         }
 
         return $pos;
-    }
-
-    /**
-     * {@see consumeTag()} in a component flavor: the same tag, with expressions in it,
-     * directive values as script and its `lang` remembered. A loop of its own, so plain
-     * HTML does not pay for these checks on every attribute.
-     */
-    private function consumeComponentTag(string $code, int $pos, int $len, ComponentSyntax $component, Renderer $out): int
-    {
-        $out->write(TokenKind::Punctuation, '<');
-        $pos++;
-        if ($code[$pos] === '/') {
-            $out->write(TokenKind::Punctuation, '/');
-            $pos++;
-        }
-
-        $nameLen = strspn($code, self::NAME_CHARS, $pos);
-        $out->write(TokenKind::Tag, substr($code, $pos, $nameLen));
-        $pos += $nameLen;
-
-        $expectValue = false;
-        $valueKind = ComponentSyntax::TEXT; // what the value of the last attribute name is
-        $this->lang = null;
-        while ($pos < $len) {
-            $ws = strspn($code, " \t\r\n", $pos);
-            if ($ws > 0) {
-                $out->write(TokenKind::Plain, substr($code, $pos, $ws));
-                $pos += $ws;
-                continue;
-            }
-            $char = $code[$pos];
-            if ($char === '>') {
-                $out->write(TokenKind::Punctuation, '>');
-
-                return $pos + 1;
-            }
-            if ($char === '{' && $this->bracesInTags) {
-                $pos = $component->expression($code, $pos, $len, $out);
-                $expectValue = false;
-                continue;
-            }
-            if ($expectValue) {
-                $valueAt = $pos;
-                $pos = match (true) {
-                    $valueKind === ComponentSyntax::SCRIPT => $component->scriptValue($code, $pos, $len, $out),
-                    $this->bracesInQuotes && ($char === '"' || $char === "'") => $component->quotedValue($code, $pos, $len, $out),
-                    default => $this->consumeValue($code, $pos, $len, $out),
-                };
-                if ($valueKind === ComponentSyntax::LANG) {
-                    $this->lang = strtolower(trim(substr($code, $valueAt, $pos - $valueAt), '"\''));
-                }
-                $expectValue = false;
-                continue;
-            }
-            if ($char === '"' || $char === "'") {
-                $pos = $this->consumeValue($code, $pos, $len, $out);
-                continue;
-            }
-            if ($char === '/') {
-                $out->write(TokenKind::Punctuation, '/');
-                $pos++;
-                continue;
-            }
-            if ($char === '=') {
-                $out->write(TokenKind::Operator, '=');
-                $pos++;
-                $expectValue = true;
-                continue;
-            }
-            $run = strcspn($code, $this->nameStops, $pos);
-            $name = substr($code, $pos, $run);
-            $out->write(TokenKind::AttributeName, $name);
-            $valueKind = $component->attributeKind($name);
-            $pos += $run;
-        }
-
-        return $pos;
-    }
-
-    /** A quoted or bare attribute value at $pos, as one run. */
-    private function consumeValue(string $code, int $pos, int $len, Renderer $out): int
-    {
-        $char = $code[$pos];
-        if ($char === '"' || $char === "'") {
-            $closeAt = strpos($code, $char, $pos + 1);
-            $end = $closeAt === false ? $len : $closeAt + 1;
-        } else {
-            $end = $pos + strcspn($code, " \t\r\n>", $pos);
-        }
-        $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
-
-        return $end;
     }
 
     /** `&name;`, `&#123;` or `&#x1F600;` — otherwise a bare ampersand. */

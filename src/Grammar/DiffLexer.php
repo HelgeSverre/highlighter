@@ -368,27 +368,7 @@ final class DiffLexer implements Grammar
      */
     private function runsOf(Grammar $grammar, string $text): ?array
     {
-        $collector = new class implements Renderer {
-            /** @var list<array{TokenKind, string}> */
-            public array $runs = [];
-
-            public int $bytes = 0;
-
-            public function open(): void {}
-
-            public function write(TokenKind $kind, string $text): void
-            {
-                if ($text !== '') {
-                    $this->runs[] = [$kind, $text];
-                    $this->bytes += strlen($text);
-                }
-            }
-
-            public function flush(): string
-            {
-                return '';
-            }
-        };
+        $collector = new RunRecorder();
         $grammar->tokenize($text, $collector);
 
         return $collector->bytes === strlen($text) ? $collector->runs : null;

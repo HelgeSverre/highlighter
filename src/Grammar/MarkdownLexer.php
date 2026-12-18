@@ -128,9 +128,9 @@ final class MarkdownLexer implements Grammar
                 continue;
             }
 
-            if ($blockStart && ($first === 'i' || $first === 'e') && $mdx->isEsm($line)) {
-                $lineEnd = $mdx->esmEnd($pos);
-                $mdx->script(substr($code, $pos, $lineEnd - $pos), $out);
+            $esmEnd = $blockStart && ($first === 'i' || $first === 'e') ? $mdx->writeEsm($pos, $line, $out) : -1;
+            if ($esmEnd >= 0) {
+                $lineEnd = $esmEnd;
             } else {
                 $this->textEnd = $lineEnd;
                 $this->emitLine($line, $first, $out);
@@ -365,17 +365,9 @@ final class MarkdownLexer implements Grammar
     private function mdxInline(MdxSyntax $mdx, string $text, int $pos, Renderer $out): int
     {
         $base = $this->textEnd - strlen($text);
-        $at = $base + $pos;
-        $brace = $text[$pos] === '{';
-        $end = $brace ? $mdx->expressionEnd($at, $this->limit) : $mdx->tagEnd($at, $this->limit);
+        $end = $mdx->writeInline($base + $pos, $this->limit, $out);
         if ($end < 0) {
             return $this->emit(TokenKind::Plain, $text[$pos], $pos, $out);
-        }
-
-        if ($brace) {
-            $mdx->writeExpression($at, $end, $out);
-        } else {
-            $mdx->writeTag($at, $end, $out);
         }
         if (($end - $base) <= strlen($text)) {
             return $end - $base;

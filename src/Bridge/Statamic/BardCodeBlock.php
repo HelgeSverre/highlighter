@@ -36,18 +36,16 @@ final class BardCodeBlock extends CodeBlock
     #[Override]
     public function renderHTML($node, $HTMLAttributes = []): ?array
     {
-        $language = $node->attrs->language ?? null;
-        if (! is_string($language) || ! $this->blocks->knows($language)) {
-            return $this->fallback !== null ? $this->fallback->renderHTML($node, $HTMLAttributes) : parent::renderHTML($node, $HTMLAttributes);
-        }
-
         $code = '';
         foreach ($node->content ?? [] as $child) {
             $code .= $child->text ?? '';
         }
 
-        // The configured options were checked when CodeBlocks was built, and none are
-        // added here, so this cannot throw.
-        return ['content' => $this->blocks->block($code, $language)];
+        $html = $this->blocks->blockIfKnown($code, $node->attrs->language ?? null);
+        if ($html !== null) {
+            return ['content' => $html];
+        }
+
+        return $this->fallback !== null ? $this->fallback->renderHTML($node, $HTMLAttributes) : parent::renderHTML($node, $HTMLAttributes);
     }
 }

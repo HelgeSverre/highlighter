@@ -83,18 +83,7 @@ final class Highlighter
     #[NoDiscard('this returns the highlighted output')]
     public function highlight(string $code, string $language, ?Renderer $renderer = null): string
     {
-        $grammar = $this->languages->get($language);
-        $renderer ??= $this->defaultRenderer;
-
-        $renderer->open();
-        try {
-            $grammar->tokenize(Source::normalize($code), $renderer);
-        } catch (Throwable $e) {
-            $renderer->open(); // never leave half a document in a reusable renderer
-            throw $e;
-        }
-
-        return $renderer->flush();
+        return $this->renderNormalized(Source::normalize($code), $language, $renderer ?? $this->defaultRenderer);
     }
 
     /**
@@ -114,19 +103,21 @@ final class Highlighter
     {
         // Always this theme's own span renderer, whatever the default renderer is, so
         // the block and the stylesheet agree.
+        $normalized = Source::normalize($code);
         $renderer = $options === null ? $this->spanRenderer : new SpanRenderer($this->theme, $options);
         $p = $this->theme->classPrefix;
-        $html = '<code class="' . $p . 'code">' . $this->highlight($code, $language, $renderer) . '</code>';
+        $html = '<code class="' . $p . 'code">' . $this->renderNormalized($normalized, $language, $renderer) . '</code>';
         $id = $this->languages->idOf($language) ?? $language;
         $data = ' data-lang="' . self::escape($id) . '"';
         if ($options === null) {
             return '<pre class="' . $p . 'block ' . $p . 'scroll"' . $data . '>' . $html . '</pre>';
         }
 
+        $stats = $renderer->lastLineStats();
         $style = '';
         if ($options->lineNumbers) {
             // Size the gutter to the widest line number, so code stays aligned past line 999.
-            $digits = strlen((string) ($options->firstLine + substr_count($html, "\n")));
+            $digits = strlen((string) ($options->firstLine + max(0, $stats['lines'] - 1)));
             if ($digits > 3) {
                 $style .= ';--' . $p . 'gutter-width:' . $digits . 'ch';
             }
@@ -135,14 +126,14 @@ final class Highlighter
             $style .= ';--' . $p . 'scroll-tab-size:' . $options->tabSize;
         }
         if ($options->indentGuides) {
-            $style .= ';--' . $p . 'indent-unit:' . IndentGuides::unit(Source::normalize($code), $p);
+            $style .= ';--' . $p . 'indent-unit:' . IndentGuides::unit($normalized, $p);
         }
         if ($style !== '') {
             $data .= ' style="' . substr($style, 1) . '"';
         }
         $scroll = $p . 'scroll' . ($options->wrap ? ' ' . $p . 'wrap' : '');
 
-        $header = $options->hasHeader() ? $this->header($options, $id, $html) : null;
+        $header = $this->header($options, $id, $stats['added'], $stats['removed']);
         if ($header === null) {
             return '<pre class="' . $p . 'block ' . $scroll . '"' . $data . '>' . $html . '</pre>';
         }
@@ -202,15 +193,28 @@ final class Highlighter
         return $collector->tokens;
     }
 
+    private function renderNormalized(string $normalized, string $language, Renderer $renderer): string
+    {
+        $grammar = $this->languages->get($language);
+
+        $renderer->open();
+        try {
+            $grammar->tokenize($normalized, $renderer);
+        } catch (Throwable $e) {
+            $renderer->open(); // never leave half a document in a reusable renderer
+            throw $e;
+        }
+
+        return $renderer->flush();
+    }
+
     /**
      * The `<figcaption>` header: title, file name, diff stats, language badge, then
      * the toolbar; null when none of them has anything to show. Text that is empty
      * or only whitespace is not set, and diff stats of a block without a single
      * added or removed line show nothing.
-     *
-     * @param string $code the rendered code, whose added and removed lines the diff stats count
      */
-    private function header(RenderOptions $options, string $languageId, string $code): ?string
+    private function header(RenderOptions $options, string $languageId, int $addedLines, int $removedLines): ?string
     {
         $p = $this->theme->classPrefix;
         $header = '';
@@ -220,28 +224,19 @@ final class Highlighter
         if (self::isSet($options->fileName)) {
             $header .= '<span class="' . $p . 'file-name">' . self::headerText($options->fileName) . '</span>';
         }
-        if ($options->diffStats) {
-            // Counted from the markup, where every line state is final. Token text is
-            // escaped, so only a line element can contain this attribute.
-            $q = preg_quote($p, '/');
-            $counts = [];
-            foreach (['added', 'removed'] as $state) {
-                $counts[$state] = (int) preg_match_all('/<span class="' . $q . 'line(?: [^"]*)? ' . $q . $state . '[ "]/', $code);
-            }
-            if (($counts['added'] + $counts['removed']) > 0) {
-                $header .=
-                    '<span class="'
-                    . $p
-                    . 'diff-stats"><span class="'
-                    . $p
-                    . 'diff-stats-added">+'
-                    . $counts['added']
-                    . '</span> <span class="'
-                    . $p
-                    . 'diff-stats-removed">-'
-                    . $counts['removed']
-                    . '</span></span>';
-            }
+        if ($options->diffStats && ($addedLines + $removedLines) > 0) {
+            $header .=
+                '<span class="'
+                . $p
+                . 'diff-stats"><span class="'
+                . $p
+                . 'diff-stats-added">+'
+                . $addedLines
+                . '</span> <span class="'
+                . $p
+                . 'diff-stats-removed">-'
+                . $removedLines
+                . '</span></span>';
         }
         $badge = $options->languageBadge === true ? $languageId : $options->languageBadge;
         if (is_string($badge) && self::isSet($badge)) {

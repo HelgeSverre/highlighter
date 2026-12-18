@@ -87,12 +87,6 @@ final class KeywordGrammar implements Grammar
 
     private int $jsxDepth = 0;
 
-    /** How many strings holding code may be recorded one inside another's interpolation ({@see RunRecorder::nested()}); past that a string is a string. */
-    private const int MAX_RECORDING = 2;
-
-    /** How far past its `(` an arrow function's arrow may stand: as far as {@see ParameterScan} reads a list. */
-    private const int MAX_ARROW_REACH = 2048;
-
     /** A heredoc opener: group 1 the `-` or `~`, group 2 the quote, group 3 the identifier. */
     private const string HEREDOC = '/<<([~-]?)(["\'`]?)([A-Za-z_][A-Za-z0-9_]*)\2/';
 
@@ -753,26 +747,7 @@ final class KeywordGrammar implements Grammar
 
     private function parameterScan(): ParameterScan
     {
-        $cfg = $this->config;
-        $quotes = $cfg->stringDelimiters;
-        foreach ($cfg->multilineStrings as $delimiter) {
-            $quotes = strlen($delimiter) === 1 ? [...$quotes, $delimiter] : $quotes;
-        }
-        $blockComments = $cfg->blockComments;
-        if ($cfg->docComment !== null) {
-            $blockComments[] = $cfg->docComment;
-        }
-
-        return new ParameterScan(
-            $this->identChars,
-            $this->identStart,
-            $cfg->lookup,
-            $cfg->caseSensitive,
-            $cfg->capitalizedTypes,
-            $quotes,
-            $cfg->lineComments,
-            $blockComments,
-        );
+        return new ParameterScan($this->config, $this->identChars, $this->identStart);
     }
 
     /**
@@ -824,7 +799,7 @@ final class KeywordGrammar implements Grammar
      */
     private static function braceBefore(string $code, int $open, int $semicolon, int $arrow): bool
     {
-        if (($arrow - $open) > self::MAX_ARROW_REACH) {
+        if (($arrow - $open) > ParameterScan::MAX_LIST) {
             return false;
         }
         $reach = min($semicolon - $open, 256);
@@ -1152,7 +1127,7 @@ final class KeywordGrammar implements Grammar
         bool $closeAtRunEnd = false,
         bool $doubledEscapes = false,
     ): int {
-        if (RunRecorder::nested() >= self::MAX_RECORDING) {
+        if (! RunRecorder::canNest()) {
             return $this->consumeQuoted($code, $pos, $len, $openLen, $close, $escape, $singleLine, $interpolate, $out, $closeAtRunEnd, $doubledEscapes);
         }
         $recorder = new RunRecorder();
@@ -2284,7 +2259,7 @@ final class KeywordGrammar implements Grammar
             $closed = preg_match('/^[ \t]*' . $id . '[ \t]*\r?$/m', $code, $terminator, PREG_OFFSET_CAPTURE, $from + 1) === 1;
             $end = $closed ? $terminator[0][1] + strlen(rtrim($terminator[0][0], "\r")) : $len;
             // `<<~SQL`: the body is SQL, the terminator line a string.
-            $grammar = RunRecorder::nested() < self::MAX_RECORDING ? EmbeddedCode::grammar($this->languages, $id) : null;
+            $grammar = RunRecorder::canNest() ? EmbeddedCode::grammar($this->languages, $id) : null;
             if ($grammar !== null) {
                 $this->embedHeredoc($grammar, $code, $from, $closed ? $terminator[0][1] : $len, $end, $quote !== "'", $out);
                 $from = $end;

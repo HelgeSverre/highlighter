@@ -19,6 +19,8 @@ namespace HelgeSverre\Highlighter\Renderer;
  */
 final class BracketPairs
 {
+    public const string CHARS = '()[]{}';
+
     private const array OPENER_OF = [')' => '(', ']' => '[', '}' => '{'];
 
     /** @var list<string> opening tag per level, index 0 for depth 1 */

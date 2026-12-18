@@ -454,24 +454,7 @@ final class DockerfileLexer implements Grammar
             }
         };
 
-        $shell = $this->languages?->tryGet('bash');
-        if ($shell !== null) {
-            RegionSplicer::tokenize($shell, $command, $regions, $comment, $out);
-
-            return;
-        }
-
-        $at = 0;
-        foreach ($regions as $region) {
-            if ($region[0] > $at) {
-                $out->write(TokenKind::Plain, substr($command, $at, $region[0] - $at));
-            }
-            $comment($region, $out);
-            $at = $region[1];
-        }
-        if ($at < strlen($command)) {
-            $out->write(TokenKind::Plain, substr($command, $at));
-        }
+        RegionSplicer::tokenize($this->languages?->tryGet('bash'), $command, $regions, $comment, $out);
     }
 
     /** The words of an instruction that is not a command, each read by the rules of its instruction. */

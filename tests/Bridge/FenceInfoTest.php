@@ -2,7 +2,8 @@
 
 declare(strict_types=1);
 
-use HelgeSverre\Highlighter\Bridge\CommonMark\FenceInfo;
+use HelgeSverre\Highlighter\Bridge\BlockOptions;
+use HelgeSverre\Highlighter\Bridge\FenceInfo;
 
 /**
  * What an info string does to a block of $lineCount lines, as one comparable string:
@@ -11,7 +12,7 @@ use HelgeSverre\Highlighter\Bridge\CommonMark\FenceInfo;
  */
 function fence_lines(string $info, int $lineCount): string
 {
-    $options = FenceInfo::parse($info)->renderOptions($lineCount);
+    $options = BlockOptions::resolve(FenceInfo::parse($info)->options, $lineCount);
     if ($options === null) {
         return 'flat';
     }
@@ -82,7 +83,7 @@ test('ranges count gutter numbers, so they follow the number the gutter starts a
         ->toBe('gutter:10')
         ->and(fence_lines('php {9-11} collapse={8-10} showLineNumbers{10}', 3))
         ->toBe('gutter:10 | 10:highlighted | 11:highlighted')
-        ->and(FenceInfo::parse('php collapse={8-10} showLineNumbers{10}')->renderOptions(3)?->collapsedRanges())
+        ->and(BlockOptions::resolve(FenceInfo::parse('php collapse={8-10} showLineNumbers{10}')->options, 3)?->collapsedRanges())
         ->toBe([10 => 10]);
 });
 
@@ -101,13 +102,11 @@ test('the Expressive Code notation: mark, ins, del and focus take braced, quoted
 });
 
 test('the Expressive Code collapse notation folds ranges, and overlapping ones are merged', function () {
-    expect(FenceInfo::parse('php collapse={1-3, 12-14}')->options)
-        ->toBe(['collapse' => ['1-3', '12-14']])
-        ->and(FenceInfo::parse('php collapse={1-3, 12-14}')->renderOptions(20)?->collapsedRanges())
+    expect(BlockOptions::resolve(FenceInfo::parse('php collapse={1-3, 12-14}')->options, 20)?->collapsedRanges())
         ->toBe([1 => 3, 12 => 14])
-        ->and(FenceInfo::parse('php collapse={5-9,1-3,2-6,12} collapse=13-14')->options)
-        ->toBe(['collapse' => ['1-9', '12-12', '13-14']])
-        ->and(FenceInfo::parse('php collapse={4-9}')->renderOptions(6)?->collapsedRanges())
+        ->and(BlockOptions::resolve(FenceInfo::parse('php collapse={5-9,1-3,2-6,12} collapse=13-14')->options, 20)?->collapsedRanges())
+        ->toBe([1 => 9, 12 => 12, 13 => 14])
+        ->and(BlockOptions::resolve(FenceInfo::parse('php collapse={4-9}')->options, 6)?->collapsedRanges())
         ->toBe([4 => 6]);
 });
 
@@ -130,7 +129,7 @@ test('a title may be single-quoted, bare or unclosed, and an empty one is no tit
 });
 
 test('a title or file name on its own gives the block a header', function () {
-    $options = FenceInfo::parse('php title="a.php"')->renderOptions(2);
+    $options = BlockOptions::resolve(FenceInfo::parse('php title="a.php"')->options, 2);
 
     expect($options?->hasHeader())->toBeTrue()->and($options?->title)->toBe('a.php')->and($options?->lineNumbers)->toBeFalse();
 });
@@ -144,9 +143,20 @@ test('wrap, bracket pairs, indent guides, diff stats and the copy button are fla
 
 test('every other option is set by its own name', function () {
     $info = FenceInfo::parse('php languageBadge="PHP 8.5" copyLabel=Kopier lineAnchors=user-L bracketLevels=4 tabSize=2 firstLine=7');
+    $resolved = BlockOptions::resolve($info->options, 10);
 
-    expect($info->options)
-        ->toBe(['languageBadge' => 'PHP 8.5', 'copyLabel' => 'Kopier', 'lineAnchors' => 'user-L', 'bracketLevels' => 4, 'tabSize' => 2, 'firstLine' => 7])
+    expect($resolved?->languageBadge)
+        ->toBe('PHP 8.5')
+        ->and($resolved?->copyLabel)
+        ->toBe('Kopier')
+        ->and($resolved?->lineAnchors)
+        ->toBe('user-L')
+        ->and($resolved?->bracketLevels)
+        ->toBe(4)
+        ->and($resolved?->tabSize)
+        ->toBe(2)
+        ->and($resolved?->firstLine)
+        ->toBe(7)
         ->and(FenceInfo::parse('php languageBadge')->options)
         ->toBe(['languageBadge' => true])
         ->and(FenceInfo::parse('php languageBadge=false')->options)
@@ -154,8 +164,8 @@ test('every other option is set by its own name', function () {
 });
 
 test('values an option cannot take are dropped, not passed on to fail', function () {
-    expect(FenceInfo::parse('php lineAnchors=1L lineAnchors="a b" bracketLevels=7 bracketLevels=0 tabSize=17 tabSize=x firstLine=x')->options)
-        ->toBe([])
+    expect(BlockOptions::resolve(FenceInfo::parse('php lineAnchors=1L lineAnchors="a b" bracketLevels=7 bracketLevels=0 tabSize=17 tabSize=x firstLine=x')->options, 2))
+        ->toBeNull()
         ->and(fence_lines('php lineAnchors=1L bracketLevels=99 tabSize=0', 2))
         ->toBe('flat');
 });
@@ -177,7 +187,7 @@ test('ranges outside the block, reversed, malformed or zero are clamped, flipped
     expect(fence_lines('php {0,3-2,x,4-,-1,7-99,2}', 3))
         ->toBe('no gutter | 2:highlighted | 3:highlighted')
         ->and(fence_lines('php {0-1}', 3))
-        ->toBe('no gutter | 1:highlighted')
+        ->toBe('flat')
         ->and(fence_lines('php {99}', 3))
         ->toBe('flat')
         ->and(fence_lines('php {1-3', 3))
@@ -205,12 +215,16 @@ test('numbers too large for any block are dropped, as in every other bridge, rat
         ->toBe('gutter:999999999')
         ->and(fence_lines('php showLineNumbers{0}', 1))
         ->toBe('gutter:1')
+        ->and(fence_lines('php start=0', 1))
+        ->toBe('flat')
+        ->and(fence_lines('php start=9999999999', 1))
+        ->toBe('flat')
         ->and(fence_lines('php firstLine=0001000000000 {1}', 1))
         ->toBe('no gutter | 1:highlighted');
 });
 
 test('lineAnchors alone, or as a flag, uses the prefix L; a prefix that cannot be used is dropped', function (string $info, ?string $prefix) {
-    expect(FenceInfo::parse($info)->renderOptions(2)?->lineAnchors)->toBe($prefix);
+    expect(BlockOptions::resolve(FenceInfo::parse($info)->options, 2)?->lineAnchors)->toBe($prefix);
 })->with([
     'alone' => ['php lineAnchors', 'L'],
     'true' => ['php lineAnchors=true', 'L'],
@@ -223,7 +237,7 @@ test('overlapping ranges cost one pass over the block, not one per range', funct
     $time = function (int $ranges) use ($key): float {
         $info = "php {$key}{" . implode(',', array_fill(0, $ranges, '1-999999')) . '}';
         $start = hrtime(true);
-        FenceInfo::parse($info)->renderOptions(20_000);
+        BlockOptions::resolve(FenceInfo::parse($info)->options, 20_000);
 
         return (hrtime(true) - $start) / 1e9;
     };
@@ -237,8 +251,8 @@ test('overlapping ranges cost one pass over the block, not one per range', funct
 
 test('hostile info strings never throw', function (string $info) {
     $parsed = FenceInfo::parse($info);
-    $parsed->renderOptions(5);
-    $parsed->renderOptions(0);
+    BlockOptions::resolve($parsed->options, 5);
+    BlockOptions::resolve($parsed->options, 0);
 
     expect(true)->toBeTrue();
 })->with([

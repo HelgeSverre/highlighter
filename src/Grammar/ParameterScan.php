@@ -56,7 +56,7 @@ final class ParameterScan
     private const int DEFAULT = 2;
 
     /** A list longer than this is not one: the input was cut, or the bracket was something else. */
-    private const int MAX_LIST = 2048;
+    public const int MAX_LIST = 2048;
 
     /** Brackets nested deeper than this are not a parameter list. */
     private const int MAX_DEPTH = 32;
@@ -70,24 +70,47 @@ final class ParameterScan
     /** The bytes the reader stops at: names, brackets, separators, quotes and comment openers. */
     private readonly string $stops;
 
-    /**
-     * @param array<string, TokenKind>     $lookup        the grammar's word lists
-     * @param list<string>                 $quotes        delimiters of strings the reader skips
-     * @param list<string>                 $lineComments
-     * @param list<array{string, string}>  $blockComments
-     */
+    /** @var array<string, TokenKind> */
+    private readonly array $lookup;
+
+    private readonly bool $caseSensitive;
+
+    private readonly bool $capitalizedTypes;
+
+    /** @var list<string> */
+    private readonly array $quotes;
+
+    /** @var list<string> */
+    private readonly array $lineComments;
+
+    /** @var list<array{string, string}> */
+    private readonly array $blockComments;
+
     public function __construct(
+        GrammarConfig $config,
         private readonly string $identChars,
         private readonly string $identStart,
-        private readonly array $lookup,
-        private readonly bool $caseSensitive,
-        private readonly bool $capitalizedTypes,
-        private readonly array $quotes,
-        private readonly array $lineComments,
-        private readonly array $blockComments,
     ) {
+        $this->lookup = $config->lookup;
+        $this->caseSensitive = $config->caseSensitive;
+        $this->capitalizedTypes = $config->capitalizedTypes;
+        $quotes = $config->stringDelimiters;
+        foreach ($config->multilineStrings as $delimiter) {
+            if (strlen($delimiter) !== 1) {
+                continue;
+            }
+            $quotes[] = $delimiter;
+        }
+        $this->quotes = $quotes;
+        $this->lineComments = $config->lineComments;
+        $blockComments = $config->blockComments;
+        if ($config->docComment !== null) {
+            $blockComments[] = $config->docComment;
+        }
+        $this->blockComments = $blockComments;
+
         $stops = $identStart . '()[]{},=:<>|?;' . implode('', $quotes);
-        foreach ($lineComments as $opener) {
+        foreach ($this->lineComments as $opener) {
             $stops .= $opener[0];
         }
         foreach ($blockComments as [$opener]) {

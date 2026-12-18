@@ -46,8 +46,6 @@ final class SpanRenderer implements DiffRenderer
 {
     private const int ESCAPE = ENT_QUOTES | ENT_SUBSTITUTE;
 
-    private readonly string $classPrefix;
-
     /** @var array<string, string> kind value => opening tag, or '' for a bare kind */
     private readonly array $openTags;
 
@@ -60,11 +58,11 @@ final class SpanRenderer implements DiffRenderer
     /** Bracket nesting; null unless bracket pairs are on. */
     private readonly ?BracketPairs $brackets;
 
-    /** The indent element of each line; null unless indent guides are on. */
-    private readonly ?IndentGuides $guides;
+    /** Opening tag for each line's leading whitespace; null unless indent guides are on. */
+    private readonly ?string $indentTag;
 
-    /** Whether bracket pairs or indent guides split runs; one flag keeps the hot path to one check. */
-    private readonly bool $split;
+    /** Opening tag for an inline diff change span. */
+    private readonly string $inlineChangeTag;
 
     /** The current line in line mode; the whole document otherwise. */
     private string $current = '';
@@ -74,22 +72,25 @@ final class SpanRenderer implements DiffRenderer
 
     private string $pendingTag = '';
 
+    /** Whether an inline change span is open on the current line. */
+    private bool $inChange = false;
+
     public function __construct(?Theme $theme = null, ?RenderOptions $options = null)
     {
-        $this->classPrefix = $theme !== null ? $theme->classPrefix : 'hl-';
+        $classPrefix = $theme !== null ? $theme->classPrefix : 'hl-';
 
         $bare = $theme !== null ? $theme->unstyledKinds() : [TokenKind::Plain];
         $tags = [];
         foreach (TokenKind::cases() as $kind) {
-            $tags[$kind->value] = in_array($kind, $bare, true) ? '' : '<span class="' . $this->classPrefix . $kind->value . '">';
+            $tags[$kind->value] = in_array($kind, $bare, true) ? '' : '<span class="' . $classPrefix . $kind->value . '">';
         }
         $this->openTags = $tags;
-        $this->lines = $options !== null ? new LineBuffer($options, $this->classPrefix) : null;
-        $this->indent = $options?->wrap === true ? new LineIndent($this->classPrefix) : null;
-        $punctuation = $tags[TokenKind::Punctuation->value] !== '' ? $this->classPrefix . TokenKind::Punctuation->value : '';
-        $this->brackets = $options?->bracketPairs === true ? new BracketPairs($this->classPrefix, $options->bracketLevels, $punctuation) : null;
-        $this->guides = $options?->indentGuides === true ? new IndentGuides($this->classPrefix) : null;
-        $this->split = $this->brackets !== null || $this->guides !== null;
+        $this->lines = $options !== null ? new LineBuffer($options, $classPrefix) : null;
+        $this->indent = $options?->wrap === true ? new LineIndent($classPrefix) : null;
+        $punctuation = $tags[TokenKind::Punctuation->value] !== '' ? $classPrefix . TokenKind::Punctuation->value : '';
+        $this->brackets = $options?->bracketPairs === true ? new BracketPairs($classPrefix, $options->bracketLevels, $punctuation) : null;
+        $this->indentTag = $options?->indentGuides === true ? '<span class="' . $classPrefix . 'indent">' : null;
+        $this->inlineChangeTag = '<span class="' . $classPrefix . 'inline-change">';
     }
 
     public function open(): void
@@ -97,10 +98,10 @@ final class SpanRenderer implements DiffRenderer
         $this->current = '';
         $this->pending = '';
         $this->pendingTag = '';
+        $this->inChange = false;
         $this->lines?->reset();
         $this->indent?->reset();
         $this->brackets?->reset();
-        $this->guides?->reset();
     }
 
     public function write(TokenKind $kind, string $text): void
@@ -124,12 +125,14 @@ final class SpanRenderer implements DiffRenderer
             return;
         }
 
+        $split = $this->brackets !== null || $this->indentTag !== null;
+
         if (! str_contains($text, "\n")) {
             if ($text === '') {
                 return;
             }
-            $this->lines->firstKind ??= $kind;
-            if ($this->split) {
+            $this->lines->noteKind($kind);
+            if ($split) {
                 $this->segment($kind, $tag, $text);
             } else {
                 $this->indent?->measure($text);
@@ -144,9 +147,9 @@ final class SpanRenderer implements DiffRenderer
         $last = count($segments) - 1;
         foreach ($segments as $index => $segment) {
             if ($segment !== '') {
-                $this->lines->firstKind ??= $kind;
+                $this->lines->noteKind($kind);
             }
-            if ($segment !== '' && $this->split) {
+            if ($segment !== '' && $split) {
                 $this->segment($kind, $tag, $segment);
             } elseif ($segment !== '') {
                 $this->indent?->measure($segment);
@@ -174,6 +177,17 @@ final class SpanRenderer implements DiffRenderer
         return $out;
     }
 
+    /**
+     * Line metrics from the last {@see flush()} in line mode.
+     *
+     * @internal
+     * @return array{lines: int, added: int, removed: int}
+     */
+    public function lastLineStats(): array
+    {
+        return $this->lines?->lastStats() ?? ['lines' => 0, 'added' => 0, 'removed' => 0];
+    }
+
     public function drawsLineStates(): bool
     {
         return $this->lines !== null;
@@ -182,39 +196,39 @@ final class SpanRenderer implements DiffRenderer
     /** An inline change exists in line mode only, where it is closed with its line at the latest. */
     public function openInlineChange(): void
     {
-        if ($this->lines === null || $this->lines->inChange) {
+        if ($this->lines === null || $this->inChange) {
             return;
         }
         $this->emitPending();
-        $this->current .= '<span class="' . $this->classPrefix . 'inline-change">';
-        $this->lines->inChange = true;
+        $this->current .= $this->inlineChangeTag;
+        $this->inChange = true;
     }
 
     public function closeInlineChange(): void
     {
-        if ($this->lines === null || ! $this->lines->inChange) {
+        if ($this->lines === null || ! $this->inChange) {
             return;
         }
         $this->emitPending();
         $this->current .= '</span>';
-        $this->lines->inChange = false;
+        $this->inChange = false;
     }
 
     /** One non-empty piece of a token that lies on a single line. */
     private function segment(TokenKind $kind, string $tag, string $text): void
     {
         $this->indent?->measure($text);
-        if ($this->guides !== null) {
-            $indent = $this->guides->split($text);
+        if ($this->indentTag !== null && $this->current === '' && ($this->pending === '' || $this->pendingTag === $this->indentTag)) {
+            $indent = strspn($text, " \t");
             if ($indent > 0) {
-                $this->run($this->guides->tag, substr($text, 0, $indent));
+                $this->run($this->indentTag, substr($text, 0, $indent));
                 if ($indent === strlen($text)) {
                     return;
                 }
                 $text = substr($text, $indent);
             }
         }
-        if ($this->brackets !== null && $kind === TokenKind::Punctuation && strpbrk($text, '()[]{}') !== false) {
+        if ($this->brackets !== null && $kind === TokenKind::Punctuation && strpbrk($text, BracketPairs::CHARS) !== false) {
             $this->bracketRuns($this->brackets, $tag, $text);
 
             return;
@@ -228,7 +242,7 @@ final class SpanRenderer implements DiffRenderer
         $length = strlen($text);
         $offset = 0;
         while ($offset < $length) {
-            $other = strcspn($text, '()[]{}', $offset);
+            $other = strcspn($text, BracketPairs::CHARS, $offset);
             if ($other > 0) {
                 $this->run($tag, substr($text, $offset, $other));
                 $offset += $other;
@@ -271,6 +285,5 @@ final class SpanRenderer implements DiffRenderer
         $this->pendingTag = '';
         $lines->close($this->current, $this->indent?->take() ?? '');
         $this->current = '';
-        $this->guides?->reset();
     }
 }

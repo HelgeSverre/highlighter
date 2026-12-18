@@ -16,6 +16,8 @@ use HelgeSverre\Highlighter\TokenKind;
  * several lines while Markdown is read a line at a time. The lexer asks about ever
  * later offsets, which is what lets a failed search be remembered instead of repeated:
  * one instance serves one call to tokenize.
+ *
+ * @internal
  */
 final class MdxSyntax
 {
@@ -47,10 +49,48 @@ final class MdxSyntax
         $this->len = strlen($code);
     }
 
-    /** Whether $line, at the start of a block, is an `import` or `export` statement. */
-    public function isEsm(string $line): bool
+    /**
+     * Write an `import`/`export` block starting at $pos if $line opens one.
+     *
+     * @return int the end offset of the written ESM block, or -1 when $line is not ESM
+     */
+    public function writeEsm(int $pos, string $line, Renderer $out): int
     {
-        return preg_match('/^(?:import|export)(?=[ \t{*]|\r?$)/', $line) === 1;
+        if (preg_match('/^(?:import|export)(?=[ \t{*]|\r?$)/', $line) !== 1) {
+            return -1;
+        }
+
+        $end = $this->esmEnd($pos);
+        $this->script(substr($this->code, $pos, $end - $pos), $out);
+
+        return $end;
+    }
+
+    /**
+     * Write an MDX expression (`{…}`) or JSX tag (`<…>`) starting at $at if a
+     * complete one ends by $limit.
+     *
+     * @return int the end offset after the construct, or -1 when none starts at $at
+     */
+    public function writeInline(int $at, int $limit, Renderer $out): int
+    {
+        if ($this->code[$at] === '{') {
+            $end = $this->expressionEnd($at, $limit);
+            if ($end < 0) {
+                return -1;
+            }
+            $this->writeExpression($at, $end, $out);
+
+            return $end;
+        }
+
+        $end = $this->tagEnd($at, $limit);
+        if ($end < 0) {
+            return -1;
+        }
+        $this->writeTag($at, $end, $out);
+
+        return $end;
     }
 
     /**
@@ -58,7 +98,7 @@ final class MdxSyntax
      * one. A blank line inside a function body does not end it, so a line after blank
      * ones that is indented or closes a bracket still belongs to it.
      */
-    public function esmEnd(int $pos): int
+    private function esmEnd(int $pos): int
     {
         $code = $this->code;
         $end = $pos + strcspn($code, "\n", $pos);
@@ -82,7 +122,7 @@ final class MdxSyntax
     }
 
     /** Script text: to the `jsx` grammar when there is one, else plain. */
-    public function script(string $text, Renderer $out): void
+    private function script(string $text, Renderer $out): void
     {
         if ($text === '') {
             return;
@@ -100,7 +140,7 @@ final class MdxSyntax
      * The end of the expression whose `{` is at $open, or -1 when it has no `}` or the
      * `}` lies beyond $limit.
      */
-    public function expressionEnd(int $open, int $limit): int
+    private function expressionEnd(int $open, int $limit): int
     {
         $close = $this->closingBrace($open);
 
@@ -108,7 +148,7 @@ final class MdxSyntax
     }
 
     /** The expression from $open to $end, as {@see expressionEnd()} found it. */
-    public function writeExpression(int $open, int $end, Renderer $out): void
+    private function writeExpression(int $open, int $end, Renderer $out): void
     {
         $out->write(TokenKind::Punctuation, '{');
         $this->script(substr($this->code, $open + 1, $end - $open - 2), $out);
@@ -121,7 +161,7 @@ final class MdxSyntax
      * run over lines; a `<` among them, or anything that is no attribute, means this
      * is no tag.
      */
-    public function tagEnd(int $lt, int $limit): int
+    private function tagEnd(int $lt, int $limit): int
     {
         $code = $this->code;
         $at = $lt + 1;
@@ -176,7 +216,7 @@ final class MdxSyntax
     }
 
     /** The tag from $lt to $end, as {@see tagEnd()} found it, in the colours the `jsx` grammar gives its tags. */
-    public function writeTag(int $lt, int $end, Renderer $out): void
+    private function writeTag(int $lt, int $end, Renderer $out): void
     {
         $code = $this->code;
         $closing = $code[$lt + 1] === '/';

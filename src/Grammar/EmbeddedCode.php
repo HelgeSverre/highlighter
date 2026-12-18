@@ -6,9 +6,7 @@ namespace HelgeSverre\Highlighter\Grammar;
 
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
 use HelgeSverre\Highlighter\Renderer\Renderer;
-use WeakMap;
 
-use function array_key_exists;
 use function substr;
 
 /**
@@ -31,6 +29,8 @@ use function substr;
  * inside that every string stays a string. The embedded grammar reads through a copy of itself, so a grammar that is
  * busy further out (`<<RUBY` in Ruby, a Dockerfile in a heredoc in a Dockerfile)
  * keeps its state.
+ *
+ * @internal
  */
 final class EmbeddedCode
 {
@@ -38,9 +38,6 @@ final class EmbeddedCode
     public const int MAX_DEPTH = 2;
 
     private static int $depth = 0;
-
-    /** @var WeakMap<LanguageRegistry, array<string, Grammar|false>>|null each registry's names => grammar, or false for none */
-    private static ?WeakMap $grammars = null;
 
     /**
      * The grammar a name stands for in $languages: a language id or alias, in any
@@ -52,16 +49,11 @@ final class EmbeddedCode
         if ($languages === null || self::$depth >= self::MAX_DEPTH || $name === '') {
             return null;
         }
-        self::$grammars ??= new WeakMap();
-        $known = self::$grammars[$languages] ?? [];
-        if (! array_key_exists($name, $known)) {
-            // Plain text is no reason to stop colouring a string as a string.
-            $grammar = $languages->tryGet($name);
-            $known[$name] = $grammar === null || $grammar instanceof PlainLexer ? false : $grammar;
-            self::$grammars[$languages] = $known;
-        }
 
-        return $known[$name] ?: null;
+        // Plain text is no reason to stop colouring a string as a string.
+        $grammar = $languages->tryGet($name);
+
+        return $grammar === null || $grammar instanceof PlainLexer ? null : $grammar;
     }
 
     /**

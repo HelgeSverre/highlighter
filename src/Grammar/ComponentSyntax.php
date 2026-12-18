@@ -16,19 +16,25 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  * Expressions go to the `js` grammar (`jsx` in Astro, where they may contain markup)
  * and the front matter to `ts`, each only when the registry has it.
+ *
+ * @internal
  */
 final class ComponentSyntax
 {
     /** What the value of an attribute is, by its name. */
-    public const int TEXT = 0;
+    private const int TEXT = 0;
 
-    public const int SCRIPT = 1; // a Vue directive: `v-if`, `:prop`, `@event`, `#slot`, `.prop`
+    private const int SCRIPT = 1; // a Vue directive: `v-if`, `:prop`, `@event`, `#slot`, `.prop`
 
-    public const int LANG = 2; // `lang`, which picks the grammar of a `<script>` or `<style>` body
+    private const int LANG = 2; // `lang`, which picks the grammar of a `<script>` or `<style>` body
 
     private const string LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
     private const string WORD = self::LETTERS . '0123456789_$';
+
+    private const string NAME_CHARS = self::LETTERS . '0123456789_:-.';
+
+    private const string NAME_STOPS = " \t\r\n=>\"'/";
 
     private const string WHITESPACE = " \t\r\n";
 
@@ -38,24 +44,26 @@ final class ComponentSyntax
     /** How a Svelte block tag may begin: `{#if}`, `{:else}`, `{/if}`, `{@html}`. */
     private const string BLOCK_SIGILS = '#:/@';
 
+    private readonly bool $bracesInTags;
+
+    private readonly bool $bracesInQuotes;
+
+    /** Bytes that end an attribute name; in Svelte and Astro `{` too, as in `<Card {...props}>`. */
+    private readonly string $nameStops;
+
+    /** The `lang` attribute of the tag {@see consumeTag()} read last. */
+    private ?string $lang = null;
+
     /** @var int offset from which Vue's `}}` no longer occurs, so a failed search is never repeated */
     private int $noCloserFrom = PHP_INT_MAX;
 
     public function __construct(
         private readonly MarkupFlavor $flavor,
         private readonly ?LanguageRegistry $embedded = null,
-    ) {}
-
-    /** Whether `{` starts an expression inside a tag: `on:click={go}`, `<Card {...props} />`. */
-    public function bracesInTags(): bool
-    {
-        return $this->flavor === MarkupFlavor::Svelte || $this->flavor === MarkupFlavor::Astro;
-    }
-
-    /** Whether `{` starts an expression inside a quoted value too: Svelte's `class="a {b}"`, never Astro's. */
-    public function bracesInQuotes(): bool
-    {
-        return $this->flavor === MarkupFlavor::Svelte;
+    ) {
+        $this->bracesInTags = $flavor === MarkupFlavor::Svelte || $flavor === MarkupFlavor::Astro;
+        $this->bracesInQuotes = $flavor === MarkupFlavor::Svelte;
+        $this->nameStops = $this->bracesInTags ? self::NAME_STOPS . '{' : self::NAME_STOPS;
     }
 
     /**
@@ -66,6 +74,7 @@ final class ComponentSyntax
     public function begin(string $code, Renderer $out): int
     {
         $this->noCloserFrom = PHP_INT_MAX;
+        $this->lang = null;
         if ($this->flavor !== MarkupFlavor::Astro) {
             return 0;
         }
@@ -94,8 +103,100 @@ final class ComponentSyntax
         return 0;
     }
 
+    /**
+     * A component tag from its `<` through its `>` (or the end of input), with
+     * expressions, Vue directive scripts, and its `lang` attribute remembered.
+     *
+     * @return int the offset after the tag
+     */
+    public function consumeTag(string $code, int $pos, int $len, Renderer $out): int
+    {
+        $out->write(TokenKind::Punctuation, '<');
+        $pos++;
+        if ($code[$pos] === '/') {
+            $out->write(TokenKind::Punctuation, '/');
+            $pos++;
+        }
+
+        $nameLen = strspn($code, self::NAME_CHARS, $pos);
+        $out->write(TokenKind::Tag, substr($code, $pos, $nameLen));
+        $pos += $nameLen;
+
+        $expectValue = false;
+        $valueKind = self::TEXT;
+        $this->lang = null;
+        while ($pos < $len) {
+            $ws = strspn($code, self::WHITESPACE, $pos);
+            if ($ws > 0) {
+                $out->write(TokenKind::Plain, substr($code, $pos, $ws));
+                $pos += $ws;
+                continue;
+            }
+            $char = $code[$pos];
+            if ($char === '>') {
+                $out->write(TokenKind::Punctuation, '>');
+
+                return $pos + 1;
+            }
+            if ($char === '{' && $this->bracesInTags) {
+                $pos = $this->expression($code, $pos, $len, $out);
+                $expectValue = false;
+                continue;
+            }
+            if ($expectValue) {
+                $valueAt = $pos;
+                $pos = match (true) {
+                    $valueKind === self::SCRIPT => $this->scriptValue($code, $pos, $len, $out),
+                    $this->bracesInQuotes && ($char === '"' || $char === "'") => $this->quotedValue($code, $pos, $len, $out),
+                    default => $this->consumeValue($code, $pos, $len, $out),
+                };
+                if ($valueKind === self::LANG) {
+                    $this->lang = strtolower(trim(substr($code, $valueAt, $pos - $valueAt), '"\''));
+                }
+                $expectValue = false;
+                continue;
+            }
+            if ($char === '"' || $char === "'") {
+                $pos = $this->consumeValue($code, $pos, $len, $out);
+                continue;
+            }
+            if ($char === '/') {
+                $out->write(TokenKind::Punctuation, '/');
+                $pos++;
+                continue;
+            }
+            if ($char === '=') {
+                $out->write(TokenKind::Operator, '=');
+                $pos++;
+                $expectValue = true;
+                continue;
+            }
+            $run = strcspn($code, $this->nameStops, $pos);
+            $name = substr($code, $pos, $run);
+            $out->write(TokenKind::AttributeName, $name);
+            $valueKind = $this->attributeKind($name);
+            $pos += $run;
+        }
+
+        return $pos;
+    }
+
+    /** The grammar of a `<script>` or `<style>` body, by the last tag's `lang` attribute when the registry knows it. */
+    public function rawTextLanguage(string $element): string
+    {
+        if ($this->lang !== null && $this->lang !== '' && $this->embedded?->has($this->lang) === true) {
+            return $this->lang;
+        }
+        if ($element !== 'script') {
+            return 'css';
+        }
+
+        // Astro compiles its scripts as TypeScript.
+        return $this->flavor === MarkupFlavor::Astro ? 'ts' : 'js';
+    }
+
     /** {@see TEXT}, {@see SCRIPT} or {@see LANG}. */
-    public function attributeKind(string $name): int
+    private function attributeKind(string $name): int
     {
         if (strcasecmp($name, 'lang') === 0) {
             return self::LANG;
@@ -107,18 +208,19 @@ final class ComponentSyntax
         return self::TEXT;
     }
 
-    /** The grammar of a `<script>` or `<style>` body, by its `lang` attribute when the registry knows that language. */
-    public function rawTextLanguage(string $element, ?string $lang): string
+    /** A quoted or bare attribute value at $pos, as one run. */
+    private function consumeValue(string $code, int $pos, int $len, Renderer $out): int
     {
-        if ($lang !== null && $lang !== '' && $this->embedded?->has($lang) === true) {
-            return $lang;
+        $char = $code[$pos];
+        if ($char === '"' || $char === "'") {
+            $closeAt = strpos($code, $char, $pos + 1);
+            $end = $closeAt === false ? $len : $closeAt + 1;
+        } else {
+            $end = $pos + strcspn($code, " \t\r\n>", $pos);
         }
-        if ($element !== 'script') {
-            return 'css';
-        }
+        $out->write(TokenKind::AttributeValue, substr($code, $pos, $end - $pos));
 
-        // Astro compiles its scripts as TypeScript.
-        return $this->flavor === MarkupFlavor::Astro ? 'ts' : 'js';
+        return $end;
     }
 
     /**
@@ -127,7 +229,7 @@ final class ComponentSyntax
      *
      * @return int the offset after the value
      */
-    public function scriptValue(string $code, int $pos, int $len, Renderer $out): int
+    private function scriptValue(string $code, int $pos, int $len, Renderer $out): int
     {
         $quote = $code[$pos];
         if ($quote !== '"' && $quote !== "'") {
@@ -155,7 +257,7 @@ final class ComponentSyntax
      *
      * @return int the offset after the closing quote, or $len
      */
-    public function quotedValue(string $code, int $pos, int $len, Renderer $out): int
+    private function quotedValue(string $code, int $pos, int $len, Renderer $out): int
     {
         $stops = $code[$pos] . '{';
         $start = $pos; // of the value text not yet written
@@ -219,7 +321,7 @@ final class ComponentSyntax
      *
      * @return int the offset after the expression
      */
-    public function expression(string $code, int $pos, int $len, Renderer $out): int
+    private function expression(string $code, int $pos, int $len, Renderer $out): int
     {
         $close = $this->closingBrace($code, $pos, $len);
         $end = $close >= 0 ? $close : $len;

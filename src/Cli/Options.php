@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace HelgeSverre\Highlighter\Cli;
 
+use HelgeSverre\Highlighter\Renderer\RenderOptions;
+
 /**
  * The parsed command line. Values are given as `--name=value` only: a separate
  * `--name value` would make `--lang js file` ambiguous with two files.
@@ -38,9 +40,6 @@ final readonly class Options
 
     /** Flags that only an HTML block can show. */
     private const array HTML_FLAGS = ['wrap', 'bracket-pairs', 'indent-guides', 'diff-stats'];
-
-    /** The widest tab {@see \HelgeSverre\Highlighter\Renderer\RenderOptions} accepts. */
-    private const int MAX_TAB_SIZE = 16;
 
     private const array SHORT = ['-h' => 'help', '-p' => 'pager', '-r' => 'recursive'];
 
@@ -102,8 +101,8 @@ final readonly class Options
         $tabSize = null;
         if (array_key_exists('tab-size', $given)) {
             $tabSize = LineRanges::number((string) $given['tab-size']);
-            if ($tabSize === null || $tabSize > self::MAX_TAB_SIZE) {
-                throw new UsageError("invalid --tab-size '{$given['tab-size']}': expected a whole number from 1 to " . self::MAX_TAB_SIZE);
+            if ($tabSize === null || $tabSize > RenderOptions::MAX_TAB_SIZE) {
+                throw new UsageError("invalid --tab-size '{$given['tab-size']}': expected a whole number from 1 to " . RenderOptions::MAX_TAB_SIZE);
             }
         }
         $ranges = static fn (string $name): LineRanges => array_key_exists($name, $given) ? LineRanges::parse($name, (string) $given[$name]) : LineRanges::none();

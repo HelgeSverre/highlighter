@@ -32,11 +32,15 @@ final class LineBuffer
 
     private int $rangeLines = 0;
 
-    /** The kind of the current line's first run, which gives the line its state; set by the renderer, null before that run. */
-    public ?TokenKind $firstKind = null;
+    private int $addedLines = 0;
 
-    /** Whether the renderer has an inline change open on the current line. */
-    public bool $inChange = false;
+    private int $removedLines = 0;
+
+    /** The kind of the current line's first non-empty run; null before that run. */
+    private ?TokenKind $firstKind = null;
+
+    /** @var array{lines: int, added: int, removed: int} metrics from the last {@see finish()} */
+    private array $lastStats = ['lines' => 0, 'added' => 0, 'removed' => 0];
 
     public function __construct(
         private readonly RenderOptions $options,
@@ -53,8 +57,21 @@ final class LineBuffer
         $this->rangeEnd = 0;
         $this->range = '';
         $this->rangeLines = 0;
+        $this->addedLines = 0;
+        $this->removedLines = 0;
         $this->firstKind = null;
-        $this->inChange = false;
+    }
+
+    /** Record the kind of a non-empty run on the current line; only the first sticks. */
+    public function noteKind(TokenKind $kind): void
+    {
+        $this->firstKind ??= $kind;
+    }
+
+    /** @return array{lines: int, added: int, removed: int} */
+    public function lastStats(): array
+    {
+        return $this->lastStats;
     }
 
     /**
@@ -72,7 +89,6 @@ final class LineBuffer
     {
         $options = $this->options;
         $p = $this->classPrefix;
-        $classes = $options->lineClasses($this->line, $p);
         $state = match ($this->firstKind) {
             TokenKind::Inserted => 'added',
             TokenKind::Deleted => 'removed',
@@ -81,8 +97,29 @@ final class LineBuffer
             default => '',
         };
         $this->firstKind = null;
-        if ($state !== '' && ! str_contains($classes . ' ', ' ' . $p . $state . ' ')) {
-            $classes = $p . 'line ' . $p . $state . substr($classes, strlen($p) + 4);
+        $isAdded = $options->isAdded($this->line);
+        $isRemoved = $options->isRemoved($this->line);
+        if ($state === 'added' || $isAdded) {
+            $this->addedLines++;
+        }
+        if ($state === 'removed' || $isRemoved) {
+            $this->removedLines++;
+        }
+        $classes = $p . 'line';
+        if ($state !== '' && ! ($state === 'added' && $isAdded) && ! ($state === 'removed' && $isRemoved)) {
+            $classes .= ' ' . $p . $state;
+        }
+        if ($options->isHighlighted($this->line)) {
+            $classes .= ' ' . $p . 'highlighted';
+        }
+        if ($isAdded) {
+            $classes .= ' ' . $p . 'added';
+        }
+        if ($isRemoved) {
+            $classes .= ' ' . $p . 'removed';
+        }
+        if ($options->hasFocus()) {
+            $classes .= ' ' . $p . ($options->isFocused($this->line) ? 'focused' : 'dimmed');
         }
         $line =
             '<span class="'
@@ -124,6 +161,11 @@ final class LineBuffer
         if ($this->rangeEnd !== 0) {
             $this->closeRange(''); // the input ended inside a collapsible range
         }
+        $this->lastStats = [
+            'lines' => $this->line - $this->options->firstLine,
+            'added' => $this->addedLines,
+            'removed' => $this->removedLines,
+        ];
         $out = $this->buffer;
         $this->reset();
 

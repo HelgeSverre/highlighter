@@ -11,9 +11,7 @@ use HelgeSverre\Highlighter\TokenKind;
  * A hand-written lexer for regular expressions in the PCRE / JavaScript family.
  *
  * As a language, the input is one expression per line, optionally in the delimited
- * form `/pattern/flags`. {@see self::pattern()} is the entry point for embedding: it
- * lexes the bytes of one pattern body inside a larger string, with no line or
- * delimiter handling, and writes every byte of that range exactly once.
+ * form `/pattern/flags`.
  *
  * What is coloured:
  *   - escapes (`\d`, `\x41`, `\u{1F600}`, `\p{L}`, `\n`, `\Q…\E`) are string escapes;
@@ -55,19 +53,6 @@ final class RegexLexer implements Grammar
                 $out->write(TokenKind::Plain, "\n");
             }
             $pos = $end + 1;
-        }
-    }
-
-    /**
-     * Lexes the pattern body in `$code[$from, $to)`, writing every byte of it once.
-     * `$to` is clamped to the length of the string.
-     */
-    public function pattern(string $code, Renderer $out, int $from = 0, ?int $to = null): void
-    {
-        $to = min($to ?? strlen($code), strlen($code));
-        $from = max($from, 0);
-        if ($from < $to) {
-            $this->body($code, $from, $to, $out);
         }
     }
 

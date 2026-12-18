@@ -13,6 +13,8 @@ use HelgeSverre\Highlighter\Renderer\JsonRenderer;
 use HelgeSverre\Highlighter\Renderer\PngRenderer;
 use HelgeSverre\Highlighter\Renderer\RenderOptions;
 use HelgeSverre\Highlighter\Renderer\SvgRenderer;
+use HelgeSverre\Highlighter\Theme\DarkMode;
+use HelgeSverre\Highlighter\Theme\Theme;
 use LogicException;
 
 /**
@@ -30,6 +32,8 @@ final readonly class Render
 {
     /** Formats whose document is an image: one per input, never combined. */
     public const array IMAGES = ['svg', 'png'];
+
+    private const string RESET = "\e[0m";
 
     /**
      * @param 'ansi'|'span'|'font'|'json'|'svg'|'png'|'page' $format 'page' is --html-page
@@ -53,10 +57,7 @@ final readonly class Render
         $theme = $this->highlighter->theme();
 
         return match ($this->format) {
-            'ansi' => $this->block->decorateAnsi(
-                $this->highlighter->highlight($code, $language, new AnsiRenderer($theme, $this->depth)),
-                $this->depth !== ColorDepth::NoColor,
-            ),
+            'ansi' => $this->decorateAnsi($this->highlighter->highlight($code, $language, new AnsiRenderer($theme, $this->depth))),
             'span' => $this->highlighter->block($code, $language, $this->spanOptions($code, $this->title, $fileName)),
             'page' => $this->highlighter->block($code, $language, $this->spanOptions($code, null, $fileName)),
             'font' => '<pre>' . $this->highlighter->highlight($code, $language, new FontRenderer($theme)) . '</pre>',
@@ -72,7 +73,7 @@ final readonly class Render
         return match ($this->format) {
             // A self-contained fragment: the stylesheet, then the block.
             'span' => $this->highlighter->styleTag() . "\n" . $body,
-            'page' => HtmlPage::render($this->highlighter->theme(), $title, $body),
+            'page' => self::htmlPage($this->highlighter->theme(), $title, $body),
             default => $body,
         };
     }
@@ -85,10 +86,10 @@ final readonly class Render
         return match ($this->format) {
             'ansi' => implode("\n\n", array_map(fn (array $file): string => $this->header($file[0]) . "\n" . $file[1], $bodies)),
             'span' => $this->highlighter->styleTag() . "\n" . $blocks(),
-            'page' => HtmlPage::render($this->highlighter->theme(), $title, $blocks()),
+            'page' => self::htmlPage($this->highlighter->theme(), $title, $blocks()),
             // Font tags come without a stylesheet, so the figure is plain markup.
             'font' => implode("\n", array_map(
-                static fn (array $file): string => '<figure><figcaption>' . HtmlPage::escape($file[0]) . '</figcaption>' . $file[1] . '</figure>',
+                static fn (array $file): string => '<figure><figcaption>' . self::escape($file[0]) . '</figcaption>' . $file[1] . '</figure>',
                 $bodies,
             )),
             'json' => self::json($bodies),
@@ -149,5 +150,92 @@ final readonly class Render
         $files = array_map(static fn (array $file): array => ['file' => $file[0], 'tokens' => json_decode($file[1], true, flags: JSON_THROW_ON_ERROR)], $bodies);
 
         return json_encode($files, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Put a gutter in front of each line of ANSI output: a marker column (`>` highlighted,
+     * `+` added, `-` removed) when any line is marked, then the line number. With color,
+     * the gutter is tinted and lines outside the focus are dimmed.
+     *
+     * This relies on {@see AnsiRenderer} closing every color before a newline, so each
+     * line can be decorated on its own.
+     */
+    private function decorateAnsi(string $ansi): string
+    {
+        $block = $this->block;
+        $color = $this->depth !== ColorDepth::NoColor;
+        $markers = $block->hasMarkers();
+        $dimming = $color && ! $block->focus->isEmpty();
+        if (! $block->lineNumbers && ! $markers && ! $dimming) {
+            return $ansi;
+        }
+
+        $lines = explode("\n", $ansi);
+        $width = strlen((string) ($block->firstLine + count($lines) - 1));
+        foreach ($lines as $index => $line) {
+            $number = $block->firstLine + $index;
+            [$marker, $sgr] = match (true) {
+                $block->remove->contains($number) => ['-', '31'],
+                $block->add->contains($number) => ['+', '32'],
+                $block->highlight->contains($number) => ['>', '1'],
+                default => [' ', '2'],
+            };
+            $gutter = ($markers ? $marker . ' ' : '') . ($block->lineNumbers ? str_pad((string) $number, $width, ' ', STR_PAD_LEFT) . " \u{2502} " : '');
+            if ($dimming && ! $block->focus->contains($number)) {
+                // A reset inside the line would end the dimming, so each one dims again.
+                $line = "\e[2m" . str_replace(self::RESET, "\e[0;2m", $line) . self::RESET;
+            }
+            $lines[$index] = ($color && $gutter !== '' ? "\e[{$sgr}m{$gutter}" . self::RESET : $gutter) . $line;
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * A standalone HTML document around highlighted blocks: the theme's stylesheet
+     * inlined, page colors taken from the theme, nothing loaded from elsewhere.
+     */
+    private static function htmlPage(Theme $theme, string $title, string $body): string
+    {
+        $p = $theme->classPrefix;
+        $dark = $theme->darkMode === DarkMode::Media ? $theme->dark : null;
+        $rules = [
+            ':root{color-scheme:' . match (true) {
+                    $dark !== null => 'light dark',
+                    $theme->isDark => 'dark',
+                    default => 'light',
+                }
+                . '}',
+            "body{margin:0;background:{$theme->background};color:{$theme->foreground}}",
+            // The theme pads the code and scrolls the block; the page sets only what a
+            // fragment leaves to its host: the font, the tab size, and blocks edge to edge.
+            ".{$p}block{--{$p}block-margin:0;--{$p}scroll-tab-size:4;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}",
+        ];
+        if ($dark !== null) {
+            $rules[] = "@media (prefers-color-scheme:dark){body{background:{$dark->background};color:{$dark->foreground}}}";
+        }
+
+        return implode("\n", [
+            '<!doctype html>',
+            '<html lang="en">',
+            '<head>',
+            '<meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width, initial-scale=1">',
+            '<title>' . self::escape($title) . '</title>',
+            '<style>',
+            ...$rules,
+            $theme->css,
+            '</style>',
+            '</head>',
+            '<body>',
+            $body,
+            '</body>',
+            '</html>',
+        ]);
+    }
+
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 }

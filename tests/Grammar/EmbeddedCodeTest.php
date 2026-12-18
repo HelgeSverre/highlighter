@@ -6,6 +6,7 @@ use HelgeSverre\Highlighter\Grammar\EmbeddedCode;
 use HelgeSverre\Highlighter\Grammar\Grammar;
 use HelgeSverre\Highlighter\Grammar\KeywordGrammar;
 use HelgeSverre\Highlighter\Grammar\PhpLexer;
+use HelgeSverre\Highlighter\Grammar\PlainLexer;
 use HelgeSverre\Highlighter\Grammar\ShellLexer;
 use HelgeSverre\Highlighter\Language\Configs;
 use HelgeSverre\Highlighter\Language\LanguageRegistry;
@@ -348,6 +349,19 @@ test('a language is found by id or alias in any case, and an unknown one stays u
     expect(EmbeddedCode::grammar($languages, 'EOF'))->toBeNull();
     expect(EmbeddedCode::grammar($languages, ''))->toBeNull();
     expect(EmbeddedCode::grammar(null, 'sql'))->toBeNull();
+});
+
+test('replacing a grammar on a registry takes effect in embedded strings too', function () {
+    $languages = new LanguageRegistry();
+    $php = $languages->get('php');
+    $code = "<?php \$q = <<<'SQL'\nSELECT 1\nSQL;";
+
+    expect(embedded_tokens($php, $code))->toContain('keyword:SELECT');
+
+    $languages->register('sql', new PlainLexer());
+
+    expect(EmbeddedCode::grammar($languages, 'sql'))->toBeNull();
+    expect(embedded_tokens($php, $code))->not->toContain('keyword:SELECT')->toContain("string:SELECT 1\n");
 });
 
 test('embedded strings stay lossless, with no empty runs, on hostile input', function (string $language) {

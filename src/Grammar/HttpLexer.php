@@ -279,11 +279,6 @@ final class HttpLexer implements Grammar
             default => null,
         };
         $grammar = $id === null ? null : $this->languages?->tryGet($id);
-        if ($grammar === null) {
-            $this->text($out, TokenKind::Plain, $body);
-
-            return;
-        }
 
         $regions = [];
         $at = 0;

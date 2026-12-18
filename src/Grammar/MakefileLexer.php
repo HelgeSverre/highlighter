@@ -558,23 +558,6 @@ final class MakefileLexer implements Grammar
             $this->expansion($recipe, $region[0], $length, $out);
         };
 
-        $shell = $this->languages?->tryGet('bash');
-        if ($shell !== null) {
-            RegionSplicer::tokenize($shell, $recipe, $regions, $reference, $out);
-
-            return;
-        }
-
-        $at = 0;
-        foreach ($regions as $region) {
-            if ($region[0] > $at) {
-                $out->write(TokenKind::Plain, substr($recipe, $at, $region[0] - $at));
-            }
-            $reference($region, $out);
-            $at = $region[1];
-        }
-        if ($at < $length) {
-            $out->write(TokenKind::Plain, substr($recipe, $at));
-        }
+        RegionSplicer::tokenize($this->languages?->tryGet('bash'), $recipe, $regions, $reference, $out);
     }
 }

@@ -154,24 +154,67 @@ final class CellGrid
     }
 
     /**
-     * The band and dimming a line gets from {@see RenderOptions}. Diff marks win over
-     * a plain highlight, and a removal over an addition, as in the stylesheet.
+     * Shared canvas, gutter and title-bar geometry for the image renderers.
      *
-     * @return array{band: 'highlight'|'add'|'del'|null, dim: bool}
+     * @return array{
+     *     fontSize: float,
+     *     cell: float,
+     *     lineHeight: float,
+     *     padding: float,
+     *     firstLine: int,
+     *     numbered: bool,
+     *     gutterColumns: int,
+     *     codeX: float,
+     *     top: float,
+     *     width: int,
+     *     height: int,
+     *     cornerRadius: float,
+     *     titleBarCentre: float,
+     *     dotRadius: float,
+     *     dotCenters: list<float>,
+     *     title: string,
+     * }
      */
-    public static function decoration(?RenderOptions $options, int $line): array
+    public static function layout(int $lineCount, int $columns, ImageOptions $image, ?RenderOptions $options, float $defaultCharWidth, float $scale = 1.0): array
     {
-        if ($options === null) {
-            return ['band' => null, 'dim' => false];
-        }
-        $band = match (true) {
-            $options->isRemoved($line) => 'del',
-            $options->isAdded($line) => 'add',
-            $options->isHighlighted($line) => 'highlight',
-            default => null,
-        };
+        $fontSize = $image->fontSize * $scale;
+        $cell = ($image->charWidth ?? $defaultCharWidth) * $fontSize;
+        $lineHeight = $image->lineHeight * $fontSize;
+        $padding = $image->padding * $scale;
+        $firstLine = $options !== null ? $options->firstLine : 1;
+        $numbered = $options !== null && $options->lineNumbers;
 
-        return ['band' => $band, 'dim' => $options->isDimmed($line)];
+        $gutterColumns = $numbered ? strlen((string) ($firstLine + $lineCount - 1)) : 0;
+        $codeX = $padding + ($numbered ? ($gutterColumns + 2) * $cell : 0.0);
+        $titleBarHeight = $image->titleBarHeight() * $scale;
+        $top = $image->windowTitle !== null ? $titleBarHeight : $padding;
+        $width = (int) ceil($codeX + ($columns * $cell) + $padding);
+        $height = (int) ceil($top + ($lineCount * $lineHeight) + $padding);
+
+        $unit = $fontSize / 7;
+        $dotCenters = [];
+        for ($index = 0; $index < count(ImagePalette::DOTS); $index++) {
+            $dotCenters[] = $padding + (3 * $unit) + ($index * 10 * $unit);
+        }
+
+        return [
+            'fontSize' => $fontSize,
+            'cell' => $cell,
+            'lineHeight' => $lineHeight,
+            'padding' => $padding,
+            'firstLine' => $firstLine,
+            'numbered' => $numbered,
+            'gutterColumns' => $gutterColumns,
+            'codeX' => $codeX,
+            'top' => $top,
+            'width' => $width,
+            'height' => $height,
+            'cornerRadius' => $image->cornerRadius() * $scale,
+            'titleBarCentre' => $titleBarHeight / 2,
+            'dotRadius' => 3 * $unit,
+            'dotCenters' => $dotCenters,
+            'title' => $image->windowTitle !== null ? self::clean($image->windowTitle) : '',
+        ];
     }
 
     /** Lay one newline-free piece of text out from the current column. */

@@ -23,7 +23,7 @@ use Override;
  *     echo $highlighter->styleTag(), new MarkdownConverter($environment)->convert($markdown);
  *
  *  - fenced blocks: the info string picks the language and options, in the common
- *    notation ```` ```php {3-5} title="app.php" showLineNumbers ```` (see {@see FenceInfo});
+ *    notation ```` ```php {3-5} title="app.php" showLineNumbers ```` (see {@see \HelgeSverre\Highlighter\Bridge\FenceInfo});
  *  - indented blocks: highlighted as $defaultLanguage, which also applies to
  *    fences without a language;
  *  - inline code ending in `{:php}`, when $inlineCode is on (see {@see InlineCodeRenderer}).

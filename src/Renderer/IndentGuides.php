@@ -21,39 +21,6 @@ final class IndentGuides
 
     private const int DEFAULT_UNIT = 4;
 
-    public readonly string $tag;
-
-    /** Whether the current line has shown nothing but whitespace yet. */
-    private bool $lineStart = true;
-
-    public function __construct(string $classPrefix = 'hl-')
-    {
-        $this->tag = '<span class="' . $classPrefix . 'indent">';
-    }
-
-    /** Start a line. */
-    public function reset(): void
-    {
-        $this->lineStart = true;
-    }
-
-    /**
-     * How many leading bytes of a segment of the current line belong to its indent:
-     * its leading spaces and tabs while the line has shown only whitespace, else 0.
-     */
-    public function split(string $segment): int
-    {
-        if (! $this->lineStart) {
-            return 0;
-        }
-        $length = strspn($segment, " \t");
-        if ($length < strlen($segment)) {
-            $this->lineStart = false;
-        }
-
-        return $length;
-    }
-
     /**
      * The indent unit of some source code, as the value for the `--{prefix}indent-unit`
      * custom property: a number of columns, or the scroll area's tab size when most

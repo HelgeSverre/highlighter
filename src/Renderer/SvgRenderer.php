@@ -84,29 +84,28 @@ final class SvgRenderer implements Renderer
         $columns = $this->grid->columns();
         $this->grid->reset();
 
-        $image = $this->image;
-        $fontSize = $image->fontSize;
-        $cell = ($image->charWidth ?? self::CHAR_WIDTH) * $fontSize;
-        $lineHeight = $image->lineHeight * $fontSize;
-        $first = $this->options !== null ? $this->options->firstLine : 1;
-        $numbered = $this->options !== null && $this->options->lineNumbers;
-
-        $gutterColumns = $numbered ? strlen((string) ($first + count($lines) - 1)) : 0;
-        $codeX = $image->padding + ($numbered ? ($gutterColumns + 2) * $cell : 0.0);
-        $top = $image->windowTitle !== null ? $image->titleBarHeight() : $image->padding;
-        $width = (int) ceil($codeX + ($columns * $cell) + $image->padding);
-        $height = (int) ceil($top + (count($lines) * $lineHeight) + $image->padding);
+        $layout = CellGrid::layout(count($lines), $columns, $this->image, $this->options, self::CHAR_WIDTH);
+        $fontSize = $layout['fontSize'];
+        $cell = $layout['cell'];
+        $lineHeight = $layout['lineHeight'];
+        $first = $layout['firstLine'];
+        $numbered = $layout['numbered'];
+        $gutterColumns = $layout['gutterColumns'];
+        $codeX = $layout['codeX'];
+        $top = $layout['top'];
+        $width = $layout['width'];
+        $height = $layout['height'];
         // The baseline that centres the em box in the line box, for a font whose
         // ascent is 0.8 em (true of the common monospace fonts to within a pixel).
         $baseline = (($lineHeight - $fontSize) / 2) + ($fontSize * 0.8);
 
-        $radius = $image->cornerRadius();
+        $radius = $layout['cornerRadius'];
         $out = [
             '<svg xmlns="http://www.w3.org/2000/svg" width="' . $width . '" height="' . $height . '" viewBox="0 0 ' . $width . ' ' . $height . '">',
             '<rect width="' . $width . '" height="' . $height . '"' . ($radius > 0 ? ' rx="' . self::number($radius) . '"' : '') . self::fill($this->palette->background) . '/>',
         ];
-        if ($image->windowTitle !== null) {
-            array_push($out, ...$this->titleBar($image->windowTitle, $width));
+        if ($this->image->windowTitle !== null) {
+            array_push($out, ...$this->titleBar($layout));
         }
 
         $bands = [];
@@ -115,24 +114,15 @@ final class SvgRenderer implements Renderer
         foreach ($lines as $index => $segments) {
             $number = $first + $index;
             $y = $top + ($index * $lineHeight);
-            $decoration = CellGrid::decoration($this->options, $number);
-            $dim = $decoration['dim'] ? ' opacity="' . self::number(ImagePalette::DIM) . '"' : '';
+            $band = ImagePalette::band($this->options, $number);
+            $dim = $this->options?->isDimmed($number) === true ? ' opacity="' . self::number(ImagePalette::DIM) . '"' : '';
 
-            if ($decoration['band'] !== null) {
-                $bands[] =
-                    '<rect y="'
-                    . self::number($y)
-                    . '" width="'
-                    . $width
-                    . '" height="'
-                    . self::number($lineHeight)
-                    . '"'
-                    . self::fill(ImagePalette::BANDS[$decoration['band']])
-                    . '/>';
+            if ($band !== null) {
+                $bands[] = '<rect y="' . self::number($y) . '" width="' . $width . '" height="' . self::number($lineHeight) . '"' . self::fill($band) . '/>';
             }
             $baselineY = self::number($y + $baseline);
             if ($numbered) {
-                $gutter[] = '<text x="' . self::number($image->padding + ($gutterColumns * $cell)) . '" y="' . $baselineY . '"' . $dim . '>' . $number . '</text>';
+                $gutter[] = '<text x="' . self::number($layout['padding'] + ($gutterColumns * $cell)) . '" y="' . $baselineY . '"' . $dim . '>' . $number . '</text>';
             }
             $spans = $this->spans($segments, $codeX, $cell);
             if ($spans !== '') {
@@ -142,7 +132,7 @@ final class SvgRenderer implements Renderer
 
         array_push($out, ...$bands);
         if ($gutter !== []) {
-            $out[] = '<g' . $this->fontAttributes . self::fill($this->palette->fade($this->palette->foreground, ImagePalette::GUTTER)) . ' text-anchor="end">';
+            $out[] = '<g' . $this->fontAttributes . self::fill($this->palette->gutter) . ' text-anchor="end">';
             array_push($out, ...$gutter);
             $out[] = '</g>';
         }
@@ -204,38 +194,30 @@ final class SvgRenderer implements Renderer
         return $out;
     }
 
-    /** @return list<string> */
-    private function titleBar(string $title, int $width): array
+    /**
+     * @param array{fontSize: float, width: int, titleBarCentre: float, dotRadius: float, dotCenters: list<float>, title: string} $layout
+     * @return list<string>
+     */
+    private function titleBar(array $layout): array
     {
-        $image = $this->image;
-        $unit = $image->fontSize / 7;
-        $centre = $image->titleBarHeight() / 2;
+        $centre = $layout['titleBarCentre'];
+        $radius = self::number($layout['dotRadius']);
 
         $out = [];
         foreach (ImagePalette::DOTS as $index => $color) {
-            $out[] =
-                '<circle cx="'
-                . self::number($image->padding + (3 * $unit) + ($index * 10 * $unit))
-                . '" cy="'
-                . self::number($centre)
-                . '" r="'
-                . self::number(3 * $unit)
-                . '"'
-                . self::fill($color)
-                . '/>';
+            $out[] = '<circle cx="' . self::number($layout['dotCenters'][$index]) . '" cy="' . self::number($centre) . '" r="' . $radius . '"' . self::fill($color) . '/>';
         }
-        $title = CellGrid::clean($title);
-        if ($title !== '') {
+        if ($layout['title'] !== '') {
             $out[] =
                 '<text x="'
-                . self::number($width / 2)
+                . self::number($layout['width'] / 2)
                 . '" y="'
-                . self::number($centre + ($image->fontSize * 0.3))
+                . self::number($centre + ($layout['fontSize'] * 0.3))
                 . '"'
                 . $this->fontAttributes
-                . self::fill($this->palette->fade($this->palette->foreground, ImagePalette::TITLE))
+                . self::fill($this->palette->title)
                 . ' text-anchor="middle">'
-                . htmlspecialchars($title, self::ESCAPE, 'UTF-8')
+                . htmlspecialchars($layout['title'], self::ESCAPE, 'UTF-8')
                 . '</text>';
         }
 

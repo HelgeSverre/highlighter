@@ -26,6 +26,12 @@ final readonly class RenderOptions
     /** The number of bracket depth colours every stylesheet declares, as many as editors offer, and so the most levels. */
     public const int MAX_BRACKET_LEVELS = 6;
 
+    /** The widest tab size accepted, in columns. */
+    public const int MAX_TAB_SIZE = 16;
+
+    /** Pattern every line-anchor id prefix must match (safe as an HTML id and URL fragment). */
+    public const string LINE_ANCHOR_PATTERN = '/^[A-Za-z_][A-Za-z0-9_:.-]*$/D';
+
     /** @var array<int, true> */
     private array $highlight;
 
@@ -87,12 +93,12 @@ final readonly class RenderOptions
         if ($bracketLevels < 1 || $bracketLevels > self::MAX_BRACKET_LEVELS) {
             throw new InvalidRenderOptionsException('bracketLevels must be 1 to ' . self::MAX_BRACKET_LEVELS . ", got {$bracketLevels}.");
         }
-        if ($tabSize !== null && ($tabSize < 1 || $tabSize > 16)) {
-            throw new InvalidRenderOptionsException("tabSize must be 1 to 16, got {$tabSize}.");
+        if ($tabSize !== null && ($tabSize < 1 || $tabSize > self::MAX_TAB_SIZE)) {
+            throw new InvalidRenderOptionsException('tabSize must be 1 to ' . self::MAX_TAB_SIZE . ", got {$tabSize}.");
         }
         // The prefix becomes part of an id and of a URL fragment, so it is kept to
         // characters that need no escaping in either, and never starts with a digit.
-        if ($lineAnchors !== null && preg_match('/^[A-Za-z_][A-Za-z0-9_:.-]*$/D', $lineAnchors) !== 1) {
+        if ($lineAnchors !== null && preg_match(self::LINE_ANCHOR_PATTERN, $lineAnchors) !== 1) {
             throw new InvalidRenderOptionsException(
                 'lineAnchors takes an id prefix (a letter or underscore, then letters, digits, _ : . -), got ' . var_export($lineAnchors, true) . '.',
             );

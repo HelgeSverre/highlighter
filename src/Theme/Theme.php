@@ -155,6 +155,9 @@ final class Theme
 
     public readonly string $foreground;
 
+    /** Whether the background is dark (Rec. 709 luminance below 128). */
+    public readonly bool $isDark;
+
     /**
      * The bracket pair colour of each depth, always six: a theme given fewer repeats
      * them in order. One given none gets a palette chosen for its background.
@@ -191,9 +194,9 @@ final class Theme
         $this->foreground = Style::hex($foreground);
 
         [$red, $green, $blue] = new Style($this->background)->rgb();
-        $dark = ((0.2126 * $red) + (0.7152 * $green) + (0.0722 * $blue)) < 128;
+        $this->isDark = ((0.2126 * $red) + (0.7152 * $green) + (0.0722 * $blue)) < 128;
         if ($bracketColors === []) {
-            $bracketColors = $dark ? self::DARK_BRACKETS : self::LIGHT_BRACKETS;
+            $bracketColors = $this->isDark ? self::DARK_BRACKETS : self::LIGHT_BRACKETS;
         }
         $count = count($bracketColors);
         if (! array_is_list($bracketColors) || $count > RenderOptions::MAX_BRACKET_LEVELS) {
@@ -204,7 +207,7 @@ final class Theme
             $colors[] = Style::hex($bracketColors[$level % $count]);
         }
         $this->bracketColors = $colors;
-        $this->unmatchedBracketColor = Style::hex($unmatchedBracketColor ?? ($dark ? '#f85149' : '#cf222e'));
+        $this->unmatchedBracketColor = Style::hex($unmatchedBracketColor ?? ($this->isDark ? '#f85149' : '#cf222e'));
     }
 
     /** The style for a kind, falling back to the style of {@see TokenKind::fallback()}, then to the plain-text style. */

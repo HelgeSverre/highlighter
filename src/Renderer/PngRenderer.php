@@ -133,21 +133,19 @@ final class PngRenderer implements Renderer
         $columns = $this->grid->columns();
         $this->grid->reset();
 
-        $image = $this->image;
-        $scale = (float) $this->scale;
-        $fontSize = $image->fontSize * $scale;
+        $layout = CellGrid::layout(count($lines), $columns, $this->image, $this->options, $this->advance, (float) $this->scale);
+        $fontSize = $layout['fontSize'];
         $points = $fontSize * self::POINTS_PER_PIXEL;
-        $cell = ($image->charWidth ?? $this->advance) * $fontSize;
-        $lineHeight = $image->lineHeight * $fontSize;
-        $padding = $image->padding * $scale;
-        $first = $this->options !== null ? $this->options->firstLine : 1;
-        $numbered = $this->options !== null && $this->options->lineNumbers;
-
-        $gutterColumns = $numbered ? strlen((string) ($first + count($lines) - 1)) : 0;
-        $codeX = $padding + ($numbered ? ($gutterColumns + 2) * $cell : 0.0);
-        $top = $image->windowTitle !== null ? $image->titleBarHeight() * $scale : $padding;
-        $width = (int) ceil($codeX + ($columns * $cell) + $padding);
-        $height = (int) ceil($top + (count($lines) * $lineHeight) + $padding);
+        $cell = $layout['cell'];
+        $lineHeight = $layout['lineHeight'];
+        $padding = $layout['padding'];
+        $first = $layout['firstLine'];
+        $numbered = $layout['numbered'];
+        $gutterColumns = $layout['gutterColumns'];
+        $codeX = $layout['codeX'];
+        $top = $layout['top'];
+        $width = $layout['width'];
+        $height = $layout['height'];
         $baseline = (($lineHeight - (($this->ascent + $this->descent) * $fontSize)) / 2) + ($this->ascent * $fontSize);
 
         if (($width * $height) > $this->maxPixels) {
@@ -168,22 +166,22 @@ final class PngRenderer implements Renderer
         imagealphablending($canvas, false);
         imagesavealpha($canvas, true);
         imagefilledrectangle($canvas, 0, 0, $width - 1, $height - 1, $color([0, 0, 0, 0.0]));
-        self::roundedRectangle($canvas, $width, $height, (int) round($image->cornerRadius() * $scale), $color($this->palette->background));
+        self::roundedRectangle($canvas, $width, $height, (int) round($layout['cornerRadius']), $color($this->palette->background));
         imagealphablending($canvas, true);
 
-        if ($image->windowTitle !== null) {
-            $this->titleBar($canvas, $color, $image->windowTitle, $width, $points);
+        if ($this->image->windowTitle !== null) {
+            $this->titleBar($canvas, $color, $layout, $points);
         }
 
-        $gutterColor = $this->palette->fade($this->palette->foreground, ImagePalette::GUTTER);
+        $gutterColor = $this->palette->gutter;
         foreach ($lines as $index => $segments) {
             $number = $first + $index;
             $y = $top + ($index * $lineHeight);
-            $decoration = CellGrid::decoration($this->options, $number);
-            $opacity = $decoration['dim'] ? ImagePalette::DIM : 1.0;
+            $band = ImagePalette::band($this->options, $number);
+            $opacity = $this->options?->isDimmed($number) === true ? ImagePalette::DIM : 1.0;
 
-            if ($decoration['band'] !== null) {
-                imagefilledrectangle($canvas, 0, (int) round($y), $width - 1, (int) round($y + $lineHeight) - 1, $color(ImagePalette::BANDS[$decoration['band']]));
+            if ($band !== null) {
+                imagefilledrectangle($canvas, 0, (int) round($y), $width - 1, (int) round($y + $lineHeight) - 1, $color($band));
             }
             $baselineY = (int) round($y + $baseline);
 
@@ -225,28 +223,27 @@ final class PngRenderer implements Renderer
         return $png;
     }
 
-    /** @param callable(array{int, int, int, float}): int $color */
-    private function titleBar(GdImage $canvas, callable $color, string $title, int $width, float $points): void
+    /**
+     * @param callable(array{int, int, int, float}): int                                                                           $color
+     * @param array{fontSize: float, width: int, titleBarCentre: float, dotRadius: float, dotCenters: list<float>, title: string} $layout
+     */
+    private function titleBar(GdImage $canvas, callable $color, array $layout, float $points): void
     {
-        $scale = (float) $this->scale;
-        $unit = ($this->image->fontSize * $scale) / 7;
-        $centre = ($this->image->titleBarHeight() * $scale) / 2;
-        $padding = $this->image->padding * $scale;
+        $centre = $layout['titleBarCentre'];
+        $diameter = (int) round($layout['dotRadius'] * 2);
 
         foreach (ImagePalette::DOTS as $index => $dot) {
-            $diameter = (int) round(6 * $unit);
-            imagefilledellipse($canvas, (int) round($padding + (3 * $unit) + ($index * 10 * $unit)), (int) round($centre), $diameter, $diameter, $color($dot));
+            imagefilledellipse($canvas, (int) round($layout['dotCenters'][$index]), (int) round($centre), $diameter, $diameter, $color($dot));
         }
 
-        $title = CellGrid::clean($title);
-        if ($title === '') {
+        if ($layout['title'] === '') {
             return;
         }
-        $title = self::forGd($title);
+        $title = self::forGd($layout['title']);
         $box = self::box($this->fontPath, $points / self::POINTS_PER_PIXEL, $title);
-        $x = (int) round(($width - ($box[2] - $box[0])) / 2) - $box[0];
-        $y = (int) round($centre + ((($this->ascent - $this->descent) * $this->image->fontSize * $scale) / 2));
-        imagettftext($canvas, $points, 0, $x, $y, $color($this->palette->fade($this->palette->foreground, ImagePalette::TITLE)), $this->fontPath, $title);
+        $x = (int) round(($layout['width'] - ($box[2] - $box[0])) / 2) - $box[0];
+        $y = (int) round($centre + ((($this->ascent - $this->descent) * $layout['fontSize']) / 2));
+        imagettftext($canvas, $points, 0, $x, $y, $color($this->palette->title), $this->fontPath, $title);
     }
 
     /**

@@ -62,7 +62,7 @@ final class BlockOptions
     private const array NUMBERS = [
         'firstLine' => [1, self::MAX_NUMBER],
         'bracketLevels' => [1, RenderOptions::MAX_BRACKET_LEVELS],
-        'tabSize' => [1, 16],
+        'tabSize' => [1, RenderOptions::MAX_TAB_SIZE],
     ];
 
     /** The words a flag reads, lower-cased. */
@@ -321,7 +321,7 @@ final class BlockOptions
         }
         $prefix = self::isText($value) ? trim((string) $value) : null;
         // The rule RenderOptions applies: the prefix goes into an id and a URL fragment.
-        if ($prefix === null || preg_match('/^[A-Za-z_][A-Za-z0-9_:.-]*$/D', $prefix) !== 1) {
+        if ($prefix === null || preg_match(RenderOptions::LINE_ANCHOR_PATTERN, $prefix) !== 1) {
             throw InvalidOptionException::value(
                 'lineAnchors',
                 $value,

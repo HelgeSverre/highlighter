@@ -22,6 +22,8 @@ use HelgeSverre\Highlighter\TokenKind;
  *
  * It never trusts the text the host writes, only its length, so the output is the
  * original source even when that source already contains the filler byte.
+ *
+ * @internal
  */
 final class RegionSplicer implements Renderer
 {
@@ -55,13 +57,29 @@ final class RegionSplicer implements Renderer
 
     /**
      * Tokenize $code with $host, replacing each region by what $emit writes for it.
+     * When $host is null, gaps outside the regions are emitted as plain text.
      *
      * @param list<list<int>>                  $regions [start, end, …] in source order, not empty and not
      *                                                  overlapping; the rest of each entry is the caller's own
      * @param Closure(list<int>, Renderer): void $emit  must write exactly the bytes from start to end
      */
-    public static function tokenize(Grammar $host, string $code, array $regions, Closure $emit, Renderer $out): void
+    public static function tokenize(?Grammar $host, string $code, array $regions, Closure $emit, Renderer $out): void
     {
+        if ($host === null) {
+            $at = 0;
+            foreach ($regions as $region) {
+                if ($region[0] > $at) {
+                    $out->write(TokenKind::Plain, substr($code, $at, $region[0] - $at));
+                }
+                $emit($region, $out);
+                $at = $region[1];
+            }
+            if ($at < strlen($code)) {
+                $out->write(TokenKind::Plain, substr($code, $at));
+            }
+
+            return;
+        }
         if ($regions === []) {
             $host->tokenize($code, $out);
 

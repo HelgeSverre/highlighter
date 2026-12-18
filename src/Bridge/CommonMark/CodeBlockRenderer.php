@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace HelgeSverre\Highlighter\Bridge\CommonMark;
 
 use HelgeSverre\Highlighter\Bridge\CodeBlocks;
+use HelgeSverre\Highlighter\Bridge\FenceInfo;
 use HelgeSverre\Highlighter\Bridge\InvalidOptionException;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\IndentedCode;
@@ -51,24 +52,16 @@ final readonly class CodeBlockRenderer implements NodeRendererInterface
         if ($node instanceof FencedCode) {
             $info = FenceInfo::parse($node->getInfo());
 
-            return $this->highlight($node->getLiteral(), $info) ?? new FencedCodeRenderer()->render($node, $childRenderer);
+            return (
+                $this->blocks->blockIfKnown($node->getLiteral(), $info->language ?? $this->defaultLanguage, $info->options) ?? new FencedCodeRenderer()->render(
+                    $node,
+                    $childRenderer,
+                )
+            );
         }
 
         IndentedCode::assertInstanceOf($node);
 
-        return $this->highlight($node->getLiteral(), new FenceInfo()) ?? new IndentedCodeRenderer()->render($node, $childRenderer);
-    }
-
-    /** The highlighted block, or null when no known language applies. */
-    private function highlight(string $code, FenceInfo $info): ?string
-    {
-        $language = $info->language ?? $this->defaultLanguage;
-        if (! $this->blocks->knows($language)) {
-            return null;
-        }
-
-        // FenceInfo only produces options BlockOptions accepts, and the defaults were
-        // checked when the extension was built, so this cannot throw.
-        return $this->blocks->block($code, $language, $info->options);
+        return $this->blocks->blockIfKnown($node->getLiteral(), $this->defaultLanguage) ?? new IndentedCodeRenderer()->render($node, $childRenderer);
     }
 }
