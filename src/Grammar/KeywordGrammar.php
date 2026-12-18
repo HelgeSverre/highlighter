@@ -117,8 +117,14 @@ final class KeywordGrammar implements Grammar
     /** Bytes that may begin an identifier. */
     private readonly string $identStart;
 
-    /** Every byte that may begin a token; `strcspn` skips everything else as plain text. */
-    private readonly string $stopChars;
+    /**
+     * Every byte that may begin a token, as [for ASCII input, for any input]; `strcspn`
+     * skips everything else as plain text. It compares each byte with every byte of its
+     * set, so input without a byte above 0x7f skips the UTF-8 lead bytes.
+     *
+     * @var array{string, string}
+     */
+    private readonly array $stopChars;
 
     /** Bytes that may begin a comment, string or regex — checked before the cheap branches. */
     private readonly string $special;
@@ -142,7 +148,7 @@ final class KeywordGrammar implements Grammar
         private readonly GrammarConfig $config,
         private readonly ?LanguageRegistry $languages = null,
     ) {
-        $this->identChars = self::LETTERS . self::DIGITS . self::UTF8_LEAD . self::CONTINUATION . $config->extraIdentifierChars;
+        $this->identChars = self::LETTERS . self::DIGITS . $config->extraIdentifierChars . self::UTF8_LEAD . self::CONTINUATION;
         $this->identStart = self::LETTERS . self::UTF8_LEAD . $config->extraIdentifierChars;
 
         $openers = $config->lineComments;
@@ -199,17 +205,21 @@ final class KeywordGrammar implements Grammar
         }
         $this->punctuationOnly = $punctuationOnly;
 
-        // Unique bytes only; order is irrelevant to strcspn.
-        $this->stopChars = count_chars($this->identChars . $config->operatorChars . $config->punctuationChars . $special . $sigils . $config->prefixSymbols, 3);
+        // Unique bytes only; order is irrelevant to strcspn. Continuation bytes never start a token.
+        $ascii = self::LETTERS . self::DIGITS . $config->extraIdentifierChars . $config->operatorChars . $config->punctuationChars . $special . $sigils . $config->prefixSymbols;
+        $this->stopChars = [count_chars($ascii, 3), count_chars($ascii . self::UTF8_LEAD, 3)];
     }
 
     public function tokenize(string $code, Renderer $out): void
     {
         $cfg = $this->config;
         $ident = $this->identChars;
+        // `strspn` and `strcspn` compare each byte with every byte of their set, so names
+        // are read with the ASCII bytes and reach for UTF-8 letters only when they meet one.
+        $asciiIdent = self::LETTERS . self::DIGITS . $cfg->extraIdentifierChars;
         $identStart = $this->identStart;
         $special = $this->special;
-        $stop = $this->stopChars;
+        $stop = $this->stopChars[preg_match('/[\x80-\xff]/', $code)];
         $operators = $cfg->operatorChars;
         $len = strlen($code);
         $pos = 0;
@@ -304,11 +314,6 @@ final class KeywordGrammar implements Grammar
             // Skip the boring stretch up to the next byte that could start a token.
             $plain = strcspn($code, $stop, $pos);
             if ($plain !== 0) {
-                // A character no identifier takes (`→`, `—`) stays in the run, though its continuation bytes are stop bytes.
-                while (($code[$pos + $plain] ?? '') >= "\x80" && $code[$pos + $plain] < "\xc0") {
-                    $plain += strspn($code, self::CONTINUATION, $pos + $plain);
-                    $plain += strcspn($code, $stop, $pos + $plain);
-                }
                 $out->write(TokenKind::Plain, substr($code, $pos, $plain));
                 $pos += $plain;
                 if ($pos >= $len) {
@@ -410,7 +415,8 @@ final class KeywordGrammar implements Grammar
                         $inside = strcspn($code, "`\n", $pos + 1);
                         $wordLen = ($code[$pos + 1 + $inside] ?? '') === '`' ? $inside + 2 : strspn($code, $ident, $pos);
                     } else {
-                        $wordLen = strspn($code, $ident, $pos);
+                        $wordLen = strspn($code, $asciiIdent, $pos);
+                        $wordLen = ($code[$pos + $wordLen] ?? '') < "\x80" ? $wordLen : self::nameEnd($code, $pos + $wordLen, $asciiIdent) - $pos;
                     }
                     $word = substr($code, $pos, $wordLen);
                     // `f"…"`, `rb'…'`: letters directly before a quote belong to the string (with no prefixes, strspn is 0).
@@ -428,7 +434,8 @@ final class KeywordGrammar implements Grammar
                         }
                     }
                 } else {
-                    $wordLen = strspn($code, $ident, $pos);
+                    $wordLen = strspn($code, $asciiIdent, $pos);
+                    $wordLen = ($code[$pos + $wordLen] ?? '') < "\x80" ? $wordLen : self::nameEnd($code, $pos + $wordLen, $asciiIdent) - $pos;
                     $word = substr($code, $pos, $wordLen);
                 }
                 // `map.get(k)`, `node->next`: a name directly after a single dot or an arrow is a member (`...rest` is not).
@@ -804,6 +811,21 @@ final class KeywordGrammar implements Grammar
     private function parameterScan(): ParameterScan
     {
         return new ParameterScan($this->config, $this->identChars, $this->identStart);
+    }
+
+    /** Where the name that has reached a byte of 0x80 or above at $at ends: UTF-8 letters and ASCII name bytes, in any order. */
+    private static function nameEnd(string $code, int $at, string $ascii): int
+    {
+        while (($code[$at] ?? '') >= "\x80") {
+            $letters = strspn($code, self::UTF8_LEAD . self::CONTINUATION, $at);
+            if ($letters === 0) {
+                break;
+            }
+            $at += $letters;
+            $at += strspn($code, $ascii, $at);
+        }
+
+        return $at;
     }
 
     /**
